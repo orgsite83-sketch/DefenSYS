@@ -21,6 +21,12 @@ import 'package:defensys/widgets/repository/requirement_summary.dart';
 import 'package:defensys/widgets/repository/deliverable_review_navigation.dart';
 import 'package:defensys/models/team_workflow_status.dart';
 import '../../faculty/team_roster_screen.dart';
+import '../../admin/student_teams/components/student_teams_toolbar.dart';
+import '../../admin/student_teams/dialogs/create_team_modal.dart';
+import '../../admin/student_teams/team_creation_page.dart';
+import 'package:defensys/services/academic/team_roster_service.dart';
+import 'package:defensys/services/academic/team_formation_service.dart';
+import 'package:defensys/services/student_teams_provider.dart';
 export 'deliverables_view_types.dart';
 
 Widget _notice(IconData icon, String message, Color color) {
@@ -108,10 +114,13 @@ class _TeamDeliverablesScreenState
   TeamTriageFilter _triageFilter = TeamTriageFilter.all;
   int? _activeTeamId;
   bool _showConceptReview = false;
+  bool _teamActionBusy = false;
+  String? _teamActionError;
   int? _conceptReviewProjectId;
   String? _conceptReviewRequirementId;
   String? _conceptReviewFileKey;
   int _fileReviewRequestId = 0;
+  int _titleReviewRequestId = 0;
   final _sharedReviewKeys = <int, GlobalKey<SectionConceptOverviewState>>{};
 
   GlobalKey<SectionConceptOverviewState> _sharedReviewKey(int projectId) =>
@@ -188,6 +197,26 @@ class _TeamDeliverablesScreenState
         return;
       }
     }
+  }
+
+  void _openNextPendingTitle() {
+    final state = ref.read(capstoneDeliverablesProvider);
+    final targets = pendingTeamTitleReviews([
+      ...state.teams.where((team) => team['id'] == _activeTeamId),
+      ...state.teams.where((team) => team['id'] != _activeTeamId),
+    ], stageLabel: state.selectedStage);
+    if (targets.isEmpty) return;
+    final target = targets.first;
+    setState(() {
+      _triageFilter = TeamTriageFilter.all;
+      _activeTeamId = target.teamId;
+      _showConceptReview = true;
+      _viewMode = DeliverablesViewMode.dossier;
+      _conceptReviewProjectId = null;
+      _conceptReviewRequirementId = null;
+      _conceptReviewFileKey = target.conceptKey;
+      _titleReviewRequestId++;
+    });
   }
 
   void _openSharedContext(int id, String key, bool files) => setState(() {
@@ -315,17 +344,101 @@ class _TeamDeliverablesScreenState
     super.dispose();
   }
 
-  Future<void> _openRoster() async {
+  void _refreshPitTeams() {
+    ref.read(capstoneDeliverablesProvider.notifier).fetchDeliverables();
+    ref.read(pitInstructorDefenseProvider.notifier).fetch();
+  }
+
+  Future<void> _importTeams() async {
+    await openTeamCreation(
+      context,
+      importTab: true,
+      level: widget.pitYearLevel == null ? null : '${widget.pitYearLevel} PIT',
+      section: widget.pitSection,
+      instructor: true,
+    );
+    if (mounted) _refreshPitTeams();
+  }
+
+  Future<void> _addTeam() async {
+    if (_teamActionBusy) return;
+    setState(() {
+      _teamActionBusy = true;
+      _teamActionError = null;
+    });
+    try {
+      final scope = await ref.read(teamRosterServiceProvider).load({
+        'workspace': 'instructor',
+        if (widget.pitYearLevel != null) 'year_level': widget.pitYearLevel,
+        if (widget.pitSection != null) 'section': widget.pitSection,
+      });
+      if (!mounted) return;
+      final year = scope['year_level']?.toString();
+      final section = scope['section']?.toString();
+      if (year == null || section == null) {
+        throw Exception('Ask your PIT Lead to assign you a section first.');
+      }
+      await ref
+          .read(studentTeamsProvider.notifier)
+          .fetchTeams(
+            workspace: 'instructor',
+            level: 'PIT',
+            scope: 'active',
+            yearLevel: year,
+            section: section,
+            clearEventName: true,
+          );
+      if (!mounted) return;
+      final data = ref.read(studentTeamsProvider);
+      if (data.error != null) throw Exception(data.error);
+      // Instructor list reads deliberately omit the student directory. Use the
+      // authorized roster picker and retain only this assigned section.
+      final options = await ref
+          .read(teamFormationServiceProvider)
+          .rosterOptions('$year PIT', null);
+      if (!mounted) return;
+      final students = (options['students'] as List? ?? [])
+          .map((student) => Map<String, dynamic>.from(student as Map))
+          .where(
+            (student) =>
+                student['eligible'] == true && student['section'] == section,
+          )
+          .toList();
+      await showManualCreateTeamModal(
+        context: context,
+        ref: ref,
+        state: data.copyWith(
+          workspace: 'instructor',
+          level: '$year PIT',
+          yearLevel: year,
+          section: section,
+          students: students,
+          pitEvents: const [],
+        ),
+        isCapstoneAdmin: false,
+        isPitLeadManager: false,
+        pitLeadYear: null,
+      );
+      if (mounted) _refreshPitTeams();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _teamActionError = '$e'.replaceFirst('Exception: ', ''));
+      }
+    } finally {
+      if (mounted) setState(() => _teamActionBusy = false);
+    }
+  }
+
+  Future<void> _groupClass() async {
     await openTeamRoster(
       context,
       year: widget.pitYearLevel,
       section: widget.pitSection,
-      event: ref.read(capstoneDeliverablesProvider).selectedStage,
       instructor: true,
+      action: 'generate',
     );
     if (mounted) {
-      ref.read(capstoneDeliverablesProvider.notifier).fetchDeliverables();
-      ref.read(pitInstructorDefenseProvider.notifier).fetch();
+      _refreshPitTeams();
     }
   }
 
@@ -415,6 +528,10 @@ class _TeamDeliverablesScreenState
       (count, team) =>
           count + DeliverablesTriageHelper.pendingReviewCount(team),
     );
+    final pendingTitleCount = pendingTeamTitleReviews(
+      state.teams,
+      stageLabel: state.selectedStage,
+    ).length;
     final reviewTeamCount = state.teams
         .where(DeliverablesTriageHelper.hasPendingReview)
         .length;
@@ -433,47 +550,53 @@ class _TeamDeliverablesScreenState
               runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Tooltip(
-                  message: 'Refresh',
-                  child: ShadButton.outline(
-                    height: 40,
-                    enabled: !state.isSaving,
-                    onPressed: state.isSaving
-                        ? null
-                        : () {
-                            ref
-                                .read(capstoneDeliverablesProvider.notifier)
-                                .fetchDeliverables();
-                            if (widget.isAdviser) {
-                              ref.read(adviserDefenseProvider.notifier).fetch();
+                if (!widget.isPitInstructor)
+                  Tooltip(
+                    message: 'Refresh',
+                    child: ShadButton.outline(
+                      height: 40,
+                      enabled: !state.isSaving,
+                      onPressed: state.isSaving
+                          ? null
+                          : () {
                               ref
-                                  .read(adviserGradingProvider.notifier)
-                                  .fetchAll();
-                            } else if (widget.isPitInstructor) {
-                              ref
-                                  .read(pitInstructorDefenseProvider.notifier)
-                                  .fetch();
-                              ref
-                                  .read(adviserGradingProvider.notifier)
-                                  .fetchAll();
-                            }
-                          },
-                    leading: const Icon(Icons.refresh_rounded, size: 16),
-                    child: const Text('Refresh'),
+                                  .read(capstoneDeliverablesProvider.notifier)
+                                  .fetchDeliverables();
+                              if (widget.isAdviser) {
+                                ref
+                                    .read(adviserDefenseProvider.notifier)
+                                    .fetch();
+                                ref
+                                    .read(adviserGradingProvider.notifier)
+                                    .fetchAll();
+                              } else if (widget.isPitInstructor) {
+                                ref
+                                    .read(pitInstructorDefenseProvider.notifier)
+                                    .fetch();
+                                ref
+                                    .read(adviserGradingProvider.notifier)
+                                    .fetchAll();
+                              }
+                            },
+                      leading: const Icon(Icons.refresh_rounded, size: 16),
+                      child: const Text('Refresh'),
+                    ),
                   ),
-                ),
                 if (widget.isPitInstructor) ...[
-                  ShadButton.outline(
-                    height: 40,
-                    enabled: !state.isSaving,
-                    onPressed: state.isSaving ? null : _openRoster,
-                    leading: const Icon(Icons.groups_outlined, size: 16),
-                    child: const Text('Team roster'),
+                  StudentTeamsHeaderActions(
+                    canTapActions: !state.isSaving && !_teamActionBusy,
+                    onCreateTeam: _addTeam,
+                    onBulkImport: _importTeams,
+                    onGroupClass: _groupClass,
                   ),
                 ],
               ],
             ),
           ),
+          if (_teamActionError != null) ...[
+            const SizedBox(height: 12),
+            _notice(Icons.error_outline, _teamActionError!, AppColors.danger),
+          ],
           if (state.error != null) ...[
             const SizedBox(height: 12),
             _notice(Icons.error_outline, state.error!, AppColors.danger),
@@ -620,6 +743,23 @@ class _TeamDeliverablesScreenState
                     'By team',
                     style: TextStyle(fontWeight: FontWeight.w600),
                   ),
+                if (hasConceptReview && pendingTitleCount > 0)
+                  ShadButton.outline(
+                    key: const ValueKey('review-pending-titles'),
+                    size: ShadButtonSize.sm,
+                    height: 36,
+                    foregroundColor: DefensysTokens.textPrimaryOf(context),
+                    hoverBackgroundColor: DefensysTokens.surfaceHigherOf(
+                      context,
+                    ),
+                    leading: const Icon(Icons.spellcheck_outlined, size: 16),
+                    trailing: const Icon(Icons.arrow_forward, size: 14),
+                    enabled: !state.isSaving && !state.isLoading,
+                    onPressed: _openNextPendingTitle,
+                    child: Text(
+                      'Review $pendingTitleCount ${pendingTitleCount == 1 ? 'title' : 'titles'}',
+                    ),
+                  ),
                 if (pendingCount > 0)
                   ShadButton.outline(
                     size: ShadButtonSize.sm,
@@ -738,6 +878,7 @@ class _TeamDeliverablesScreenState
                         initialConceptRequirementId:
                             _conceptReviewRequirementId,
                         initialConceptFileKey: _conceptReviewFileKey,
+                        titleReviewRequestId: _titleReviewRequestId,
                         fileReviewRequestId: _fileReviewRequestId,
                         compactFaculty: isEvaluator,
                         conceptReview:

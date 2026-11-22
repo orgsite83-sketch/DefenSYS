@@ -23,7 +23,8 @@ class StudentOptionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'name', 'email']
+        fields = ['id', 'username', 'name', 'email', 'avatar']
+        read_only_fields = ['avatar']
 
     def get_name(self, obj):
         return student_display_name(obj)
@@ -182,6 +183,8 @@ class StudentAcademicRecordWriteSerializer(NameQualityMixin, serializers.Seriali
         except Semester.DoesNotExist as exc:
             raise serializers.ValidationError({'semester_id': 'Semester does not exist.'}) from exc
         from student_teams.section_years import enrollment_section_issue
+        from academic_period_management.section_naming import resolve_section
+        attrs['section'] = resolve_section(attrs.get('section', ''), semester.pk, attrs['year_level'])
         issue = enrollment_section_issue(attrs.get('section', ''), attrs['year_level'], semester)
         if issue:
             raise serializers.ValidationError({'section': issue})

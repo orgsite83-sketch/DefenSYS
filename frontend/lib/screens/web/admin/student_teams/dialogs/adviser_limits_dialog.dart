@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
@@ -262,30 +263,18 @@ class _AdviserLimitsDialogState extends State<AdviserLimitsDialog> {
                     const SizedBox(height: 16),
                     const Text('Adviser'),
                     const SizedBox(height: 6),
-                    LayoutBuilder(
-                      builder: (_, constraints) => ShadSelect<int>(
-                        key: ValueKey('adviser-$_adviserId'),
-                        initialValue: _adviserId,
-                        enabled: !_saving,
-                        minWidth: constraints.maxWidth,
-                        maxWidth: constraints.maxWidth,
-                        placeholder: const Text('Choose adviser'),
-                        options: _advisers
-                            .map(
-                              (a) => ShadOption<int>(
-                                value: a['id'] as int,
-                                child: Text('${a['name']}'),
-                              ),
-                            )
-                            .toList(),
-                        selectedOptionBuilder: (_, value) => Text(
-                          '${_advisers.where((a) => a['id'] == value).firstOrNull?['name'] ?? ''}',
-                        ),
-                        onChanged: (value) => setState(() {
-                          _select(value);
-                          _message = null;
-                        }),
-                      ),
+                    PeoplePicker(
+                      people: _advisers
+                          .map((p) => Map<String, dynamic>.from(p))
+                          .toList(),
+                      selected: {if (_adviserId != null) _adviserId!},
+                      enabled: !_saving,
+                      placeholder: 'Choose adviser',
+                      showClearButton: false,
+                      onChanged: (ids) => setState(() {
+                        _select(ids.firstOrNull);
+                        _message = null;
+                      }),
                     ),
                     const SizedBox(height: 14),
                     if (_capacity['intake_label'] != null) ...[

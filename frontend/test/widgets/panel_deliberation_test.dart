@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:defensys/services/authenticated_client.dart';
 import 'package:defensys/theme/app_theme.dart';
 import 'package:defensys/widgets/grading/panel_deliberation_panel.dart';
-import 'package:defensys/widgets/defense/re_demo_workspace.dart';
+import 'package:defensys/widgets/defense/re_demo_session.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -189,7 +189,7 @@ void main() {
       when(() => client.get(any())).thenAnswer(
         (_) async => http.Response(
           jsonEncode({
-            'appointments': [appointment],
+            'appointment': appointment,
             'eligible': [],
             'panelist_options': [],
             'can_manage': false,
@@ -215,11 +215,9 @@ void main() {
       });
       await pumpDefensysWidget(
         tester,
-        const ReDemoWorkspaceScreen(),
+        const ReDemoSession(appointmentId: 7),
         overrides: [authenticatedHttpClientProvider.overrideWithValue(client)],
       );
-      await tester.tap(find.text('Open verification'));
-      await tester.pumpAndSettle();
       expect(find.text('Demonstrate report export.'), findsOneWidget);
       expect(find.text('Submit grades'), findsNothing);
       await tester.tap(find.text('Not checked'));

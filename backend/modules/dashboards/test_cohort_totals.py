@@ -83,3 +83,73 @@ class CohortTotalsTests(APITestCase):
                 self.assertEqual(len(response.data['students']), expected_rows)
                 self.assertEqual(response.data['counts'], {'all': 2, 'on_team': 0, 'unassigned': 2})
                 self.assertEqual(response.data['history_counts'], response.data['counts'])
+
+    def test_lead_tasks_offer_event_setup_and_direct_team_formation(self):
+        from defense.scheduler.models import PitEventGradingConfig
+
+        response = self.client.get('/api/dashboards/faculty/')
+        self.assertEqual(response.status_code, 200)
+        tasks = {item['id']: item for item in response.data['pit_lead_overview']['action_items']}
+        self.assertEqual(tasks['missing_pit_events']['target_section'], 'pit_events')
+        self.assertEqual(tasks['unassigned_students']['target_section'], 'student_teams')
+        self.assertIn('3rd Year', tasks['unassigned_students']['description'])
+        # Another year and a historical event cannot resolve this year's task.
+        PitEventGradingConfig.objects.create(
+            semester=self.active, year_level='2nd Year', event_name='Other year',
+        )
+        PitEventGradingConfig.objects.create(
+            semester=self.history, year_level='3rd Year', event_name='History',
+        )
+        response = self.client.get('/api/dashboards/faculty/')
+        self.assertIn('missing_pit_events', {
+            item['id'] for item in response.data['pit_lead_overview']['action_items']
+        })
+        PitEventGradingConfig.objects.create(
+            semester=self.active, year_level='3rd Year', event_name='Current year',
+        )
+        response = self.client.get('/api/dashboards/faculty/')
+        self.assertNotIn('missing_pit_events', {
+            item['id'] for item in response.data['pit_lead_overview']['action_items']
+        })
+
+    def test_audit_mode_does_not_offer_active_roster_or_event_setup(self):
+        self.active.is_active = False
+        self.active.save(update_fields=['is_active'])
+        Semester.objects.create(
+            school_year=self.active.school_year, label=Semester.SECOND, is_active=True,
+            capstone_program_phase=Semester.PHASE_CAPSTONE_1,
+        )
+        response = self.client.get('/api/dashboards/faculty/')
+        self.assertEqual(response.status_code, 200)
+        ids = {item['id'] for item in response.data['pit_lead_overview']['action_items']}
+        self.assertTrue(ids.isdisjoint({
+            'missing_pit_events', 'unassigned_students', 'unassigned_instructors',
+        }))
+
+    def test_lead_overview_projects_only_assigned_year_and_active_term(self):
+        from defense.scheduler.models import PitEventGradingConfig
+        from authentication_access_control.models import SystemAuditLog
+
+        for term, year, name in (
+            (self.active, '3rd Year', 'Current third year'),
+            (self.active, '2nd Year', 'Other year'),
+            (self.history, '3rd Year', 'Historical event'),
+        ):
+            PitEventGradingConfig.objects.create(semester=term, year_level=year, event_name=name)
+        for year in ('3rd Year', '2nd Year'):
+            SystemAuditLog.objects.create(
+                actor=self.lead, category='teams', action='team.update',
+                target_type='StudentTeam', target_id='1',
+                new_values={'scope': 'pit', 'year_level': year},
+            )
+        response = self.client.get('/api/dashboards/faculty/')
+        self.assertEqual(response.status_code, 200)
+        overview = response.data['pit_lead_overview']
+        cards = {row['section']: row for row in overview['workflow']}
+        self.assertEqual(cards['userManagement']['value'], 3)
+        self.assertEqual(cards['defenseStages']['value'], 1)
+        self.assertEqual(cards['studentTeams']['value'], 1)
+        self.assertEqual(cards['defenseBoardSchedules']['value'], 0)
+        self.assertEqual(overview['totals']['pit']['ready'], 0)
+        self.assertEqual([row['label'] for row in overview['team_pipeline']['stage_distribution']], ['Current third year'])
+        self.assertEqual(len(overview['recent_activity']), 1)

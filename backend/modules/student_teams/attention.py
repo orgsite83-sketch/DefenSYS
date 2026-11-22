@@ -1,6 +1,4 @@
-"""Read-only current formation gaps, using the same roster and placement rules."""
-from collections import Counter
-
+"""Read-only roster candidates; year enrollment cannot prove Capstone shortages."""
 from academic_period_management.capstone_mode import capstone_operating_mode
 from . import formation
 from .participation import roster_issues
@@ -28,8 +26,6 @@ def assignment_students(semester, *, scope='capstone', year=None):
 
 
 def assignment_summary(semester, enrollment):
-    students, state = assignment_students(semester)
-    counts = Counter(s['year_level'] for s in students)
     years = []
     for row in enrollment.get('by_year', []):
         year = row['year_level']
@@ -38,7 +34,9 @@ def assignment_summary(semester, enrollment):
             years.append({**row, 'team_scope': 'pit', 'without_team': len(pit),
                           'team_state': pit_state, 'can_assign': False})
         else:
+            # General year enrollment is not evidence of Capstone subject
+            # enrollment. Keep the response shape without inventing shortages.
             years.append({**row, 'team_scope': 'capstone',
-                          'without_team': counts[year] if state == 'available' else None,
-                          'team_state': state, 'can_assign': state == 'available' and counts[year] > 0})
+                          'without_team': None,
+                          'team_state': 'unavailable', 'can_assign': False})
     return years

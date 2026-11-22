@@ -2,6 +2,7 @@ import logging
 import os
 from datetime import timedelta
 from django.contrib.auth import get_user_model
+from .signature_images import SignatureImageField
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db.models import Q, Count, Max
 from django.db.models.functions import Coalesce
@@ -96,6 +97,12 @@ class CurrentUserView(APIView):
                 continue
             upload = request.FILES.get(field)
             if upload is None:
+                continue
+            if field == 'e_signature':
+                try:
+                    media_updates[field] = SignatureImageField().run_validation(upload)
+                except serializers.ValidationError as exc:
+                    return Response({field: exc.detail}, status=status.HTTP_400_BAD_REQUEST)
                 continue
             if upload.size > 10 * 1024 * 1024:
                 label = 'Avatar' if field == 'avatar' else 'Signature'

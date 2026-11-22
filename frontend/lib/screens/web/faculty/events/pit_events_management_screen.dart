@@ -51,7 +51,8 @@ String? _pitRubricName(
 }
 
 class PitEventsManagementScreen extends ConsumerStatefulWidget {
-  const PitEventsManagementScreen({super.key});
+  const PitEventsManagementScreen({super.key, this.initialCreate = false});
+  final bool initialCreate;
 
   @override
   ConsumerState<PitEventsManagementScreen> createState() => _PitEventsManagementScreenState();
@@ -68,6 +69,7 @@ class _PitEventsManagementScreenState extends ConsumerState<PitEventsManagementS
   List<Map<String, dynamic>> _pastConfigs = [], _historySemesters = [];
   int _loadRevision = 0;
   bool _isLoadingConfigs = true;
+  bool _createRequested = false;
   final Set<int> _expandedConfigIds = {};
 
   Color get _muted => DefensysTokens.textSecondaryOf(context);
@@ -82,6 +84,26 @@ class _PitEventsManagementScreenState extends ConsumerState<PitEventsManagementS
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadData();
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant PitEventsManagementScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCreate != oldWidget.initialCreate) {
+      _createRequested = false;
+      if (widget.initialCreate && !_isLoadingConfigs) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _openRequestedEditor();
+        });
+      }
+    }
+  }
+
+  void _openRequestedEditor() {
+    if (widget.initialCreate && !_createRequested) {
+      _createRequested = true;
+      _showEventDialog();
+    }
   }
 
   Future<void> _loadData() async {
@@ -113,6 +135,7 @@ class _PitEventsManagementScreenState extends ConsumerState<PitEventsManagementS
             .toList();
         _isLoadingConfigs = false;
       });
+      _openRequestedEditor();
     }
   }
 

@@ -8,6 +8,7 @@ import 'package:defensys/services/defense_board_provider.dart';
 import 'package:defensys/services/defense_scheduler_provider.dart';
 import 'package:defensys/services/defense/capstone_scheduling_api.dart';
 import 'package:defensys/services/authenticated_client.dart';
+import 'package:defensys/services/reports_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
 import 'package:defensys/widgets/export/report_export_menu.dart';
 import 'package:defensys/widgets/table/defensys_segmented_control.dart';
@@ -136,6 +137,42 @@ class _Auth extends AuthNotifier {
   final Map<String, dynamic> user;
   @override
   AuthState build() => AuthState(user: user, token: 'test', isRestoring: false);
+}
+
+class _SessionReports extends ReportsNotifier {
+  Map<String, String>? previewParams, downloadParams;
+  String? format;
+  @override
+  ReportsState build() => const ReportsState();
+
+  @override
+  Future<ReportPreviewData?> fetchReportPreview({
+    required String endpoint,
+    required Map<String, String> queryParams,
+  }) async {
+    previewParams = Map.of(queryParams);
+    return const ReportPreviewData(
+      title: 'Session schedule',
+      subtitle: '',
+      generatedAt: '',
+      summaryKpis: [],
+      columns: [],
+      rows: [],
+      totalRows: 0,
+    );
+  }
+
+  @override
+  Future<bool> downloadReport({
+    required String endpoint,
+    required Map<String, String> queryParams,
+    required String defaultFilename,
+    String exportFormat = 'pdf',
+  }) async {
+    downloadParams = Map.of(queryParams);
+    format = exportFormat;
+    return true;
+  }
 }
 
 Map<String, dynamic> _defense(
@@ -293,6 +330,7 @@ Future<void> _pump(
   double? height,
   double textScale = 1,
   bool dark = false,
+  _SessionReports? reports,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = Size(width, height ?? (width < 600 ? 844 : 1100));
@@ -315,6 +353,7 @@ Future<void> _pump(
               _CapstoneWorkspace(ref.read(authenticatedHttpClientProvider)),
         ),
         externalEvaluatorProvider.overrideWith(() => external),
+        if (reports != null) reportsProvider.overrideWith(() => reports),
       ],
       child: RepaintBoundary(
         key: const ValueKey('board-session-preview'),
@@ -354,6 +393,7 @@ Future<void> _menu(
 }) async {
   final menu = find.byKey(ValueKey('session-actions-$session|$scope|1'));
   await tester.ensureVisible(menu);
+  await tester.pumpAndSettle();
   await tester.tap(
     find.descendant(of: menu, matching: find.byIcon(LucideIcons.ellipsis)),
   );
@@ -406,6 +446,107 @@ DefenseSchedulerState readinessState({String capstoneStatus = 'ready'}) =>
     );
 
 void main() {
+  for (final demoState in ['required', 'scheduled', 'verified', 'blocked']) {
+    testWidgets('re-demo $demoState has consistent scheduling counts', (
+      tester,
+    ) async {
+      final ready = demoState == 'required';
+      final status = demoState == 'scheduled'
+          ? 're_demo_scheduled'
+          : demoState == 'verified'
+          ? 'revisions_pending'
+          : 're_demo_required';
+      await _pump(
+        tester,
+        external: _External(),
+        schedules: [],
+        width: 1400,
+        schedulerState: DefenseSchedulerState(
+          canScheduleCapstone: true,
+          defenseStages: const [
+            {'id': 2, 'label': 'Earlier stage'},
+            {'id': 1, 'label': 'Final Defense'},
+          ],
+          teams: [
+            {
+              'id': 1,
+              'name': 'Re-demo Team',
+              'level': '4th Year Capstone',
+              'section': 'Capstone Section',
+              'eligible_stages': <String>[],
+              'scheduled_stages': ['Final Defense'],
+              'stage_progress': {'Final Defense': status},
+              're_demo_stages': {
+                'Final Defense': {'state': demoState, 'can_schedule': ready},
+              },
+            },
+          ],
+        ),
+      );
+      expect(
+        find.text('1 team ready to schedule'),
+        ready ? findsOneWidget : findsNothing,
+      );
+      if (ready) {
+        await tester.tap(find.byKey(const ValueKey('board-readiness-action')));
+        await tester.pumpAndSettle();
+        expect(find.text('Schedule 1 ready team'), findsOneWidget);
+        final tracker = tester.widget<TeamReadinessTracker>(
+          find.byType(TeamReadinessTracker),
+        );
+        expect(tracker.activeStageOrEventName, 'Final Defense');
+        expect(find.text('Re-demo required'), findsWidgets);
+        await capturePreview(
+          tester,
+          find.byKey(const ValueKey('board-session-preview')),
+          'redemo-ready-count',
+        );
+        await tester.tap(find.text('Schedule 1 ready team').first);
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<DefenseSchedulerScreen>(
+                find.byType(DefenseSchedulerScreen),
+              )
+              .initialStageId,
+          1,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final width in [390.0, 1400.0]) {
+    testWidgets(
+      'scheduled re-demo is a typed session in Defense Operations at $width',
+      (tester) async {
+        await _pump(
+          tester,
+          external: _External(),
+          width: width,
+          schedules: [
+            {
+              ..._defense(1, display: 're_demo_scheduled'),
+              'id': 'redemo:7',
+              're_demo_id': 7,
+              'activity_type': 're_demo',
+              'source_schedule_id': 1,
+              'session_id': 'redemo-session',
+              'assessment': {'activity_type': 're_demo'},
+            },
+          ],
+        );
+        expect(find.text('Review demonstrations'), findsOneWidget);
+        expect(find.text('Schedule re-demo'), findsNothing);
+        final menu = find.byKey(const ValueKey('defense-actions-redemo:7'));
+        await tester.ensureVisible(menu);
+        await tester.tap(menu);
+        await tester.pumpAndSettle();
+        expect(find.text('Evaluation & grades'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final width in [390.0, 1400.0]) {
     testWidgets('team re-demo status exposes scheduling at $width', (
       tester,
@@ -977,7 +1118,12 @@ void main() {
       expect(find.byType(DefensysSegmentedControl<String>), findsOneWidget);
       expect(find.text('Team Status'), findsOneWidget);
       expect(find.text('1 team ready to schedule'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('board-view-readiness')));
+      await capturePreview(
+        tester,
+        find.byKey(const ValueKey('board-session-preview')),
+        'admin-capstone-readiness-callout',
+      );
+      await tester.tap(find.byKey(const ValueKey('board-readiness-action')));
       await tester.pumpAndSettle();
       expect(find.text('PIT'), findsOneWidget);
       expect(find.text('PIT Presentation'), findsNothing);
@@ -1369,6 +1515,53 @@ void main() {
     expect(find.text('Evaluator access'), findsNothing);
     expect(find.text('Edit session'), findsOneWidget);
   });
+
+  for (final width in [390.0, 1400.0]) {
+    for (final format in ['pdf', 'xlsx']) {
+      testWidgets('admin exports selected session as $format at $width', (
+        tester,
+      ) async {
+        final reports = _SessionReports();
+        await _pump(
+          tester,
+          external: _External(),
+          reports: reports,
+          width: width,
+          dark: width < 600,
+          schedules: [
+            _defense(1, session: 'morning'),
+            _defense(2, session: 'afternoon'),
+          ],
+        );
+        await _menu(tester, 'afternoon');
+        expect(find.text('Export session'), findsOneWidget);
+        await capturePreview(
+          tester,
+          find.byKey(const ValueKey('board-session-preview')),
+          'session-export-menu-${width.toInt()}',
+        );
+        await tester.tap(find.text('Export session'));
+        await tester.pumpAndSettle();
+        expect(reports.previewParams?['session_anchor_id'], '2');
+        expect(reports.previewParams?['semester_id'], '1');
+        expect(reports.previewParams?['scope'], 'capstone');
+        expect(reports.previewParams?.containsKey('source_context'), isFalse);
+        expect(find.text('Download PDF'), findsOneWidget);
+        expect(find.text('Download Excel'), findsOneWidget);
+        await capturePreview(
+          tester,
+          find.byKey(const ValueKey('board-session-preview')),
+          'session-export-dialog-${width.toInt()}',
+        );
+        await tester.tap(find.byKey(ValueKey('report-download-$format')));
+        await tester.pumpAndSettle();
+        expect(reports.format, format);
+        expect(reports.downloadParams?['session_anchor_id'], '2');
+        expect(reports.downloadParams?['semester_id'], '1');
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 
   testWidgets('PIT leads can open their session access', (tester) async {
     await _pump(

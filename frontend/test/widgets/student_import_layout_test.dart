@@ -17,6 +17,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/capture_preview.dart';
+import '../helpers/section_naming_test_overrides.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 
 const _semester = {
   'id': 2,
@@ -45,6 +47,7 @@ class _Records extends StudentAcademicRecordsNotifier {
 }
 
 class _Users extends UserManagementNotifier {
+  final pitPreviewRequests = <bool>[];
   _Users(this.blockedIds, this.statusCodes);
   final Set<String> blockedIds;
   final Map<String, String> statusCodes;
@@ -57,19 +60,25 @@ class _Users extends UserManagementNotifier {
     List<Map<String, dynamic>> students,
     int semesterId, {
     bool unifiedEnrollment = false,
-  }) async => [
-    for (final row in students)
-      {
-        'id_number': row['id_number'],
-        'section': row['section'] ?? '',
-        'source': blockedIds.contains(row['id_number']) ? 'review' : 'explicit',
-        'blocking': blockedIds.contains(row['id_number']),
-        'status_code': statusCodes[row['id_number']] ?? 'ready',
-        'message': blockedIds.contains(row['id_number'])
-            ? 'Review the enrollment section.'
-            : 'Official section.',
-      },
-  ];
+    bool pitLead = false,
+  }) async {
+    pitPreviewRequests.add(pitLead);
+    return [
+      for (final row in students)
+        {
+          'id_number': row['id_number'],
+          'section': row['section'] ?? '',
+          'source': blockedIds.contains(row['id_number'])
+              ? 'review'
+              : 'explicit',
+          'blocking': blockedIds.contains(row['id_number']),
+          'status_code': statusCodes[row['id_number']] ?? 'ready',
+          'message': blockedIds.contains(row['id_number'])
+              ? 'Review the enrollment section.'
+              : 'Official section.',
+        },
+    ];
+  }
 }
 
 class _Draft extends StudentBatchDraftNotifier {
@@ -122,6 +131,7 @@ Future<ProviderContainer> _open(
   bool saving = false,
   bool activeSemester = true,
   bool unifiedEnrollment = false,
+  String? pitYearLevel,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -130,8 +140,10 @@ Future<ProviderContainer> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        sectionNamingTestOverride(),
         academicPeriodProvider.overrideWith(() => _Periods(activeSemester)),
         studentAcademicRecordsProvider.overrideWith(_Records.new),
+        pitLeadStudentAcademicRecordsProvider.overrideWith(_Records.new),
         userManagementProvider.overrideWith(
           () => _Users(blockedIds, statusCodes),
         ),
@@ -142,6 +154,7 @@ Future<ProviderContainer> _open(
         home: Scaffold(
           body: StudentBatchEnrollmentHubView(
             unifiedEnrollment: unifiedEnrollment,
+            pitYearLevel: pitYearLevel,
             userState: UserManagementState(isSaving: saving),
             academicState: const AcademicPeriodState(),
             onBack: () {},
@@ -217,6 +230,57 @@ const _statusCodes = {
 void main() {
   setUpAll(() => loadPreviewFonts(force: true));
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'PIT import blocks other years and hides Admin rollover ($dark)',
+      (tester) async {
+        final container = await _open(
+          tester,
+          pitYearLevel: '1st Year',
+          dark: dark,
+          size: const Size(520, 900),
+          draft: _mixedDraft(),
+        );
+        expect(find.text('Semester rollover'), findsNothing);
+        expect(_confirmation(tester).enabled, isFalse);
+        expect(
+          (container.read(userManagementProvider.notifier) as _Users)
+              .pitPreviewRequests,
+          everyElement(isTrue),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'PIT import confirms only its assigned year with active term context',
+    (tester) async {
+      Map<String, dynamic>? submittedContext;
+      final draft = _mixedDraft();
+      for (final row in draft.freshParsedStudents) {
+        row['year_level'] = '1st Year';
+      }
+      await _open(
+        tester,
+        pitYearLevel: '1st Year',
+        draft: draft,
+        confirm: (rows, context) async {
+          expect(rows, everyElement(containsPair('year_level', '1st Year')));
+          submittedContext = context;
+          return false;
+        },
+      );
+      expect(_confirmation(tester).enabled, isTrue);
+      await _tap(
+        tester,
+        find.byKey(const ValueKey('confirm-student-enrollment')),
+      );
+      expect(submittedContext?['semester_id'], _semester['id']);
+      expect(submittedContext?['unified_enrollment'], isNull);
+    },
+  );
 
   testWidgets(
     'search and dropdowns combine before pagination without changing global counts or draft',
@@ -488,11 +552,23 @@ void main() {
     'section edit removes obsolete filter options without removing students',
     (tester) async {
       final a = _file('a.csv', ['101'], section: 'BSIT-A');
-      final b = _file('b.csv', ['201'], section: 'BSIT-B');
+      final b = _file('b.csv', ['201'], section: 'BSIT-3B');
       final container = await _open(tester, draft: _draft([a, b]));
       await _selectFilter(tester, 'section', 'BSIT-A');
       await _tap(tester, find.byTooltip('Edit enrollment section'));
-      await tester.enterText(find.byType(TextField).last, 'BSIT-B');
+      await _tap(
+        tester,
+        find.descendant(
+          of: find.byType(SectionNameField),
+          matching: find.byType(ShadSelect<String>),
+        ),
+      );
+      await _tap(
+        tester,
+        find.byWidgetPredicate(
+          (w) => w is ShadOption<String> && w.value == 'BSIT-3B',
+        ),
+      );
       await _tap(tester, find.text('Apply'));
       expect(_filterFinder('section'), findsNothing);
       expect(
@@ -821,21 +897,38 @@ void main() {
     },
   );
 
-  testWidgets('unified enrollment retains a conflicting-name duplicate for review', (tester) async {
-    final a = _file('a.csv', ['101']);
-    final raw = _file('b.csv', ['101']);
-    final text = raw.text!.replaceAll('RIVERA, Student101', 'SANTOS, Different');
-    final b = PickedTabularFile(name: raw.name, extension: 'csv',
-      bytes: Uint8List.fromList(utf8.encode(text)), text: text);
-    final container = await _open(tester, draft: _draft([a]),
-      unifiedEnrollment: true, pickFiles: () async => [b]);
-    await _tap(tester, find.text('Add files'));
-    await _tap(tester, find.text('Generate Preview Table (2 rows)'));
-    final row = container.read(studentBatchDraftProvider).freshParsedStudents.single;
-    expect(row['_client_validation_error'], contains('Conflicting names'));
-    expect(_confirmation(tester).enabled, isFalse);
-    await tester.pump(const Duration(seconds: 7));
-  });
+  testWidgets(
+    'unified enrollment retains a conflicting-name duplicate for review',
+    (tester) async {
+      final a = _file('a.csv', ['101']);
+      final raw = _file('b.csv', ['101']);
+      final text = raw.text!.replaceAll(
+        'RIVERA, Student101',
+        'SANTOS, Different',
+      );
+      final b = PickedTabularFile(
+        name: raw.name,
+        extension: 'csv',
+        bytes: Uint8List.fromList(utf8.encode(text)),
+        text: text,
+      );
+      final container = await _open(
+        tester,
+        draft: _draft([a]),
+        unifiedEnrollment: true,
+        pickFiles: () async => [b],
+      );
+      await _tap(tester, find.text('Add files'));
+      await _tap(tester, find.text('Generate Preview Table (2 rows)'));
+      final row = container
+          .read(studentBatchDraftProvider)
+          .freshParsedStudents
+          .single;
+      expect(row['_client_validation_error'], contains('Conflicting names'));
+      expect(_confirmation(tester).enabled, isFalse);
+      await tester.pump(const Duration(seconds: 7));
+    },
+  );
 
   testWidgets('conflicting sections across added files remain blocking', (
     tester,

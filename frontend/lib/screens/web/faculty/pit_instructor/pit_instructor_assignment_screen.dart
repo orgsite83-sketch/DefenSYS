@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +6,7 @@ import '../../../../services/pit_instructor_provider.dart';
 import '../../../../theme/defensys_tokens.dart';
 import '../../../../widgets/widgets.dart';
 import '../../../../widgets/pit/instructor_assignment_actions.dart';
+import '../../../../widgets/academic/section_name_field.dart';
 import '../../admin/widgets/defensys_admin_shell.dart';
 
 class PitInstructorAssignmentScreen extends ConsumerStatefulWidget {
@@ -75,22 +77,6 @@ class _PitInstructorAssignmentScreenState
   }
 
   Widget _assignmentPanel(PitInstructorState state) {
-    final facultyItems = state.faculty
-        .map((user) {
-          final id = _asInt(user['id']);
-          if (id == null) return null;
-          final name =
-              user['name']?.toString() ??
-              user['username']?.toString() ??
-              'Faculty';
-          final role = user['displayRole'] is Map
-              ? (user['displayRole']['label']?.toString() ?? 'Faculty')
-              : 'Faculty';
-          return DropdownMenuItem<int>(value: id, child: Text('$name - $role'));
-        })
-        .whereType<DropdownMenuItem<int>>()
-        .toList();
-
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
@@ -118,11 +104,13 @@ class _PitInstructorAssignmentScreenState
               ),
               if (_editingAssignmentId != null)
                 TextButton(
-                  onPressed: state.isSaving ? null : () => setState(() {
-                    _editingAssignmentId = null;
-                    _selectedFacultyId = null;
-                    _sectionController.clear();
-                  }),
+                  onPressed: state.isSaving
+                      ? null
+                      : () => setState(() {
+                          _editingAssignmentId = null;
+                          _selectedFacultyId = null;
+                          _sectionController.clear();
+                        }),
                   child: const Text('Cancel change'),
                 ),
             ],
@@ -131,31 +119,28 @@ class _PitInstructorAssignmentScreenState
           LayoutBuilder(
             builder: (context, constraints) {
               final narrow = constraints.maxWidth < 760;
-              final facultyField = DropdownButtonFormField<int>(
-                key: ValueKey('assignment-faculty-$_editingAssignmentId-$_selectedFacultyId'),
-                initialValue: _selectedFacultyId,
-                decoration: const InputDecoration(
-                  labelText: 'Faculty',
-                  border: OutlineInputBorder(),
-                ),
-                items: facultyItems,
-                onChanged: state.isSaving
-                    ? null
-                    : (value) => setState(() => _selectedFacultyId = value),
-              );
-              final sectionField = TextField(
-                controller: _sectionController,
-                readOnly: _editingAssignmentId != null,
+              final facultyField = PeoplePicker(
+                label: 'Faculty',
+                people: state.faculty,
+                selected: {if (_selectedFacultyId != null) _selectedFacultyId!},
                 enabled: !state.isSaving,
-                decoration: const InputDecoration(
-                  labelText: 'Section',
-                  hintText: 'BSIT 3A',
-                  border: OutlineInputBorder(),
-                ),
+                showClearButton: false,
+                onChanged: (ids) =>
+                    setState(() => _selectedFacultyId = ids.firstOrNull),
+              );
+              final sectionField = SectionNameField(
+                controller: _sectionController,
+                optionsRevision: state.assignments,
+                yearLevel: state.yearLevel ?? '1st Year',
+                fixed: _editingAssignmentId != null,
+                excludeAssigned: true,
+                enabled: !state.isSaving,
               );
               final assignButton = DefensysSaveButton(
                 height: 48,
-                label: _editingAssignmentId == null ? 'Assign Instructor' : 'Save change',
+                label: _editingAssignmentId == null
+                    ? 'Assign Instructor'
+                    : 'Save change',
                 savingLabel: 'Assigning…',
                 isSaving: state.isSaving,
                 onPressed: _assignInstructor,
@@ -232,10 +217,20 @@ class _PitInstructorAssignmentScreenState
                   return DataRow(
                     cells: [
                       DataCell(
-                        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(assignment['faculty_name']?.toString() ?? 'Faculty'),
-                          Text('ID: ${assignment['faculty_username'] ?? '-'}', style: const TextStyle(fontSize: 12)),
-                        ]),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              assignment['faculty_name']?.toString() ??
+                                  'Faculty',
+                            ),
+                            Text(
+                              'ID: ${assignment['faculty_username'] ?? '-'}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
                       ),
                       DataCell(Text(assignment['section']?.toString() ?? '-')),
                       DataCell(
@@ -243,12 +238,23 @@ class _PitInstructorAssignmentScreenState
                       ),
                       DataCell(_statusBadge(active)),
                       DataCell(
-                        InstructorAssignmentActions(assignment: assignment, onChange: () => setState(() {
-                          _editingAssignmentId = _asInt(assignment['id']);
-                          final facultyId = _asInt(assignment['faculty_id'] ?? assignment['faculty']);
-                          _selectedFacultyId = state.faculty.any((f) => _asInt(f['id']) == facultyId) ? facultyId : null;
-                          _sectionController.text = assignment['section']?.toString() ?? '';
-                        })),
+                        InstructorAssignmentActions(
+                          assignment: assignment,
+                          onChange: () => setState(() {
+                            _editingAssignmentId = _asInt(assignment['id']);
+                            final facultyId = _asInt(
+                              assignment['faculty_id'] ?? assignment['faculty'],
+                            );
+                            _selectedFacultyId =
+                                state.faculty.any(
+                                  (f) => _asInt(f['id']) == facultyId,
+                                )
+                                ? facultyId
+                                : null;
+                            _sectionController.text =
+                                assignment['section']?.toString() ?? '';
+                          }),
+                        ),
                       ),
                     ],
                   );
@@ -310,7 +316,11 @@ class _PitInstructorAssignmentScreenState
 
     final notifier = ref.read(pitInstructorProvider.notifier);
     final saved = _editingAssignmentId == null
-        ? await notifier.assignInstructor(facultyId: facultyId, section: section)
+        ? await notifier.assignInstructor(
+            facultyId: facultyId,
+            section: section,
+            yearLevel: ref.read(pitInstructorProvider).yearLevel ?? '1st Year',
+          )
         : await notifier.replaceInstructor(_editingAssignmentId!, facultyId);
     if (!mounted || !saved) return;
     setState(() {

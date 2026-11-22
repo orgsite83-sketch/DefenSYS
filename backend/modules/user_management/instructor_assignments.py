@@ -105,6 +105,8 @@ def assign_section_instructor(actor, faculty, period, year, section, *, request=
 @transaction.atomic
 def assign_instructor(actor, faculty_id, year, section, *, request=None):
     period = _current_period(actor, year)
+    from academic_period_management.section_naming import resolve_section
+    section = resolve_section(section, period.pk, year, require_pattern=True)
     assignment, _ = assign_section_instructor(actor, faculty_id, period, year, section, request=request)
     return assignment
 

@@ -7,6 +7,8 @@ import '../../services/documenter_provider.dart';
 import '../../theme/defensys_tokens.dart';
 import 'documenter_assignment_tile.dart';
 import 'minutes_pdf_dialog.dart';
+import '../defense/re_demo_session.dart';
+import '../defense/re_demo_follow_up.dart';
 
 class DocumenterAssignmentsView extends ConsumerStatefulWidget {
   const DocumenterAssignmentsView({
@@ -319,10 +321,22 @@ class _DocumenterAssignmentsViewState
                     DocumenterAssignmentTile(
                       assignment: visible[index],
                       wide: constraints.maxWidth >= 900,
-                      onOpen: () => visible[index].minutesStatus == 'completed'
-                          ? _preview(visible[index])
-                          : widget.onOpenMinutes(visible[index].id),
+                      onOpen: () => _open(visible[index]),
                       onPreview: () => _preview(visible[index]),
+                      onFollowUp:
+                          visible[index].isReDemo ||
+                              ((visible[index].data['assessment']
+                                      as Map?)?['re_demo']
+                                  is Map)
+                          ? () => showReDemoFollowUpDialog(
+                              context,
+                              scheduleId: visible[index].isReDemo
+                                  ? (visible[index].data['source_schedule_id']
+                                            as num)
+                                        .toInt()
+                                  : visible[index].id,
+                            )
+                          : null,
                     ),
                   ],
                 ],
@@ -332,6 +346,17 @@ class _DocumenterAssignmentsViewState
         ),
       ),
     );
+  }
+
+  Future<void> _open(DocumenterAssignment assignment) async {
+    if (assignment.isReDemo) {
+      await showReDemoSessionDialog(context, appointmentId: assignment.id);
+      if (mounted) await _refresh();
+    } else if (assignment.minutesStatus == 'completed') {
+      await _preview(assignment);
+    } else {
+      widget.onOpenMinutes(assignment.id);
+    }
   }
 
   Widget _summary(

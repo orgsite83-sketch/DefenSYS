@@ -28,6 +28,10 @@ class PanelDeliberationTests(APITestCase):
 
     def setUp(self):
         fixtures.ConfiguredOutcomeTests.setUp(self)
+        self.documenter = self.panelist.__class__.objects.create_user(
+            username='redemo-recorder', role='faculty', is_documenter=True)
+        self.capstone_schedule.documenter = self.documenter
+        self.capstone_schedule.save(update_fields=['documenter'])
         self.semester.starts_on = '2026-01-01'
         self.semester.ends_on = '2026-12-31'
         self.semester.save(update_fields=['starts_on', 'ends_on'])
@@ -147,7 +151,7 @@ class PanelDeliberationTests(APITestCase):
         appointment = book(source, actor=self.admin, data=data)
         self.assertEqual(book(source, actor=self.admin, data=data).pk, appointment.pk)
         self.assertEqual((TeamGrade.objects.count(), DefenseSchedule.objects.count()), counts)
-        result = verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+        result = verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
             'review_token': token(appointment), 'results': [{'requirement_id': item['id'], 'status': 'satisfied'}
                 for item in appointment.requirements], 'remarks': ''})
         self.assertEqual(result.status, 'done')
@@ -186,7 +190,7 @@ class PanelDeliberationTests(APITestCase):
         self.assertEqual(progress['display_status'], 're_demo_scheduled')
         self.assertEqual(progress['re_demo']['appointment_id'], appointment.pk)
         self.assertFalse(progress['re_demo']['can_schedule'])
-        verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+        verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
             'review_token': token(appointment), 'results': [{'requirement_id': row['id'], 'status': 'satisfied'}
                 for row in appointment.requirements], 'remarks': ''})
         progress = self.demo_progress()
@@ -221,7 +225,7 @@ class PanelDeliberationTests(APITestCase):
             'action': 'cancel', 'revision': appointment.revision, 'reason': 'Choose another date.'})
         self.assertEqual(self.demo_progress()['display_status'], 're_demo_required')
         appointment = self.booking(source)
-        verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+        verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
             'review_token': token(appointment), 'results': [
                 {'requirement_id': row['id'], 'status': 'satisfied' if index == 0 else 'needs_work'}
                 for index, row in enumerate(appointment.requirements)], 'remarks': 'Complete access restrictions.'})
@@ -270,8 +274,8 @@ class PanelDeliberationTests(APITestCase):
             verify(appointment, actor=self.admin, data=data)
         for change in ({'review_token': 'stale'}, {'results': []}, {'remarks': ''}, {'panel_score': 0}):
             with self.assertRaises(ValidationError):
-                verify(appointment, actor=self.panelist, data={**data, **change})
-        result = verify(appointment, actor=self.panelist, data={**data, 'remarks': 'Export still omits the final page.'})
+                verify(appointment, actor=appointment.documenter, data={**data, **change})
+        result = verify(appointment, actor=appointment.documenter, data={**data, 'remarks': 'Export still omits the final page.'})
         self.assertEqual(result.status, 'done')
         self.assertEqual(len(outstanding(source)), 2)
         second = self.booking(source, start_time='10:00')
@@ -294,7 +298,7 @@ class PanelDeliberationTests(APITestCase):
         appointment = operate(appointment, actor=self.admin,
             data={'action': 'pause', 'reason': 'Equipment interruption', 'revision': appointment.revision})
         with self.assertRaises(ValidationError):
-            verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+            verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
                 'review_token': old_token, 'results': [], 'remarks': ''})
         appointment = operate(appointment, actor=self.admin,
             data={'action': 'cancel', 'reason': 'Arrange another appointment', 'revision': appointment.revision})

@@ -39,7 +39,6 @@ import 'dialogs/create_team_modal.dart';
 import '../../../../navigation/admin_attention_context.dart';
 import 'dialogs/manage_sections_dialog.dart';
 import '../../shared/team_deliverables/team_deliverables_screen.dart';
-import '../../faculty/team_roster_screen.dart';
 
 enum TeamListMode { capstoneAdmin, pitLead, pitInstructor }
 
@@ -51,6 +50,7 @@ class StudentTeamsScreen extends ConsumerStatefulWidget {
     this.initialBulkImport = false,
     this.pitYearLevel,
     this.pitSection,
+    this.initialPitEvent,
     this.attentionContext,
   });
 
@@ -59,6 +59,7 @@ class StudentTeamsScreen extends ConsumerStatefulWidget {
   final bool initialBulkImport;
   final String? pitYearLevel;
   final String? pitSection;
+  final String? initialPitEvent;
   final AdminAttentionContext? attentionContext;
 
   @override
@@ -231,9 +232,9 @@ class _StudentTeamsScreenState extends ConsumerState<StudentTeamsScreen> {
       }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      String? initialEvent;
+      String? initialEvent = widget.initialPitEvent;
       try {
-        initialEvent = GoRouterState.of(context).uri.queryParameters['event'];
+        initialEvent ??= GoRouterState.of(context).uri.queryParameters['event'];
       } catch (_) {}
       _fetchTeamsForCurrentRole(event: initialEvent);
       await _loadBulkDraft();
@@ -271,6 +272,7 @@ class _StudentTeamsScreenState extends ConsumerState<StudentTeamsScreen> {
           yearLevel: widget.pitYearLevel,
           section: widget.pitSection,
           eventName: event,
+          clearEventName: widget.initialBulkImport && event == null,
         );
   }
 
@@ -1152,20 +1154,6 @@ class _StudentTeamsScreenState extends ConsumerState<StudentTeamsScreen> {
           await _persistBulkDraft();
           if (mounted) _openTeamDetailRoute(teamId);
         },
-        onEventChanged: (value) async {
-          setState(() {
-            _bulkPreviewRevision++;
-            _bulkPreview = null;
-            _isBulkPreviewLoading = true;
-          });
-          await ref
-              .read(studentTeamsProvider.notifier)
-              .fetchTeams(
-                eventName: value == '' ? null : value,
-                clearEventName: value == '',
-              );
-          if (mounted) await _refreshBulkPreview();
-        },
         showIssuesOnly: _showIssuesOnly,
         templateWarning: _templateWarning,
         isBulkImportDirty: _isBulkImportDirty,
@@ -1275,19 +1263,6 @@ class _StudentTeamsScreenState extends ConsumerState<StudentTeamsScreen> {
                   },
                 ),
                 StudentTeamsHeaderActions(
-                  isPitInstructor: _isPitInstructor,
-                  onRoster: _isCapstoneAdmin
-                      ? null
-                      : () async {
-                          await openTeamRoster(
-                            context,
-                            year: widget.pitYearLevel,
-                            section: _section,
-                            event: displayState.eventName,
-                            instructor: _isPitInstructor,
-                          );
-                          if (mounted) _fetchTeamsForCurrentRole();
-                        },
                   canTapActions: _canTapTeamActions(displayState),
                   importLabel: displayState.eventName == null
                       ? 'Import teams'
@@ -1304,7 +1279,14 @@ class _StudentTeamsScreenState extends ConsumerState<StudentTeamsScreen> {
                           )
                       ? null
                       : () => _onBulkImportPressed(displayState),
-                  onRefresh: _fetchTeamsForCurrentRole,
+                  onAssignInstructors: _isPitLeadManager
+                      ? () => context.go(
+                          Uri(
+                            path: FacultyRoutes.cohort,
+                            queryParameters: {'tab': 'instructors'},
+                          ).toString(),
+                        )
+                      : null,
                   onCreateTeam: displayState.eventName == null
                       ? () => _onCreateTeamPressed(displayState)
                       : null,

@@ -1,3 +1,6 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
+import 'package:defensys/widgets/pickers/person_row.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
 import 'dart:convert';
 import 'package:defensys/widgets/academic/capstone2_confirmation_fields.dart';
@@ -75,7 +78,6 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
   String _selectedDeliverableStage = '';
   int _activeTab = 0;
   bool _isEditing = false;
-  String _studentFilter = '';
   bool _refreshAfterEvaluation = false;
   int _teamRevision = 0;
 
@@ -474,7 +476,6 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
     }
     setState(() {
       _isEditing = false;
-      _studentFilter = '';
     });
   }
 
@@ -924,15 +925,6 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
                   final isEnrolled = student['is_enrolled'] != false;
                   final name = student['name']?.toString() ?? 'Unknown Student';
                   final username = student['username']?.toString() ?? '';
-                  final initials = name.isNotEmpty
-                      ? name
-                            .trim()
-                            .split(' ')
-                            .map((e) => e[0])
-                            .take(2)
-                            .join()
-                            .toUpperCase()
-                      : '?';
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 12),
@@ -946,20 +938,7 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
                     ),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 18,
-                          backgroundColor: DefensysTokens.panelOf(context),
-                          child: Text(
-                            initials,
-                            style: TextStyle(
-                              color: isLeader
-                                  ? const Color(0xFFB45309)
-                                  : DefensysTokens.maroonTextOf(context),
-                              fontWeight: FontWeight.bold,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
+                        PersonAvatar(person: student, size: 36),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -1271,56 +1250,26 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
               ),
               if (!isCapstone) ...[
                 const SizedBox(height: 16),
-                TextField(
+                SectionNameField(
                   controller: _sectionController,
-                  decoration: const InputDecoration(
-                    labelText: 'Section',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
+                  yearLevel: yearLevel,
+                  onChanged: (_) => setState(() {}),
                 ),
               ],
               if (!widget.isPitLead && isCapstone) ...[
                 const SizedBox(height: 16),
-                DropdownButtonFormField<int?>(
-                  initialValue:
-                      detailState.advisers.any(
-                        (a) => _asInt(a['id']) == _adviserId,
-                      )
-                      ? _adviserId
-                      : null,
-                  decoration: const InputDecoration(
-                    labelText: 'Adviser',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                  ),
-                  items: [
-                    const DropdownMenuItem<int?>(
-                      value: null,
-                      child: Text('Unassigned'),
-                    ),
-                    ...detailState.advisers.map(
-                      (adviser) => DropdownMenuItem<int?>(
-                        value: _asInt(adviser['id']),
-                        enabled:
-                            _asInt(adviser['id']) ==
-                                _asInt(team['adviser_id']) ||
-                            adviser['capacity'] is! Map ||
-                            adviser['capacity']['can_assign'] != false,
-                        child: Text(
-                          '${adviser['name']} (${adviser['username']})'
-                          '${adviser['capacity'] is Map ? ' · ${adviser['capacity']['active_count']}/${adviser['capacity']['effective_limit']}' : ''}',
-                        ),
-                      ),
-                    ),
-                  ],
-                  onChanged: (value) => setState(() => _adviserId = value),
+                const Text('Adviser'),
+                const SizedBox(height: 6),
+                PeoplePicker(
+                  people: detailState.advisers,
+                  selected: {if (_adviserId != null) _adviserId!},
+                  allowUnassigned: true,
+                  canSelect: (a) =>
+                      _asInt(a['id']) == _asInt(team['adviser_id']) ||
+                      a['capacity'] is! Map ||
+                      a['capacity']['can_assign'] != false,
+                  onChanged: (ids) =>
+                      setState(() => _adviserId = ids.firstOrNull),
                 ),
               ],
             ],
@@ -1357,145 +1306,83 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
                 ],
               ),
               const SizedBox(height: 16),
-              TextField(
-                decoration: const InputDecoration(
-                  labelText: 'Search Students',
-                  hintText: 'Type name or student ID...',
-                  prefixIcon: Icon(Icons.search, size: 20),
-                  border: OutlineInputBorder(),
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                ),
-                onChanged: (val) {
+              PeoplePicker(
+                key: ValueKey('edit-roster-${_selectedMembers.join(',')}'),
+                people: detailState.students
+                    .where((s) => !_selectedMembers.contains(_asInt(s['id'])))
+                    .toList(),
+                selected: const {},
+                placeholder: 'Add a student',
+                searchPlaceholder: 'Search by name or student ID',
+                enabled: _selectedMembers.length < 4,
+                showClearButton: false,
+                onChanged: (ids) {
+                  final id = ids.firstOrNull;
+                  if (id == null || _selectedMembers.length >= 4) return;
                   setState(() {
-                    _studentFilter = val;
+                    _selectedMembers.add(id);
+                    _leaderId ??= id;
+                    _capstoneConfirmed = false;
                   });
                 },
               ),
               const SizedBox(height: 12),
-              Container(
-                constraints: const BoxConstraints(maxHeight: 320),
-                decoration: BoxDecoration(
-                  color: DefensysTokens.surfaceHigherOf(context),
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: DefensysTokens.borderOf(context)),
-                ),
-                child: Builder(
-                  builder: (context) {
-                    final filteredStudents = detailState.students.where((
-                      student,
-                    ) {
-                      final studentId = _asInt(student['id']);
-                      if (studentId != null &&
-                          _selectedMembers.contains(studentId)) {
-                        return true;
-                      }
-                      if (_studentFilter.trim().isEmpty) return true;
-                      final name =
-                          student['name']?.toString().toLowerCase() ?? '';
-                      final username =
-                          student['username']?.toString().toLowerCase() ?? '';
-                      final query = _studentFilter.toLowerCase();
-                      return name.contains(query) || username.contains(query);
-                    }).toList();
-
-                    if (filteredStudents.isEmpty) {
-                      return Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'No matching students found.',
-                            style: TextStyle(color: _muted, fontSize: 13),
+              for (final id in _selectedMembers)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: PersonRow(
+                          person:
+                              detailState.students
+                                  .where((s) => _asInt(s['id']) == id)
+                                  .firstOrNull ??
+                              (team['members'] as List? ?? [])
+                                  .whereType<Map>()
+                                  .map((m) => Map<String, dynamic>.from(m))
+                                  .where((s) => _asInt(s['id']) == id)
+                                  .firstOrNull ??
+                              {'id': id, 'name': 'Current member'},
+                          detail: _leaderId == id ? 'Team leader' : null,
+                        ),
+                      ),
+                      Tooltip(
+                        message: 'Set as leader',
+                        child: ShadButton.ghost(
+                          width: 36,
+                          height: 36,
+                          padding: EdgeInsets.zero,
+                          onPressed: () => setState(() => _leaderId = id),
+                          child: Icon(
+                            _leaderId == id
+                                ? Icons.workspace_premium_rounded
+                                : Icons.circle_outlined,
+                            size: 18,
+                            color: _leaderId == id ? _gold : _muted,
                           ),
                         ),
-                      );
-                    }
-
-                    return ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: filteredStudents.length,
-                      itemBuilder: (context, index) {
-                        final student = filteredStudents[index];
-                        final studentId = _asInt(student['id'])!;
-                        final selected = _selectedMembers.contains(studentId);
-                        return Material(
-                          color: Colors.transparent,
-                          child: CheckboxListTile(
-                            value: selected,
-                            activeColor: DefensysTokens.maroonOf(context),
-                            onChanged: (value) {
-                              setState(() {
-                                if (value == true) {
-                                  if (_selectedMembers.length >= 4 &&
-                                      !selected) {
-                                    showValidationToast(
-                                      context,
-                                      'A team can have a maximum of 4 members.',
-                                    );
-                                    return;
-                                  }
-                                  _selectedMembers.add(studentId);
-                                  _capstoneConfirmed = false;
-                                  _leaderId ??= studentId;
-                                } else {
-                                  _selectedMembers.remove(studentId);
-                                  _capstoneConfirmed = false;
-                                  if (_leaderId == studentId) {
-                                    _leaderId = _selectedMembers.isEmpty
-                                        ? null
-                                        : _selectedMembers.first;
-                                  }
-                                }
-                              });
-                            },
-                            title: Text(
-                              '${student['name']} (${student['username']})',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            subtitle: _leaderId == studentId
-                                ? Text(
-                                    'Team Leader',
-                                    style: TextStyle(
-                                      color: DefensysTokens.maroonTextOf(
-                                        context,
-                                      ),
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  )
-                                : null,
-                            secondary: selected
-                                ? IconButton(
-                                    tooltip: 'Set as leader',
-                                    icon: Icon(
-                                      _leaderId == studentId
-                                          ? Icons.workspace_premium_rounded
-                                          : Icons.circle_outlined,
-                                      color: _leaderId == studentId
-                                          ? _gold
-                                          : _muted,
-                                    ),
-                                    onPressed: () =>
-                                        setState(() => _leaderId = studentId),
-                                  )
-                                : null,
-                          ),
-                        );
-                      },
-                    );
-                  },
+                      ),
+                      Tooltip(
+                        message: 'Remove member',
+                        child: ShadButton.ghost(
+                          width: 36,
+                          height: 36,
+                          padding: EdgeInsets.zero,
+                          onPressed: () => setState(() {
+                            _selectedMembers.remove(id);
+                            _capstoneConfirmed = false;
+                            if (_leaderId == id) {
+                              _leaderId = _selectedMembers.firstOrNull;
+                            }
+                          }),
+                          child: const Icon(Icons.close, size: 16),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Select up to 4 members. Use the medal button to designate the team leader.',
-                style: TextStyle(color: _muted, fontSize: 12),
-              ),
+
               if (!widget.isPitLead && isCapstone) ...[
                 if ((detailState.team?['defense_context'] as Map?)?['phase'] ==
                         'capstone_2' &&
@@ -1781,7 +1668,6 @@ class _TeamDetailPageState extends ConsumerState<TeamDetailPage> {
       setState(() {
         _originalAdviserId = adviserId;
         _isEditing = false;
-        _studentFilter = '';
       });
       await ref.read(studentTeamsProvider.notifier).fetchTeams();
     }

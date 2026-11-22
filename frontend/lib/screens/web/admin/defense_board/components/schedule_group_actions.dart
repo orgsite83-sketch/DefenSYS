@@ -13,11 +13,13 @@ class ScheduleGroupActions extends StatelessWidget {
     this.target = 'session',
     this.enabled = true,
     this.onEvaluatorAccess,
+    this.onExport,
   });
   final Map<String, dynamic> schedule;
   final String target;
   final bool enabled;
   final VoidCallback? onEvaluatorAccess;
+  final VoidCallback? onExport;
 
   @override
   Widget build(BuildContext context) {
@@ -35,6 +37,12 @@ class ScheduleGroupActions extends StatelessWidget {
       triggerLabel: stage ? 'Stage actions' : null,
       enabled: enabled,
       items: [
+        if (!stage && onExport != null)
+          DefensysMenuItem(
+            label: 'Export session',
+            icon: LucideIcons.download,
+            onPressed: onExport,
+          ),
         if (!stage && onEvaluatorAccess != null)
           DefensysMenuItem(
             label: 'Evaluator access',

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:defensys/utils/csv_file_io.dart';
 import 'package:defensys/widgets/team_import_review.dart';
 import 'package:defensys/screens/web/faculty/team_roster_screen.dart';
+import 'package:defensys/screens/web/faculty/team_roster_students_step.dart';
 import 'package:defensys/services/academic/team_roster_service.dart';
 import 'package:defensys/services/academic/team_formation_service.dart';
 import 'package:defensys/screens/web/admin/student_teams/components/team_roster_import_panel.dart';
@@ -65,19 +66,24 @@ class _Formation extends Fake implements TeamFormationService {
 }
 
 Future<void> _confirmStudents(WidgetTester tester) async {
-  final checkbox = find.byKey(const ValueKey('confirm-generation-students'));
-  await tester.ensureVisible(checkbox);
-  await tester.pumpAndSettle();
-  await tester.tap(
-    find.descendant(
-      of: checkbox,
-      matching: find.textContaining('I confirm these'),
-    ),
-  );
-  await tester.pumpAndSettle();
   await tester.ensureVisible(find.text('Continue to grouping'));
   await tester.pumpAndSettle();
   await tester.tap(find.text('Continue to grouping'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _revealAction(WidgetTester tester, String label) async {
+  if (find.text(label).evaluate().isEmpty) {
+    await tester.ensureVisible(find.text('Manage'));
+    await tester.tap(find.text('Manage'));
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(find.text(label));
+}
+
+Future<void> _tapRosterAction(WidgetTester tester, String label) async {
+  await _revealAction(tester, label);
+  await tester.tap(find.text(label));
   await tester.pumpAndSettle();
 }
 
@@ -91,6 +97,8 @@ class _Service extends Fake implements TeamRosterService {
   Map<String, dynamic>? submitted;
   String? applied;
   Map<String, dynamic>? pending;
+  Map<String, int>? chosenLeaders;
+  List<int>? enrolledIds;
   final rosters = <Map<String, dynamic>>[
     {
       'id': null,
@@ -156,6 +164,7 @@ class _Service extends Fake implements TeamRosterService {
         {'year_level': '1st Year', 'section': 'BSIT-1B'},
       ],
       'can_generate': canGenerate,
+      if (enrolledIds != null) 'enrolled_student_ids': enrolledIds,
       'can_import_sections': scope['workspace'] == 'operations',
       'rosters': jsonDecode(jsonEncode(rosters)),
     };
@@ -165,6 +174,25 @@ class _Service extends Fake implements TeamRosterService {
   Future<Map<String, dynamic>> preview(Map<String, dynamic> data) async {
     submitted = data;
     pending = data;
+    if (data['operation'] == 'prepare_event') {
+      return {
+        'operation': 'prepare_event',
+        'choice': data['choice'],
+        'preview_token': 'signed-preparation',
+        'target': '1st Year Expo',
+        'teams': [_team(1, 'Team FreshStart')],
+        'team_count': 1,
+        'student_count': 2,
+        'omitted_student_count': 2,
+        'concept_enabled': rosters.last['concept_enabled'],
+        'required_count': 3,
+        'affected_events': ['1st Year Expo'],
+        'preserved_events': ['System Concept Pitching'],
+        'confirmation': data['choice'] == 'current'
+            ? 'Use current teams & prepare event'
+            : 'Save teams & use for event',
+      };
+    }
     if (data['validation_only'] == true) {
       if (deferValidation) {
         final pending = Completer<Map<String, dynamic>>();
@@ -257,14 +285,29 @@ class _Service extends Fake implements TeamRosterService {
   @override
   Future<Map<String, dynamic>> apply(String token) async {
     applied = token;
+    if (pending?['operation'] == 'prepare_event') {
+      rosters.last['locked'] = true;
+      return {'operation': 'prepare_event', 'event_id': 11, 'created_count': 0};
+    }
     if (pending?['operation'] == 'projects') {
       final target = rosters.firstWhere((r) => r['id'] == pending!['event_id']);
       if (pending!['event_id'] != null) target['locked'] = true;
       return {'requested_count': (pending!['team_ids'] as List).length};
     }
-    return {'created_count': pending?['operation'] == 'reuse' ? 0 : 1,
+    return {
+      'created_count': pending?['operation'] == 'reuse' ? 0 : 1,
       'reused_count': pending?['operation'] == 'reuse' ? 1 : 0,
-      'initializes_current': initializesCurrent};
+      'initializes_current': initializesCurrent,
+    };
+  }
+
+  @override
+  Future<Map<String, dynamic>> applyWithLeaders(
+    String token,
+    Map<String, int> leaders,
+  ) {
+    chosenLeaders = Map.of(leaders);
+    return apply(token);
   }
 
   @override
@@ -287,7 +330,212 @@ class _Service extends Fake implements TeamRosterService {
 }
 
 void main() {
+  testWidgets('grouping shortcut opens the assigned class list directly', (
+    tester,
+  ) async {
+    final service = _Service();
+    await pumpDefensysWidget(
+      tester,
+      const TeamRosterScreen(instructor: true, initialAction: 'generate'),
+      overrides: [
+        teamRosterServiceProvider.overrideWithValue(service),
+        teamFormationServiceProvider.overrideWithValue(_Formation()),
+      ],
+    );
+    expect(find.byType(TeamRosterStudentsStep), findsOneWidget);
+    expect(service.loads.single['workspace'], 'instructor');
+    expect(service.submitted, isNull);
+  });
+
   setUpAll(() => loadPreviewFonts(force: true));
+  testWidgets('system back preserves the draft until staff discard it', (
+    tester,
+  ) async {
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('PIT home')),
+        ),
+        GoRoute(
+          path: '/roster',
+          builder: (_, _) =>
+              const Scaffold(body: TeamRosterScreen(instructor: true)),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await pumpDefensysWidget(
+      tester,
+      MaterialApp.router(routerConfig: router),
+      overrides: [teamRosterServiceProvider.overrideWithValue(_Service())],
+    );
+    router.push('/roster');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import teams'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard this team draft?'), findsOneWidget);
+    await tester.tap(find.text('Discard draft'));
+    await tester.pumpAndSettle();
+    expect(find.text('PIT home'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'event preparation reuses current teams and removes the repeated choice',
+    (tester) async {
+      final service = _Service();
+      service.rosters.last['concept_enabled'] = true;
+      await pumpDefensysWidget(
+        tester,
+        const TeamRosterScreen(instructor: true),
+        overrides: [teamRosterServiceProvider.overrideWithValue(service)],
+      );
+      expect(find.text('Copy as new teams'), findsNothing);
+      expect(find.text('Project setup'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('roster-events-tab')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Prepare event'));
+      await tester.pumpAndSettle();
+      expect(find.text('Which teams will join this event?'), findsOneWidget);
+      await tester.tap(find.text('Use current teams'));
+      await tester.pumpAndSettle();
+      expect(service.submitted?['operation'], 'prepare_event');
+      expect(service.submitted?['choice'], 'current');
+      expect(service.submitted?['event_id'], 11);
+      expect(find.textContaining('3 proposals'), findsOneWidget);
+      expect(service.applied, isNull);
+      await tester.ensureVisible(
+        find.text('Use current teams & prepare event'),
+      );
+      await tester.tap(find.text('Use current teams & prepare event'));
+      await tester.pumpAndSettle();
+      expect(service.applied, 'signed-preparation');
+      await tester.tap(find.byKey(const ValueKey('roster-events-tab')));
+      await tester.pumpAndSettle();
+      expect(find.text('Prepare event'), findsNothing);
+      expect(find.textContaining('Saved roster · 2 teams'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final width in [1440.0, 390.0, 320.0]) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'new event teams fit ${width.toInt()}px ${dark ? 'dark' : 'light'}',
+        (tester) async {
+          tester.view.physicalSize = Size(width, 1000);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.resetPhysicalSize);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          final service = _Service()..enrolledIds = [10, 11, 20, 21];
+          await pumpDefensysWidget(
+            tester,
+            MaterialApp(
+              theme: AppTheme.theme,
+              darkTheme: AppTheme.mistDarkTheme,
+              themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+              home: const Scaffold(body: TeamRosterScreen(instructor: true)),
+            ),
+            overrides: [teamRosterServiceProvider.overrideWithValue(service)],
+          );
+          await capturePreview(
+            tester,
+            find.byType(TeamRosterScreen),
+            'pit-current-teams-${width.toInt()}-${dark ? 'dark' : 'light'}',
+            viewport: true,
+          );
+          await tester.tap(find.byKey(const ValueKey('roster-events-tab')));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Prepare event'));
+          await tester.pumpAndSettle();
+          await capturePreview(
+            tester,
+            find.byType(TeamRosterScreen),
+            'pit-prepare-event-${width.toInt()}-${dark ? 'dark' : 'light'}',
+            viewport: true,
+          );
+          await tester.ensureVisible(find.text('Create different teams'));
+          await tester.tap(find.text('Create different teams'));
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Class list & randomize'));
+          await tester.pumpAndSettle();
+          expect(find.text('Students per team'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('confirm-generation-students')),
+            findsNothing,
+          );
+          await tester.ensureVisible(find.text('Review roster'));
+          await tester.tap(find.text('Review roster'));
+          await tester.pumpAndSettle();
+          expect(service.submitted?['choice'], 'replace');
+          expect(service.submitted?['replacement_operation'], 'generate');
+          expect(service.submitted?['method'], 'random');
+          expect(service.submitted?['confirmed_student_ids'], [10, 11, 20, 21]);
+          await capturePreview(
+            tester,
+            find.byType(TeamRosterScreen),
+            'pit-event-team-review-${width.toInt()}-${dark ? 'dark' : 'light'}',
+            viewport: true,
+          );
+          final leaders = find.byWidgetPredicate(
+            (w) => w is WorkflowSelect && w.label.startsWith('Leader for'),
+          );
+          await tester.ensureVisible(leaders);
+          await tester.tap(
+            find.descendant(
+              of: leaders,
+              matching: find.byType(ShadSelect<String>),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Luis Santos').last);
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(find.text('Save teams & use for event'));
+          await tester.tap(find.text('Save teams & use for event'));
+          await tester.pumpAndSettle();
+          expect(service.chosenLeaders, {'0': 11});
+          expect(service.applied, 'signed-preparation');
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'lead regrouping preserves generation permission and protects an unsaved draft',
+    (tester) async {
+      final service = _Service()..canGenerate = false;
+      await pumpDefensysWidget(
+        tester,
+        const TeamRosterScreen(),
+        overrides: [teamRosterServiceProvider.overrideWithValue(service)],
+      );
+      await tester.tap(find.byKey(const ValueKey('roster-events-tab')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Prepare event'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create different teams'));
+      await tester.pumpAndSettle();
+      expect(find.text('Class list & randomize'), findsNothing);
+      expect(find.text('Import teams'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('roster-current-tab')));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard this team draft?'), findsOneWidget);
+      await tester.tap(find.text('Keep editing'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create different teams'), findsOneWidget);
+      expect(service.applied, isNull);
+      await tester.tap(find.byKey(const ValueKey('roster-current-tab')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard draft'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create different teams'), findsNothing);
+      expect(service.applied, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets(
     'unsectioned PIT cohort shows setup guidance and recovers after refresh',
     (tester) async {
@@ -311,7 +559,7 @@ void main() {
       expect(find.text('Unable to complete this action'), findsNothing);
       expect(find.text('Try again'), findsNothing);
       expect(find.text('Import teams'), findsOneWidget);
-      expect(find.text('Generate teams'), findsNothing);
+      expect(find.text('Class list & randomize'), findsNothing);
       expect(tester.takeException(), isNull);
       await capturePreview(
         tester,
@@ -325,6 +573,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Import teams or assign instructors'), findsNothing);
       expect(find.text('1st Year Expo'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('roster-current-tab')));
+      await tester.pumpAndSettle();
       expect(find.text('Import teams'), findsOneWidget);
       expect(service.loads, hasLength(2));
       expect(service.loads.last['year_level'], '1st Year');
@@ -400,7 +650,7 @@ void main() {
       MaterialApp.router(routerConfig: router),
       overrides: [teamRosterServiceProvider.overrideWithValue(service)],
     );
-    await tester.tap(find.text('Import teams'));
+    await _tapRosterAction(tester, 'Import teams');
     await tester.pumpAndSettle();
     expect(find.text('All section team import'), findsOneWidget);
     expect(importedContext?.queryParameters['tab'], 'import');
@@ -409,6 +659,8 @@ void main() {
     expect(importedContext?.queryParameters.containsKey('section'), isFalse);
     service.noSections = false;
     router.pop(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('roster-current-tab')));
     await tester.pumpAndSettle();
     expect(find.text('Import teams'), findsOneWidget);
     expect(tester.takeException(), isNull);
@@ -427,7 +679,7 @@ void main() {
       const TeamRosterScreen(initialEvent: '1st Year Expo', instructor: true),
       overrides: [teamRosterServiceProvider.overrideWithValue(service)],
     );
-    await tester.tap(find.text('Copy as new teams'));
+    await _tapRosterAction(tester, 'Copy as new teams');
     await tester.pumpAndSettle();
     expect(find.text('Copy an existing roster'), findsOneWidget);
     await tester.tap(find.text('Review roster'));
@@ -482,7 +734,7 @@ void main() {
       );
       await tester.tap(find.text('Team roster').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Import teams'));
+      await _tapRosterAction(tester, 'Import teams');
       await tester.pumpAndSettle();
       expect(find.text('All sections with instructors'), findsOneWidget);
       await tester.tap(find.text('Selected section · BSIT-1B'));
@@ -502,7 +754,7 @@ void main() {
       overrides: [teamRosterServiceProvider.overrideWithValue(_Service())],
     );
     expect(find.byKey(const ValueKey('roster-import-menu')), findsNothing);
-    await tester.tap(find.text('Import teams'));
+    await _tapRosterAction(tester, 'Import teams');
     await tester.pumpAndSettle();
     expect(find.text('All sections with instructors'), findsNothing);
     expect(find.text('Target: 1st Year Expo · BSIT-1B'), findsOneWidget);
@@ -518,7 +770,7 @@ void main() {
         const TeamRosterScreen(instructor: true, initialEvent: '1st Year Expo'),
         overrides: [teamRosterServiceProvider.overrideWithValue(service)],
       );
-      await tester.tap(find.text('Import teams'));
+      await _tapRosterAction(tester, 'Import teams');
       await tester.pumpAndSettle();
       final dynamic page = tester.state(find.byType(TeamRosterScreen));
       await page.processFiles([
@@ -566,7 +818,7 @@ void main() {
         const TeamRosterScreen(instructor: true, initialEvent: '1st Year Expo'),
         overrides: [teamRosterServiceProvider.overrideWithValue(service)],
       );
-      await tester.tap(find.text('Import teams'));
+      await _tapRosterAction(tester, 'Import teams');
       await tester.pumpAndSettle();
       final dynamic page = tester.state(find.byType(TeamRosterScreen));
       await page.processFiles([
@@ -646,19 +898,9 @@ void main() {
       MaterialApp.router(routerConfig: router),
       overrides: [teamRosterServiceProvider.overrideWithValue(_Service())],
     );
-    final rosterSelect = find.byWidgetPredicate(
-      (widget) => widget is WorkflowSelect && widget.label == 'Roster',
-    );
-    await tester.tap(
-      find.descendant(
-        of: rosterSelect,
-        matching: find.byType(ShadSelect<String>),
-      ),
-    );
+    await tester.tap(find.byKey(const ValueKey('roster-current-tab')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Current roster').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Import teams'));
+    await _tapRosterAction(tester, 'Import teams');
     await tester.pumpAndSettle();
     await tester.tap(find.text('All sections with instructors'));
     await tester.pumpAndSettle();
@@ -677,7 +919,7 @@ void main() {
         const TeamRosterScreen(instructor: true, initialEvent: '1st Year Expo'),
         overrides: [teamRosterServiceProvider.overrideWithValue(service)],
       );
-      await tester.tap(find.text('Import teams'));
+      await _tapRosterAction(tester, 'Import teams');
       await tester.pumpAndSettle();
       final dynamic page = tester.state(find.byType(TeamRosterScreen));
       const file = PickedTabularFile(
@@ -750,7 +992,7 @@ void main() {
         const TeamRosterScreen(instructor: true, initialEvent: '1st Year Expo'),
         overrides: [teamRosterServiceProvider.overrideWithValue(service)],
       );
-      await tester.tap(find.text('Import teams'));
+      await _tapRosterAction(tester, 'Import teams');
       await tester.pumpAndSettle();
       final dynamic page = tester.state(find.byType(TeamRosterScreen));
       const remainingName =
@@ -812,12 +1054,13 @@ void main() {
     );
     expect(find.text('Copy as new teams'), findsNothing);
     expect(find.text('Import teams'), findsNothing);
-    expect(find.text('Generate teams'), findsNothing);
+    expect(find.text('Class list & randomize'), findsNothing);
     expect(find.text('Project setup'), findsNothing);
     expect(find.text('Export roster'), findsOneWidget);
+    await _revealAction(tester, 'Use as Current roster');
     expect(find.text('Use as Current roster'), findsOneWidget);
-    await tester.ensureVisible(find.text('Use as Current roster'));
-    await tester.tap(find.text('Use as Current roster'));
+    await _revealAction(tester, 'Use as Current roster');
+    await _tapRosterAction(tester, 'Use as Current roster');
     await tester.pumpAndSettle();
     expect(find.text('Save as: Current roster · BSIT-1B'), findsOneWidget);
     expect(find.text('Use the existing team identities'), findsOneWidget);
@@ -825,7 +1068,9 @@ void main() {
     expect(service.submitted?['source_event_id'], 10);
     expect(service.submitted?.containsKey('event_id'), isFalse);
     expect(service.applied, isNull);
-    await tester.ensureVisible(find.text('Use existing teams as Current roster'));
+    await tester.ensureVisible(
+      find.text('Use existing teams as Current roster'),
+    );
     await tester.tap(find.text('Use existing teams as Current roster'));
     await tester.pumpAndSettle();
     expect(service.applied, 'signed-review');
@@ -843,10 +1088,10 @@ void main() {
           teamFormationServiceProvider.overrideWithValue(_Formation()),
         ],
       );
-      await tester.ensureVisible(find.text('Generate teams'));
-      await tester.tap(find.text('Generate teams'));
+      await _revealAction(tester, 'Class list & randomize');
+      await _tapRosterAction(tester, 'Class list & randomize');
       await tester.pumpAndSettle();
-      expect(find.text('Import & confirm students'), findsOneWidget);
+      expect(find.text('Class list'), findsOneWidget);
       expect(find.text('Students per team'), findsNothing);
       expect(find.text('2. Configure grouping'), findsNothing);
       expect(service.submitted, isNull);
@@ -856,13 +1101,10 @@ void main() {
               find.byKey(const ValueKey('continue-generation-grouping')),
             )
             .enabled,
-        isFalse,
+        isTrue,
       );
-      final panel = tester.widget<TeamRosterImportPanel>(
-        find.byType(TeamRosterImportPanel),
-      );
-      expect(panel.section, 'BSIT-1B');
-      expect(panel.students.map((s) => s['id']), [10, 11, 20, 21]);
+      expect(find.text('4 enrolled students · BSIT-1B'), findsOneWidget);
+      expect(find.byType(TeamRosterImportPanel), findsNothing);
       await _confirmStudents(tester);
       expect(find.text('Students per team'), findsOneWidget);
       await tester.ensureVisible(find.text('Review roster'));
@@ -876,10 +1118,7 @@ void main() {
         find.textContaining('Event rosters preserved: System Concept Pitching'),
         findsOneWidget,
       );
-      expect(
-        find.text('Set as current roster for upcoming events'),
-        findsOneWidget,
-      );
+      expect(find.text('Save current teams'), findsOneWidget);
       expect(service.submitted?['operation'], 'generate');
       expect(service.submitted?['confirmed_student_ids'], [10, 11, 20, 21]);
       expect(service.applied, isNull);
@@ -890,15 +1129,12 @@ void main() {
       await tester.ensureVisible(find.text('Back to students'));
       await tester.tap(find.text('Back to students'));
       await tester.pumpAndSettle();
-      expect(find.byType(TeamRosterImportPanel), findsOneWidget);
+      expect(find.byType(TeamRosterImportPanel), findsNothing);
       expect(
-        tester
-            .widget<ShadCheckbox>(
-              find.byKey(const ValueKey('confirm-generation-students')),
-            )
-            .value,
-        isFalse,
+        find.byKey(const ValueKey('confirm-generation-students')),
+        findsNothing,
       );
+      expect(find.text('4 enrolled students · BSIT-1B'), findsOneWidget);
     },
   );
 
@@ -918,8 +1154,8 @@ void main() {
           teamFormationServiceProvider.overrideWithValue(_Formation()),
         ],
       );
-      await tester.ensureVisible(find.text('Generate teams'));
-      await tester.tap(find.text('Generate teams'));
+      await _revealAction(tester, 'Class list & randomize');
+      await _tapRosterAction(tester, 'Class list & randomize');
       await tester.pumpAndSettle();
       await _confirmStudents(tester);
       await tester.ensureVisible(find.text('Review roster'));
@@ -957,7 +1193,7 @@ void main() {
         teamFormationServiceProvider.overrideWithValue(formation),
       ],
     );
-    await tester.tap(find.text('Generate teams'));
+    await _tapRosterAction(tester, 'Class list & randomize');
     await tester.pumpAndSettle();
     expect(find.text('Import students first'), findsOneWidget);
     expect(find.text('Import Class List'), findsOneWidget);
@@ -1003,7 +1239,7 @@ void main() {
         teamFormationServiceProvider.overrideWithValue(formation),
       ],
     );
-    await tester.tap(find.text('Generate teams'));
+    await _tapRosterAction(tester, 'Class list & randomize');
     await tester.pumpAndSettle();
     expect(find.text('Class list unavailable'), findsOneWidget);
     expect(
@@ -1018,16 +1254,14 @@ void main() {
     await tester.ensureVisible(find.text('Retry class list'));
     await tester.tap(find.text('Retry class list'));
     await tester.pumpAndSettle();
-    final checkbox = find.byKey(const ValueKey('confirm-generation-students'));
-    await tester.ensureVisible(checkbox);
-    await tester.tap(checkbox);
+    await tester.ensureVisible(find.text('Update class list'));
+    await tester.tap(find.text('Update class list'));
     await tester.pumpAndSettle();
     final importer = tester.widget<TeamRosterImportPanel>(
       find.byType(TeamRosterImportPanel),
     );
     importer.onDirtyChanged!(true);
     await tester.pumpAndSettle();
-    expect(tester.widget<ShadCheckbox>(checkbox).value, isFalse);
     expect(
       tester
           .widget<ShadButton>(
@@ -1072,8 +1306,8 @@ void main() {
       const TeamRosterScreen(initialEvent: '1st Year Expo', instructor: true),
       overrides: [teamRosterServiceProvider.overrideWithValue(service)],
     );
-    await tester.ensureVisible(find.text('Project setup'));
-    await tester.tap(find.text('Project setup'));
+    await _revealAction(tester, 'Project setup');
+    await _tapRosterAction(tester, 'Project setup');
     await tester.pumpAndSettle();
     await tester.ensureVisible(
       find.widgetWithText(ShadButton, 'Review project choices'),
@@ -1158,8 +1392,8 @@ void main() {
       const TeamRosterScreen(initialEvent: '1st Year Expo'),
       overrides: [teamRosterServiceProvider.overrideWithValue(service)],
     );
-    await tester.ensureVisible(find.text('Project setup'));
-    await tester.tap(find.text('Project setup'));
+    await _revealAction(tester, 'Project setup');
+    await _tapRosterAction(tester, 'Project setup');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('project-choice-1')), findsNothing);
     expect(find.text('New project required'), findsNWidgets(2));
@@ -1185,8 +1419,8 @@ void main() {
         const TeamRosterScreen(),
         overrides: [teamRosterServiceProvider.overrideWithValue(service)],
       );
-      await tester.ensureVisible(find.text('Project setup'));
-      await tester.tap(find.text('Project setup'));
+      await _revealAction(tester, 'Project setup');
+      await _tapRosterAction(tester, 'Project setup');
       await tester.pumpAndSettle();
       final first = find.descendant(
         of: find.byKey(const ValueKey('project-team-1')),
@@ -1259,8 +1493,8 @@ void main() {
       const TeamRosterScreen(initialEvent: '1st Year Expo'),
       overrides: [teamRosterServiceProvider.overrideWithValue(service)],
     );
-    await tester.ensureVisible(find.text('Project setup'));
-    await tester.tap(find.text('Project setup'));
+    await _revealAction(tester, 'Project setup');
+    await _tapRosterAction(tester, 'Project setup');
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('project-choice-1')), findsNothing);
     expect(find.byKey(const ValueKey('project-choice-2')), findsNothing);
@@ -1350,8 +1584,8 @@ void main() {
           viewport: true,
         );
         expect(tester.takeException(), isNull);
-        await tester.ensureVisible(find.text('Project setup'));
-        await tester.tap(find.text('Project setup'));
+        await _revealAction(tester, 'Project setup');
+        await _tapRosterAction(tester, 'Project setup');
         await tester.pumpAndSettle();
         await capturePreview(
           tester,
@@ -1392,8 +1626,8 @@ void main() {
         await tester.ensureVisible(find.text('Cancel'));
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Generate teams'));
-        await tester.tap(find.text('Generate teams'));
+        await _revealAction(tester, 'Class list & randomize');
+        await _tapRosterAction(tester, 'Class list & randomize');
         await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('Team roster'));
         await tester.pumpAndSettle();
@@ -1404,6 +1638,9 @@ void main() {
           viewport: true,
         );
         expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('Update class list'));
+        await tester.tap(find.text('Update class list'));
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('View Roster (4)'));
         await tester.tap(find.text('View Roster (4)'));
         await tester.pumpAndSettle();

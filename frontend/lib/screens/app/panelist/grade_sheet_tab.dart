@@ -26,6 +26,7 @@ import 'widgets/evaluation_review_screen.dart';
 import 'widgets/evaluation_navigation.dart';
 import 'widgets/team_grade_chooser.dart';
 import 'widgets/defense_team_summary.dart';
+import '../../../widgets/defense/re_demo_session.dart';
 import 'widgets/defense_materials_card.dart';
 import 'widgets/grading_workspace_navigation.dart';
 import 'widgets/shared_system_assessment_review.dart';
@@ -297,6 +298,8 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
       _lastTeam = team;
       if (_conceptOwner != _identity(team) ||
           !team.usesConceptWorkspace ||
+          (_workspaceView == GradingWorkspaceView.outcome &&
+              !team.showsOutcomeWorkspace) ||
           (_workspaceView == GradingWorkspaceView.sharedSystems &&
               !team.usesSharedConceptWorkspace)) {
         _workspaceView = GradingWorkspaceView.evaluation;
@@ -806,7 +809,7 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
           0,
           team.memberDetails.isEmpty ? 0 : team.memberDetails.length - 1,
         );
-        if (team.usesConceptWorkspace) {
+        if (team.showsOutcomeWorkspace) {
           _workspaceView = GradingWorkspaceView.outcome;
         }
       }
@@ -862,6 +865,11 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
       return false;
     }
     final candidate = widget.teams[index];
+    if (candidate.isReDemo) {
+      if (!await savePendingChanges() || !mounted) return false;
+      widget.onTeamChanged(index);
+      return true;
+    }
     if (_lastTeam != null &&
         _identity(candidate) == _identity(_lastTeam!) &&
         _isVerified(candidate)) {
@@ -930,7 +938,32 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
     }
     final team = widget.teams[widget.selectedTeamIndex];
     final unavailable = !team.gradingAvailable && !team.isPosted;
+    if (team.isReDemo) {
+      return DefensysShadcnScope(
+        child: Column(
+          children: [
+            _buildGradingContext(team),
+            Expanded(
+              child: ReDemoSession(
+                key: ValueKey(team.scheduleId),
+                appointmentId: team.reDemoId!,
+                draft: team.reDemoDraft,
+                onVerified: widget.onRefresh,
+                onBusyChanged: (busy) {
+                  if (mounted) setState(() => _isSubmittingVerdict = busy);
+                },
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final canScore = team.isPosted || _isVerified(team);
+    final workspaceViews = [
+      GradingWorkspaceView.evaluation,
+      if (team.usesSharedConceptWorkspace) GradingWorkspaceView.sharedSystems,
+      if (team.showsOutcomeWorkspace) GradingWorkspaceView.outcome,
+    ];
     final activeConcept = team.assessmentConcepts
         .where((row) => row['key'] == _activeConceptKey)
         .firstOrNull;
@@ -985,9 +1018,10 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
       child: Column(
         children: [
           _buildGradingContext(team),
-          if (team.usesConceptWorkspace)
+          if (workspaceViews.length > 1)
             GradingWorkspaceTabs(
               shared: team.usesSharedConceptWorkspace,
+              outcome: team.showsOutcomeWorkspace,
               value: _workspaceView,
               onChanged: (value) {
                 FocusScope.of(context).unfocus();
@@ -996,15 +1030,9 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
             ),
           Expanded(
             child: IndexedStack(
-              index: !team.usesConceptWorkspace
-                  ? 0
-                  : _workspaceView == GradingWorkspaceView.evaluation
-                  ? 0
-                  : _workspaceView == GradingWorkspaceView.sharedSystems
-                  ? 1
-                  : team.usesSharedConceptWorkspace
-                  ? 2
-                  : 1,
+              index: workspaceViews
+                  .indexOf(_workspaceView)
+                  .clamp(0, workspaceViews.length - 1),
               children: [
                 _buildEvaluationLayout(
                   team,
@@ -1031,7 +1059,7 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
                       ),
                     ),
                   ),
-                if (team.usesConceptWorkspace)
+                if (team.showsOutcomeWorkspace)
                   SingleChildScrollView(
                     controller: _outcomeScrollController,
                     padding: const EdgeInsets.all(16),
@@ -1045,7 +1073,7 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
               ],
             ),
           ),
-          if (team.usesConceptWorkspace &&
+          if (team.showsOutcomeWorkspace &&
               _workspaceView == GradingWorkspaceView.outcome)
             _buildOutcomeFooter(team)
           else if (_workspaceView == GradingWorkspaceView.evaluation &&
@@ -1347,6 +1375,11 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
 
   Widget _buildGradingContext(TeamData team) {
     final sharedView = _workspaceView == GradingWorkspaceView.sharedSystems;
+    final outcomeRecorded =
+        team.hasVerdict || '${team.workflowGrade?['verdict'] ?? ''}'.isNotEmpty;
+    final submittedLabel = team.usesDocumenterOutcome
+        ? 'Evaluation submitted · Outcome ${outcomeRecorded ? 'recorded' : 'pending'}'
+        : 'Submitted grades';
     final statusColor = team.isPosted
         ? (DefensysTokens.isDark(context)
               ? const Color(0xFF6EE7B7)
@@ -1396,10 +1429,13 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    if (_workspaceView == GradingWorkspaceView.evaluation)
+                    if (_workspaceView == GradingWorkspaceView.evaluation &&
+                        !(team.isPosted && team.usesDocumenterOutcome))
                       Text(
-                        team.isPosted
-                            ? 'Submitted grades'
+                        team.isReDemo
+                            ? 'Demonstration verification'
+                            : team.isPosted
+                            ? submittedLabel
                             : _isVerified(team)
                             ? 'Currently grading'
                             : 'Verify the presenting team',
@@ -1448,6 +1484,20 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
               ),
             ],
           ),
+          if (_workspaceView == GradingWorkspaceView.evaluation &&
+              team.isPosted &&
+              team.usesDocumenterOutcome) ...[
+            const SizedBox(height: 6),
+            Text(
+              submittedLabel,
+              style: TextStyle(
+                fontFamily: DefensysTokens.fontFamilyInter,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+                color: statusColor,
+              ),
+            ),
+          ],
           if (_workspaceView == GradingWorkspaceView.evaluation &&
               _showingStudents &&
               team.memberDetails.isNotEmpty &&

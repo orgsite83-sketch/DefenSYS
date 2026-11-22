@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import '../../widgets/defense/re_demo_workspace.dart';
 import '../../widgets/branding/defensys_mobile_brand.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -356,6 +355,23 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
+        _results.addAll([
+          for (final team in _teams.where((t) => t.isReDemo && t.isCompleted))
+            {
+              'activity_type': 're_demo',
+              're_demo_id': team.reDemoId,
+              'schedule_id': team.scheduleId,
+              'source_schedule_id': team.sourceScheduleId,
+              'teamName': team.name,
+              'projectTitle': team.project,
+              'stage': team.stageName,
+              'scope': team.scope,
+              'semester_id': team.semesterId,
+              'display_semester': team.semesterLabel,
+              'defense_stage_id': team.defenseStageId,
+              're_demo': team.reDemo,
+            },
+        ]);
         setState(() {
           _ensureStageSelection();
           _ensureHistorySelection();
@@ -464,6 +480,10 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
           }).toList();
 
           final assignment = TeamData(
+            activityType: '${team['activity_type'] ?? 'defense'}',
+            reDemoId: (team['re_demo_id'] as num?)?.toInt(),
+            sourceScheduleId: (team['source_schedule_id'] as num?)?.toInt(),
+            reDemo: Map<String, dynamic>.from(team['re_demo'] as Map? ?? {}),
             name: (team['name'] ?? 'Team').toString(),
             project: (team['project_title'] ?? 'No project').toString(),
             defenseDate:
@@ -1449,23 +1469,6 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
             ),
             title: _buildAppBarTitle(),
             actions: [
-              IconButton(
-                tooltip: 'Re-demo appointments',
-                icon: const Icon(Icons.fact_check_outlined),
-                onPressed: () async {
-                  final saved =
-                      await (_gradeSheetKey.currentState
-                              ?.savePendingChanges() ??
-                          Future.value(true));
-                  if (saved && context.mounted) {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const ReDemoWorkspaceScreen(),
-                      ),
-                    );
-                  }
-                },
-              ),
               if (!_isGuest)
                 const NotificationsBell(
                   workspace: 'panelist',
@@ -1580,7 +1583,11 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
                   NavigationDestination(
                     icon: const Icon(Icons.rate_review_outlined),
                     selectedIcon: const Icon(Icons.rate_review_rounded),
-                    label: context.l10n.navGradeSheet,
+                    label:
+                        _visibleTeams.isNotEmpty &&
+                            _visibleTeams[_selectedTeamIndex].isReDemo
+                        ? 'Re-demo'
+                        : context.l10n.navGradeSheet,
                   ),
                   NavigationDestination(
                     icon: const Icon(Icons.bar_chart_outlined),
@@ -1620,8 +1627,10 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text(
-              'Defense Grade Sheet',
+            Text(
+              currentTeam?.isReDemo == true
+                  ? 'Re-demo verification'
+                  : 'Defense Grade Sheet',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),

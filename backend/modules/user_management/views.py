@@ -1,4 +1,5 @@
 import logging
+from authentication_access_control.signature_images import SignatureImageField
 import re
 
 from django.contrib.auth import get_user_model
@@ -25,7 +26,7 @@ from authentication_access_control.models import SystemAuditLog
 from .models import FacultyRoleAssignment, GuestPanelistCode, SectionInstructorAssignment
 from .permissions import IsFacultyRole, IsPitLead, IsPitLeadOrAdmin, IsSystemAdmin
 from .pit_import_scope import require_pit_import_scope, locked_student_for_pit_import
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from student_teams.models import TeamAdviserAssignment
 from student_teams.serializers import TeamAdviserAssignmentSerializer
 
@@ -454,6 +455,10 @@ class BulkImportUsersMixin:
             if not context_year_level:
                 return Response({'detail': 'Your PIT Lead account has no assigned year level.'}, status=status.HTTP_400_BAD_REQUEST)
             require_pit_import_scope(request.user, context_semester)
+            if student_context.get('semester_id', context_semester.pk) != context_semester.pk:
+                raise PermissionDenied('PIT enrollment requires the active semester. Refresh and review again.')
+            if student_context.get('year_level', context_year_level) != context_year_level:
+                raise PermissionDenied(f'PIT enrollment is limited to {context_year_level}.')
         else:
             context_semester = self._resolve_context_semester(student_context)
             context_year_level = _normalize_year_level(student_context.get('year_level') or '')
@@ -489,7 +494,9 @@ class BulkImportUsersMixin:
                         },
                         status=status.HTTP_400_BAD_REQUEST,
                     )
-        context_section = ' '.join((student_context.get('section') or '').strip().split())
+        from academic_period_management.section_naming import SectionResolver
+        section_resolver = SectionResolver(context_semester.pk if context_semester else None)
+        context_section = section_resolver.resolve(student_context.get('section') or '', context_year_level)
         faculty_name = _clean_spaces(
             student_context.get('instructor_name')
             or student_context.get('instructor')
@@ -583,7 +590,11 @@ class BulkImportUsersMixin:
                     })
                     continue
                 year_level = context_year_level
-            section = ' '.join((data.get('section') or context_section or '').strip().split())
+            try:
+                section = section_resolver.resolve(data.get('section') or context_section or '', year_level)
+            except ValidationError as exc:
+                errors.append({'row': index, 'id_number': username, 'errors': exc.detail})
+                continue
 
             if username in seen_in_batch:
                 from user_management.academic_records.enrollment import enrollment_names_agree
@@ -1021,6 +1032,9 @@ class PitLeadOfficialClassListImportView(APIView):
             or request.data.get('section')
         )
         imported_year = _normalize_year_level(metadata.get('year_level') or request.data.get('year_level') or pit_year)
+        from academic_period_management.section_naming import SectionResolver
+        section_resolver = SectionResolver(active.pk)
+        section = section_resolver.resolve(section, pit_year)
         faculty_name = _clean_spaces(
             metadata.get('instructor')
             or metadata.get('instructor_name')
@@ -1084,7 +1098,7 @@ class PitLeadOfficialClassListImportView(APIView):
             last_name = _clean_spaces(data.get('last_name'))
             if not (first_name or last_name):
                 first_name, last_name = _split_official_full_name(data.get('full_name'))
-            row_section = _clean_spaces(data.get('section') or section)
+            row_section = section_resolver.resolve(data.get('section') or section, pit_year)
             if data.get('section') and row_section != section:
                 warnings.append(
                     f"Row {index} ('{username}'): section '{row_section}' differs from metadata section '{section}'."
@@ -1381,8 +1395,8 @@ class GuestCodeExchangeView(APIView):
 
 
 class ESignatureUploadSerializer(serializers.Serializer):
-    e_signature = serializers.ImageField(required=False)
-    file = serializers.ImageField(required=False)
+    e_signature = SignatureImageField(required=False)
+    file = SignatureImageField(required=False)
 
     def validate(self, attrs):
         if not attrs.get('e_signature') and not attrs.get('file'):
@@ -1400,15 +1414,16 @@ class UserESignatureView(APIView):
         uploaded_file = serializer.validated_data.get('e_signature') or serializer.validated_data.get('file')
         user = request.user
 
-        # Delete old e-signature if exists to avoid orphans
-        if user.e_signature:
-            try:
-                user.e_signature.delete(save=False)
-            except Exception:
-                pass
-
+        previous = user.e_signature
         user.e_signature = uploaded_file
         user.save()
+
+        # Retain the previous image until the replacement is safely stored.
+        if previous and previous.name != user.e_signature.name:
+            try:
+                previous.delete(save=False)
+            except Exception:
+                pass
 
         return Response({
             'message': 'E-signature uploaded successfully.',

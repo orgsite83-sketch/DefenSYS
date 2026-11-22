@@ -11,7 +11,7 @@ import '../../../models/defense_workflow_labels.dart';
 import '../../../services/network/authenticated_client.dart';
 import '../../../theme/defensys_tokens.dart';
 import '../../../widgets/shadcn/defensys_shadcn_scope.dart';
-import '../../../widgets/defense/re_demo_workspace.dart';
+import '../../../widgets/defense/re_demo_session.dart';
 
 /// Shared dashboard calendar, with optional permission-scoped team records.
 class DashboardSchedulePlanner extends ConsumerStatefulWidget {
@@ -167,6 +167,7 @@ class _DashboardSchedulePlannerState
               if (row['status'] != 'cancelled')
                 {
                   'activity_type': 're_demo',
+                  're_demo_id': row['id'],
                   'session_id': row['activity_id'],
                   'source_schedule_id': row['source_schedule_id'],
                   'team_id': row['team_id'],
@@ -278,8 +279,11 @@ class _DashboardSchedulePlannerState
     if (session['activity_type'] == 're_demo') {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => ReDemoWorkspaceScreen(
-            sourceScheduleId: (session['source_schedule_id'] as num).toInt(),
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Re-demo')),
+            body: ReDemoSession(
+              appointmentId: (session['re_demo_id'] as num).toInt(),
+            ),
           ),
         ),
       );

@@ -1,11 +1,11 @@
-import 'package:defensys/utils/import/team_creation_draft.dart';
+import 'package:defensys/screens/web/admin/student_teams/student_teams_screen.dart';
+import 'package:defensys/screens/web/admin/student_teams/components/student_teams_bulk_import.dart';
 import 'package:defensys/theme/app_theme.dart';
 import 'dart:convert';
 import 'package:defensys/screens/web/admin/student_teams/team_creation_page.dart';
 import 'package:defensys/services/api_http.dart';
 import 'package:defensys/services/student_teams_provider.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -16,7 +16,35 @@ import '../helpers/capture_preview.dart';
 
 class _Teams extends StudentTeamsNotifier {
   @override
-  StudentTeamsState build() => const StudentTeamsState();
+  StudentTeamsState build() => const StudentTeamsState(
+    level: '2nd Year PIT',
+    yearLevel: '2nd Year',
+    eventName: 'Previously viewed event',
+    activeSemester: {'id': 1, 'display_name': '2026-2027 | 1st Semester'},
+  );
+  @override
+  Future<void> fetchTeams({
+    String? historyIntake,
+    String? historyPhase,
+    String? historyStage,
+    String? workspace,
+    String? search,
+    String? level,
+    String? status,
+    String? scope,
+    String? yearLevel,
+    String? section,
+    String? eventName,
+    bool clearEventName = false,
+    bool clearYearLevel = false,
+    String? successMessage,
+  }) async {
+    state = state.copyWith(
+      eventName: eventName,
+      clearEventName: clearEventName,
+    );
+  }
+
   @override
   Future<void> refreshAfterGeneration(int count) async {}
 }
@@ -24,7 +52,7 @@ class _Teams extends StudentTeamsNotifier {
 void main() {
   setUpAll(() => loadPreviewFonts(force: true));
   late List<http.Request> requests;
-  late bool noEvents, emptyRoster;
+  late bool noEvents, emptyRoster, canGenerate;
   const roster = [
     {
       'id': 1,
@@ -51,6 +79,7 @@ void main() {
   };
   setUp(() {
     noEvents = false;
+    canGenerate = true;
     emptyRoster = false;
     requests = [];
     SharedPreferences.setMockInitialValues({});
@@ -67,6 +96,7 @@ void main() {
                 {'year_level': '2nd Year', 'section': 'BSIT-2A'},
               ],
               'can_manage_policy': false,
+              'can_generate': canGenerate,
             }),
             200,
           );
@@ -140,6 +170,7 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     String tab = 'generate',
+    String? initialEvent,
     ThemeData? theme,
     Size size = const Size(1000, 760),
   }) async {
@@ -155,8 +186,10 @@ void main() {
           color: theme?.scaffoldBackgroundColor ?? const Color(0xFFF7FAFC),
           child: TeamCreationPage(
             initialTab: tab,
+            importMode: TeamListMode.pitLead,
             initialLevel: '2nd Year PIT',
             initialSection: 'BSIT-2A',
+            initialEvent: initialEvent,
           ),
         ),
       ),
@@ -253,9 +286,23 @@ void main() {
     'import opens as a direct single view and no generation controls',
     (tester) async {
       await pump(tester, tab: 'import');
-      expect(find.text('Upload CSV / Excel'), findsOneWidget);
-      expect(find.text('Download template'), findsOneWidget);
-      expect(find.text('Current roster'), findsOneWidget);
+      expect(find.byType(StudentTeamsScreen), findsOneWidget);
+      expect(find.text('Bulk Import Student Teams'), findsOneWidget);
+      expect(find.text('Import roster for'), findsNothing);
+      expect(
+        tester
+            .widget<StudentTeamsBulkImportView>(
+              find.byType(StudentTeamsBulkImportView),
+            )
+            .state
+            .eventName,
+        isNull,
+      );
+      expect(find.text('Upload Team Spreadsheets'), findsOneWidget);
+      expect(find.text('Download Sample Template'), findsOneWidget);
+      expect(find.text('Upload CSV / Excel'), findsNothing);
+      expect(find.text('Generate teams'), findsNothing);
+      expect(requests.where((r) => r.url.path.endsWith('/context/')), isEmpty);
       expect(find.text('Upload roster'), findsNothing);
       expect(find.text('Import Class List'), findsNothing);
       expect(requests.where((r) => r.method == 'POST'), isEmpty);
@@ -268,44 +315,39 @@ void main() {
   );
 
   testWidgets(
-    'prepared import resumes rows, configures, reviews and commits only on final action',
+    'explicit event import links retain their caller context without a roster picker',
     (tester) async {
-      await TeamCreationDraftStore(
-        '1',
-        'import:1:2nd Year PIT:BSIT-2A:current',
-      ).save({
-        'rows': [
-          {
-            'team_name': 'Prepared team',
-            'section': 'BSIT-2A',
-            'member_ids': ['2026-001', '2026-002'],
-            'leader_id': '2026-001',
-            'project_title': 'Assigned project',
-          },
-        ],
-      });
-      await pump(tester, tab: 'import');
-      await tester.tap(find.text('Resume draft'));
-      await tester.pumpAndSettle();
-      expect(find.text('Import 1 teams'), findsOneWidget);
-      expect(find.text('Prepared team'), findsWidgets);
-      expect(requests.where((r) => r.url.path.endsWith('/create/')), isEmpty);
-      final preview =
-          jsonDecode(
-                requests
-                    .singleWhere((r) => r.url.path.endsWith('/import/'))
-                    .body,
-              )
-              as Map;
-      expect(preview['teams'][0]['project_title'], 'Assigned project');
-      expect(preview.containsKey('event_name'), isFalse);
-      await capturePreview(
-        tester,
-        find.byKey(const ValueKey('creation-capture')),
-        'phase-two-import-review',
+      await pump(tester, tab: 'import', initialEvent: 'PIT Design');
+      expect(find.text('Import roster for'), findsNothing);
+      expect(
+        tester
+            .widget<StudentTeamsBulkImportView>(
+              find.byType(StudentTeamsBulkImportView),
+            )
+            .state
+            .eventName,
+        'PIT Design',
       );
-      // Commit is covered through the routed page in production; this isolated
-      // page has no Navigator return target. The final button remains explicit.
+      expect(requests.where((r) => r.method == 'POST'), isEmpty);
+    },
+  );
+
+  testWidgets(
+    'older generation links without generation access use the same bulk importer',
+    (tester) async {
+      canGenerate = false;
+      await pump(tester);
+      final screen = tester.widget<StudentTeamsScreen>(
+        find.byType(StudentTeamsScreen),
+      );
+      expect(screen.initialBulkImport, isTrue);
+      expect(screen.mode, TeamListMode.pitLead);
+      expect(screen.pitYearLevel, '2nd Year');
+      expect(screen.pitSection, 'BSIT-2A');
+      expect(find.text('Bulk Import Student Teams'), findsOneWidget);
+      expect(find.text('Upload CSV / Excel'), findsNothing);
+      expect(requests.where((r) => r.method == 'POST'), isEmpty);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -336,9 +378,7 @@ void main() {
     );
   }
 
-  testWidgets('import upload and table fit a phone width', (
-    tester,
-  ) async {
+  testWidgets('import upload and table fit a phone width', (tester) async {
     await pump(tester, tab: 'import', size: const Size(390, 844));
     expect(tester.takeException(), isNull);
     await capturePreview(

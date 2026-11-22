@@ -31,6 +31,7 @@ class GradeMasterlist extends ConsumerStatefulWidget {
     this.onRefresh,
     this.onBack,
     this.headerActions = const [],
+    this.headerStatus = const [],
     this.workspaceParameters = const {},
   });
 
@@ -40,6 +41,7 @@ class GradeMasterlist extends ConsumerStatefulWidget {
   final VoidCallback? onRefresh;
   final VoidCallback? onBack;
   final List<Widget> headerActions;
+  final List<Widget> headerStatus;
   final Map<String, String> workspaceParameters;
 
   @override
@@ -200,6 +202,8 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
           const SizedBox(height: 6),
           ShadSelect<String>(
             key: ValueKey('$label-$selected-${options.keys.join()}'),
+            minWidth: width,
+            maxWidth: width,
             initialValue: selected,
             placeholder: Text(label),
             options: options.entries.map(
@@ -313,37 +317,48 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
     }
   }
 
-  Widget _text(dynamic value, {String? secondary, bool number = false}) =>
-      Column(
-        crossAxisAlignment: number
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            value?.toString() ?? '—',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: DefensysTokens.textPrimaryOf(context),
-            ),
+  Widget _text(
+    dynamic value, {
+    String? secondary,
+    bool number = false,
+    bool emphasis = false,
+  }) => Column(
+    crossAxisAlignment: number
+        ? CrossAxisAlignment.end
+        : CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(
+        value?.toString() ?? '—',
+        textAlign: number ? TextAlign.right : TextAlign.left,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontFamily: DefensysTokens.fontFamilyInter,
+          fontSize: emphasis ? 14 : 13,
+          height: 1.3,
+          fontWeight: emphasis ? FontWeight.w700 : FontWeight.w500,
+          fontFeatures: number ? const [FontFeature.tabularFigures()] : null,
+          color: DefensysTokens.textPrimaryOf(context),
+        ),
+      ),
+      if (secondary != null && secondary.isNotEmpty) ...[
+        const SizedBox(height: 3),
+        Text(
+          secondary,
+          textAlign: number ? TextAlign.right : TextAlign.left,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontFamily: DefensysTokens.fontFamilyInter,
+            fontSize: 11,
+            height: 1.3,
+            color: DefensysTokens.textSecondaryOf(context),
           ),
-          if (secondary != null && secondary.isNotEmpty) ...[
-            const SizedBox(height: 3),
-            Text(
-              secondary,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                color: DefensysTokens.textSecondaryOf(context),
-              ),
-            ),
-          ],
-        ],
-      );
+        ),
+      ],
+    ],
+  );
 
   Widget _score(GradeRow cell, String component, {bool weighted = false}) {
     final values = gradeMap(gradeMap(cell['components'])[component]);
@@ -402,7 +417,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
         DefensysTableColumn<GradeRow>(
           title: '',
           minWidth: 54,
-          flex: .4,
+          flex: 54 / 120,
           headerBuilder: (_) {
             final eligible = rows
                 .map(first)
@@ -467,11 +482,15 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
             child: LayoutBuilder(
               builder: (_, constraints) => ShadButton.link(
                 padding: EdgeInsets.zero,
-                height: null,
+                height: 0,
                 onPressed: () => _open(row, cell, contextData),
                 child: SizedBox(
                   width: constraints.maxWidth,
-                  child: _text(row['name'], secondary: identity),
+                  child: _text(
+                    row['name'],
+                    secondary: identity,
+                    emphasis: true,
+                  ),
                 ),
               ),
             ),
@@ -545,6 +564,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
           gradePercent(first(row)['final_grade']),
           secondary: first(row)['final_grade'] == null ? 'Pending' : null,
           number: true,
+          emphasis: true,
         ),
         number: true,
       ),
@@ -573,7 +593,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
                 ? LayoutBuilder(
                     builder: (_, constraints) => ShadButton.link(
                       padding: EdgeInsets.zero,
-                      height: null,
+                      height: 0,
                       enabled: !_releaseBusy,
                       onPressed: () => _disseminate(
                         gradeIds: info['can_release'] == true ? [id] : null,
@@ -583,6 +603,8 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
                         width: constraints.maxWidth,
                         child: Text(
                           '${info['label'] ?? 'No recorded outcome'}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontFamily: DefensysTokens.fontFamilyInter,
                           ),
@@ -617,6 +639,8 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
                 selected: (_students ? 'students' : 'teams') == value,
                 child: (_students ? 'students' : 'teams') == value
                     ? ShadButton(
+                        backgroundColor: DefensysTokens.maroonOf(context),
+                        foregroundColor: Colors.white,
                         onPressed: () {},
                         child: Text(
                           value == 'students'
@@ -655,24 +679,39 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
     },
   );
 
-  Widget _modeToggle() => Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: [
-      for (final mode in const ['summary', 'full'])
-        Semantics(
-          selected: (_full ? 'full' : 'summary') == mode,
-          child: (_full ? 'full' : 'summary') == mode
-              ? ShadButton(
-                  onPressed: () {},
-                  child: Text(mode == 'summary' ? 'Summary' : 'Full breakdown'),
-                )
-              : ShadButton.outline(
-                  onPressed: () => _set({'detail_level': mode}),
-                  child: Text(mode == 'summary' ? 'Summary' : 'Full breakdown'),
-                ),
-        ),
-    ],
+  Widget _modeToggle() => Container(
+    padding: const EdgeInsets.all(3),
+    decoration: BoxDecoration(
+      color: DefensysTokens.backgroundOf(context),
+      borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+      border: Border.all(color: DefensysTokens.borderOf(context)),
+    ),
+    child: Wrap(
+      spacing: 3,
+      runSpacing: 3,
+      children: [
+        for (final mode in const ['summary', 'full'])
+          Semantics(
+            selected: (_full ? 'full' : 'summary') == mode,
+            child: (_full ? 'full' : 'summary') == mode
+                ? ShadButton.outline(
+                    height: 32,
+                    backgroundColor: DefensysTokens.surfaceOf(context),
+                    onPressed: () {},
+                    child: Text(
+                      mode == 'summary' ? 'Summary' : 'Full breakdown',
+                    ),
+                  )
+                : ShadButton.ghost(
+                    height: 32,
+                    onPressed: () => _set({'detail_level': mode}),
+                    child: Text(
+                      mode == 'summary' ? 'Summary' : 'Full breakdown',
+                    ),
+                  ),
+          ),
+      ],
+    ),
   );
 
   Map<String, String> _exportParams(GradeRow contextData) {
@@ -711,7 +750,9 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
         Text(
           widget.stageLabel,
           style: TextStyle(
-            fontSize: 22,
+            fontFamily: DefensysTokens.fontFamilyInter,
+            fontSize: 26,
+            letterSpacing: -0.5,
             height: 1.25,
             fontWeight: FontWeight.w700,
             color: DefensysTokens.textPrimaryOf(context),
@@ -725,21 +766,35 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
             color: DefensysTokens.textSecondaryOf(context),
           ),
         ),
-        if (widget.readinessSummary.isNotEmpty) ...[
-          const SizedBox(height: 5),
-          Text(
-            widget.readinessSummary,
-            style: TextStyle(
-              fontSize: 12,
-              color: DefensysTokens.textSecondaryOf(context),
-            ),
+        if (widget.readinessSummary.isNotEmpty ||
+            widget.headerStatus.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 20,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              if (widget.readinessSummary.isNotEmpty)
+                Text(
+                  widget.readinessSummary,
+                  style: TextStyle(
+                    fontFamily: DefensysTokens.fontFamilyInter,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: DefensysTokens.textSecondaryOf(context),
+                  ),
+                ),
+              ...widget.headerStatus,
+            ],
           ),
         ],
       ],
     );
     final back = widget.onBack == null
         ? null
-        : ShadButton.outline(
+        : ShadButton.ghost(
+            height: 28,
+            padding: EdgeInsets.zero,
             onPressed: widget.onBack,
             leading: const Icon(Icons.arrow_back_rounded, size: 16),
             child: const Text('Back'),
@@ -798,7 +853,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (back != null) ...[back, const SizedBox(height: 12)],
+              if (back != null) ...[back, const SizedBox(height: 8)],
               title,
               const SizedBox(height: 14),
               Wrap(
@@ -810,16 +865,21 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
             ],
           );
         }
-        return Row(
+        return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (back != null) ...[back, const SizedBox(width: 14)],
-            Expanded(child: title),
-            const SizedBox(width: 20),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: actions,
+            if (back != null) ...[back, const SizedBox(height: 8)],
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: 20),
+                Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
+                ),
+              ],
             ),
           ],
         );
@@ -858,8 +918,17 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
       (_params['session_id'] ?? '').isNotEmpty ||
       (_params['status'] ?? '').isNotEmpty;
 
-  Widget _filters(GradeRow options) => LayoutBuilder(
+  Widget _filters(GradeRow data) => LayoutBuilder(
     builder: (_, constraints) {
+      final options = gradeMap(data['options']);
+      final hasDissemination = data['dissemination'] != null;
+      final hasSession =
+          hasDissemination && gradeMaps(options['sessions']).isNotEmpty;
+      final filterCount = 2 + (hasDissemination ? 1 : 0) + (hasSession ? 1 : 0);
+      final filterWidths =
+          340 + (hasDissemination ? 200 : 0) + (hasSession ? 180 : 0);
+      double fieldWidth(double desired) =>
+          math.min(desired, constraints.maxWidth);
       final section = _select(
         'Section',
         _params['section'] ?? '',
@@ -869,7 +938,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
             '$item': '$item',
         },
         (value) => _set({'section': value}),
-        width: 160,
+        width: fieldWidth(160),
       );
       final status = _select(
         'Grading status',
@@ -880,7 +949,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
             '${item['value']}': '${item['label']}',
         },
         (value) => _set({'status': value}),
-        width: 195,
+        width: fieldWidth(180),
       );
       final clear = _hasFilters
           ? ShadButton.ghost(
@@ -897,30 +966,64 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
               child: const Text('Clear filters'),
             )
           : null;
-      if (constraints.maxWidth >= 860) {
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(child: _searchField()),
-            const SizedBox(width: 12),
-            section,
-            const SizedBox(width: 12),
-            status,
-            if (clear != null) ...[const SizedBox(width: 8), clear],
-          ],
-        );
-      }
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      return Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        crossAxisAlignment: WrapCrossAlignment.end,
         children: [
-          _searchField(),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            crossAxisAlignment: WrapCrossAlignment.end,
-            children: [section, status, if (clear != null) clear],
+          SizedBox(
+            width: constraints.maxWidth < 760
+                ? constraints.maxWidth
+                : fieldWidth(
+                    math.max(
+                      300,
+                      constraints.maxWidth - filterWidths - 12 * filterCount,
+                    ),
+                  ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Search',
+                  style: DefensysTokens.caption.copyWith(
+                    color: DefensysTokens.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _searchField(),
+              ],
+            ),
           ),
+          section,
+          status,
+          if (data['dissemination'] != null) ...[
+            _select(
+              'Dissemination',
+              _params['dissemination_status'] ?? '',
+              {
+                '': 'All release statuses',
+                for (final option in gradeMaps(
+                  options['dissemination_statuses'],
+                ))
+                  '${option['value']}': '${option['label']}',
+              },
+              (value) => _set({'dissemination_status': value}),
+              width: fieldWidth(200),
+            ),
+            if (gradeMaps(options['sessions']).isNotEmpty)
+              _select(
+                'Session',
+                _params['session_id'] ?? '',
+                {
+                  '': 'All sessions',
+                  for (final option in gradeMaps(options['sessions']))
+                    '${option['value']}': '${option['label']}',
+                },
+                (value) => _set({'session_id': value}),
+                width: fieldWidth(180),
+              ),
+          ],
+          if (clear != null) clear,
         ],
       );
     },
@@ -971,72 +1074,43 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
                     );
                   },
                 ),
+                Divider(height: 24, color: DefensysTokens.borderOf(context)),
+                _filters(data),
                 const SizedBox(height: 16),
-                _filters(gradeMap(data['options'])),
-                if (data['dissemination'] != null) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    crossAxisAlignment: WrapCrossAlignment.end,
-                    children: [
-                      _select(
-                        'Dissemination',
-                        _params['dissemination_status'] ?? '',
-                        {
-                          '': 'All release statuses',
-                          for (final option in gradeMaps(
-                            gradeMap(data['options'])['dissemination_statuses'],
-                          ))
-                            '${option['value']}': '${option['label']}',
-                        },
-                        (value) => _set({'dissemination_status': value}),
-                        width: 235,
+                Wrap(
+                  spacing: 16,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      '${data['total']} ${_students ? 'students' : 'teams'}',
+                      style: DefensysTokens.caption.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: DefensysTokens.textPrimaryOf(context),
                       ),
-                      if (gradeMaps(
-                        gradeMap(data['options'])['sessions'],
-                      ).isNotEmpty)
-                        _select(
-                          'Session (optional)',
-                          _params['session_id'] ?? '',
-                          {
-                            '': 'All sessions',
-                            for (final option in gradeMaps(
-                              gradeMap(data['options'])['sessions'],
-                            ))
-                              '${option['value']}': '${option['label']}',
-                          },
-                          (value) => _set({'session_id': value}),
-                          width: 240,
-                        ),
-                      if (_canDisseminate)
-                        ShadButton.link(
-                          onPressed: _releaseBusy
-                              ? null
-                              : () => _disseminate(history: true),
-                          child: const Text('Dissemination history'),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    _students
-                        ? 'Outcomes release once per team to all members. Numeric grades stay private.'
-                        : '${_releaseSelection.length} teams selected · ${gradeMap(data['dissemination'])['ready']} ready for release',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontFamily: DefensysTokens.fontFamilyInter,
-                      color: DefensysTokens.textSecondaryOf(context),
                     ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-                Text(
-                  '${data['total']} ${_students ? 'students' : 'teams'}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: DefensysTokens.textSecondaryOf(context),
-                  ),
+                    if (data['dissemination'] != null)
+                      Text(
+                        _students
+                            ? 'Outcomes release once per team to all members. Numeric grades stay private.'
+                            : '${_releaseSelection.length} teams selected · ${gradeMap(data['dissemination'])['ready']} ready for release',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontFamily: DefensysTokens.fontFamilyInter,
+                          color: DefensysTokens.textSecondaryOf(context),
+                        ),
+                      ),
+                    if (data['dissemination'] != null && _canDisseminate)
+                      ShadButton.ghost(
+                        height: 28,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        leading: const Icon(Icons.history_rounded, size: 14),
+                        onPressed: _releaseBusy
+                            ? null
+                            : () => _disseminate(history: true),
+                        child: const Text('Dissemination history'),
+                      ),
+                  ],
                 ),
               ],
             ),
@@ -1053,7 +1127,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
               items: rows,
               columns: _columns(rows, contextData),
               rowMinHeight: 64,
-              headerHeight: 58,
+              headerHeight: 46,
               horizontalScrollController: _horizontal,
               onScrollHintChanged: (value) {
                 if (mounted && _overflow != value) {

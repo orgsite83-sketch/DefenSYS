@@ -82,6 +82,7 @@ def roster(semester, level, year, event, user=None, *, generation=True):
     return [{
         'id': record.student_id, 'name': record.student.get_full_name() or record.student.username,
         'username': record.student.username, 'section': record.section,
+        'avatar': record.student.avatar.url if record.student.avatar else None,
         'year_level': record.year_level,
         'assigned': record.student_id in assigned_ids,
         'eligible': record.student_id not in excluded,
@@ -119,7 +120,7 @@ def options(user, data, *, generation=True):
         section_instructors.setdefault(assignment.pop('section'), []).append(assignment)
     return {
         'concept_contexts': [{'label': c.label} for c in contexts],
-        'system_reviewers': [{'id': r.pk, 'name': r.get_full_name() or r.username} for r in reviewers.order_by('last_name', 'pk')],
+        'system_reviewers': [{'id': r.pk, 'name': r.get_full_name() or r.username, 'username': r.username, 'avatar': r.avatar.url if r.avatar else None} for r in reviewers.order_by('last_name', 'pk')],
         'section_instructors': section_instructors,
         'students': students,
         'sections': [{'name': section,

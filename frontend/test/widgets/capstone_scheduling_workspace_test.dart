@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:async';
 import 'dart:ui' show PointerDeviceKind;
+import 'package:defensys/services/app/data_refresh_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -91,6 +92,18 @@ Map<String, dynamic> previewFixture(
     for (var i = 0; i < ids.length; i++)
       {
         'team_id': ids[i],
+        'activity_type':
+            ((data['teams'] as List).firstWhere(
+                  (team) => team['id'] == ids[i],
+                )['stage_readiness']
+                as Map?)?['71']?['activity_type'] ??
+            'defense',
+        'requirements':
+            ((data['teams'] as List).firstWhere(
+                  (team) => team['id'] == ids[i],
+                )['stage_readiness']
+                as Map?)?['71']?['requirements'] ??
+            [],
         'team_name': (data['teams'] as List).firstWhere(
           (team) => team['id'] == ids[i],
         )['name'],
@@ -141,6 +154,48 @@ Map<String, dynamic> reviewFixture() {
         ? 'Analiza Corpuz'
         : 'Renato Villanueva';
   }
+  return data;
+}
+
+Map<String, dynamic> mixedRosterFixture() {
+  final data = fixture();
+  final teams = data['teams'] as List;
+  teams.add({
+    ...Map<String, dynamic>.from(teams[1]),
+    'id': 3,
+    'name': 'Team 3',
+  });
+  for (final team in teams) {
+    team['adviser_id'] = 21;
+    team['adviser_name'] = 'Adviser 1';
+  }
+  teams[0]['stage_readiness'] = {
+    '71': {
+      'activity_type': 're_demo',
+      'status': 're_demo_required',
+      'label': 'Re-demo required',
+      'can_schedule': true,
+      'requirements': [
+        {'id': 'ocr', 'text': 'Demonstrate corrected OCR.'},
+      ],
+    },
+  };
+  teams[0]['re_demo_rosters'] = {
+    '71': {
+      'chair_panelist_id': 8,
+      'panelist_ids': [8],
+      'external_evaluator_ids': [],
+      'documenter_id': null,
+    },
+  };
+  teams[1]['stage_readiness'] = {
+    '71': {
+      'status': 'ready_for_redefense',
+      'label': 'Ready for re-defense',
+      'can_schedule': true,
+      'endorsed': true,
+    },
+  };
   return data;
 }
 
@@ -274,7 +329,7 @@ void main() {
           confirmed = true;
           return http.Response(
             jsonEncode({
-              'created_count': (data['teams'] as List).length,
+              'created_count': (latestPlan?['team_ids'] as List? ?? []).length,
               'created_invitations': [],
             }),
             201,
@@ -379,6 +434,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> toggleTeam(
+    WidgetTester tester,
+    int id, {
+    String group = '21:10',
+  }) async {
+    final readiness = find.byKey(ValueKey('readiness-$group-71'));
+    await tester.ensureVisible(readiness);
+    await tester.tap(readiness);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(ValueKey('schedule-team-$id')));
+    await tester.pumpAndSettle();
+    await tester.tap(readiness);
+    await tester.pumpAndSettle();
+  }
+
   Future<void> approveReplacement(
     WidgetTester tester,
     String scope,
@@ -450,6 +520,153 @@ void main() {
     }
     return data;
   }
+
+  testWidgets(
+    'required re-demos carry their documenter without continuing-roster writes',
+    (tester) async {
+      final data = fixture();
+      (data['stages'] as List).first['documenter_required'] = true;
+      for (final team in data['teams'] as List) {
+        team['assignment'] = null;
+        team['assignment_revision'] = 0;
+        team['stage_readiness'] = {
+          '71': {
+            'status': 're_demo_required',
+            'label': 'Re-demo required',
+            'activity_type': 're_demo',
+            'can_schedule': true,
+            'include_in_scheduler': true,
+            'requirements': [
+              {'id': 'ocr', 'text': 'Demonstrate the corrected OCR.'},
+            ],
+          },
+        };
+        team['re_demo_rosters'] = {
+          '71': {
+            'chair_panelist_id': 1,
+            'panelist_ids': [1, 2],
+            'external_evaluator_ids': [],
+            'documenter_id': 5,
+          },
+        };
+      }
+      final writes = <Map<String, dynamic>>[];
+      final plans = <Map<String, dynamic>>[];
+      await mount(
+        tester,
+        workspaceData: data,
+        onPeople: writes.add,
+        onPlan: plans.add,
+      );
+      expect(find.text('Documenter'), findsNWidgets(2));
+      await openReview(tester);
+      expect(writes, isEmpty);
+      expect(plans, isNotEmpty);
+      expect((plans.last['overrides'] as Map)['1']['documenter_id'], 5);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('review-expand-21:10')),
+      );
+      await tester.tap(find.byKey(const ValueKey('review-expand-21:10')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Re-demo'), findsWidgets);
+      expect(find.text('Demonstrate the corrected OCR.'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'mixed defenses and re-demos use the saved adviser people without helper copy',
+    (tester) async {
+      final data = mixedRosterFixture();
+      final plans = <Map<String, dynamic>>[];
+      await mount(tester, workspaceData: data, onPlan: plans.add);
+      expect(find.textContaining('Review the re-demo panels.'), findsNothing);
+      expect(
+        find.textContaining('Assign one panel and documenter per adviser.'),
+        findsNothing,
+      );
+      expect(find.text('Changes are ready to assign.'), findsNothing);
+      expect(
+        tester
+            .widget<SchedulerPeoplePicker>(
+              find.byKey(const ValueKey('adviser-21:10-Panel chair')),
+            )
+            .selected,
+        {1},
+      );
+      expect(
+        tester
+            .widget<SchedulerPeoplePicker>(
+              find.byKey(const ValueKey('adviser-21:10-Documenter')),
+            )
+            .selected,
+        {5},
+      );
+      await assignAndPlan(tester);
+      expect(plans.last['team_ids'], [1, 2, 3]);
+      expect(
+        (plans.last['overrides'] as Map)['1'],
+        (data['teams'] as List)[0]['assignment'],
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'old re-demo snapshots reset people while keeping dates and exclusions',
+    (tester) async {
+      final data = mixedRosterFixture();
+      final plans = <Map<String, dynamic>>[];
+      await mount(tester, workspaceData: data, onPlan: plans.add);
+      await toggleTeam(tester, 3);
+      await assignAndPlan(tester);
+      final prefs = await SharedPreferences.getInstance();
+      final key = prefs.getKeys().firstWhere(
+        (key) => key.startsWith('capstone-auto:'),
+      );
+      final saved = jsonDecode(prefs.getString(key)!) as Map<String, dynamic>;
+      saved.remove('roster_defaults_version');
+      final historical = (data['teams'] as List)[0]['re_demo_rosters']['71'];
+      saved['people']['1'] = historical;
+      saved['pending_people']['1'] = historical;
+      saved['people']['2'] = historical;
+      saved['pending_people']['2'] = historical;
+      await prefs.setString(key, jsonEncode(saved));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await mount(
+        tester,
+        workspaceData: data,
+        onPlan: plans.add,
+        resetDraft: false,
+      );
+      expect(
+        tester
+            .widget<SchedulerPeoplePicker>(
+              find.byKey(const ValueKey('adviser-21:10-Documenter')),
+            )
+            .selected,
+        {5},
+      );
+      expect(
+        tester
+            .widget<SchedulerPeoplePicker>(
+              find.byKey(const ValueKey('adviser-21:10-Panel chair')),
+            )
+            .selected,
+        {1},
+      );
+      expect(find.text('Changes are ready to assign.'), findsNothing);
+      await tester.ensureVisible(find.text('Assign'));
+      await tester.tap(find.text('Assign'));
+      await tester.pumpAndSettle();
+      expect(plans.last['team_ids'], [1, 2]);
+      expect(plans.last['room'], '301');
+      expect(plans.last['start_date'], '2026-11-16');
+      expect((plans.last['overrides'] as Map)['1']['documenter_id'], 5);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'initial adviser setup saves without replacement reason or dialog',
@@ -727,12 +944,10 @@ void main() {
       );
       expect(find.text('Partly ready'), findsOneWidget);
       expect(
-        find.text('1 ready to schedule · 1 awaiting endorsement'),
+        find.text('1 ready to schedule · 1 awaiting endorsement · 1 selected'),
         findsOneWidget,
       );
-      final readiness = find.text(
-        'Team readiness · 1 ready to schedule · 1 awaiting endorsement',
-      );
+      final readiness = find.text('Team readiness · 1/1 selected');
       await tester.tap(readiness);
       await tester.pumpAndSettle();
       expect(find.text('Team 1'), findsOneWidget);
@@ -758,6 +973,265 @@ void main() {
     },
   );
 
+  testWidgets(
+    'ready teams default checked and bulk selection skips blocked teams',
+    (tester) async {
+      final data = reviewFixture();
+      final teams = data['teams'] as List;
+      teams.firstWhere((team) => team['id'] == 3)['ready_stage_ids'] = [];
+      await mount(tester, workspaceData: data);
+      final readiness = find.byKey(const ValueKey('readiness-21:10-71'));
+      await tester.tap(readiness);
+      await tester.pumpAndSettle();
+      ShadCheckbox checkbox(int id) => tester.widget<ShadCheckbox>(
+        find.byKey(ValueKey('schedule-team-$id')),
+      );
+      expect(checkbox(1).value, isTrue);
+      expect(checkbox(3).value, isFalse);
+      expect(checkbox(3).enabled, isFalse);
+      await tester.tap(find.byKey(const ValueKey('clear-ready-21:10')));
+      await tester.pumpAndSettle();
+      expect(checkbox(1).value, isFalse);
+      expect(
+        find.textContaining('1 awaiting endorsement · 0 selected'),
+        findsWidgets,
+      );
+      await tester.tap(find.byKey(const ValueKey('select-ready-21:10')));
+      await tester.pumpAndSettle();
+      expect(checkbox(1).value, isTrue);
+      expect(checkbox(3).value, isFalse);
+      tester
+          .widget<ShadFocusable>(
+            find.descendant(
+              of: find.byKey(const ValueKey('schedule-team-1')),
+              matching: find.byType(ShadFocusable),
+            ),
+          )
+          .focusNode!
+          .requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pumpAndSettle();
+      expect(checkbox(1).value, isFalse);
+      await capturePreview(
+        tester,
+        find.byType(Scaffold).first,
+        'capstone-team-selection',
+        viewport: true,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'an excluded adviser with incomplete people does not block the selected schedule',
+    (tester) async {
+      final data = fixture();
+      final teams = data['teams'] as List;
+      teams[0]['assignment'] = null;
+      teams[0]['assignment_revision'] = 0;
+      final plans = <Map<String, dynamic>>[];
+      final writes = <Map<String, dynamic>>[];
+      final confirmations = <Map<String, dynamic>>[];
+      await mount(
+        tester,
+        workspaceData: data,
+        onPlan: plans.add,
+        onPeople: writes.add,
+        onConfirm: confirmations.add,
+      );
+      await toggleTeam(tester, 1);
+      await openReview(tester);
+      expect(plans.last['team_ids'], [2]);
+      expect(writes, isEmpty);
+      expect(find.text('Adviser 1'), findsNothing);
+      await tester.ensureVisible(find.text('Confirm schedule'));
+      await tester.tap(find.text('Confirm schedule'));
+      await tester.pumpAndSettle();
+      expect(confirmations.single['preview_token'], 'token');
+      expect(teams[0]['ready_stage_ids'], [71]);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getKeys().where((key) => key.startsWith('capstone-selection:')),
+        isEmpty,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Assign preserves exclusions within a shared adviser roster', (
+    tester,
+  ) async {
+    final data = reviewFixture();
+    final plans = <Map<String, dynamic>>[];
+    await mount(tester, workspaceData: data, onPlan: plans.add);
+    await toggleTeam(tester, 1);
+    await assignAndPlan(tester);
+    expect(plans.last['team_ids'], [3, 2, 4]);
+    await tester.ensureVisible(find.text('← Assignments'));
+    await tester.tap(find.text('← Assignments'));
+    await tester.pumpAndSettle();
+    await toggleTeam(tester, 1);
+    await assignAndPlan(tester);
+    expect(plans.last['team_ids'], [1, 3, 2, 4]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'all unchecked shows selection guidance without saving people or generating a plan',
+    (tester) async {
+      final data = fixture();
+      for (final team in data['teams'] as List) {
+        team['assignment'] = null;
+      }
+      final writes = <Map<String, dynamic>>[];
+      final plans = <Map<String, dynamic>>[];
+      await mount(
+        tester,
+        workspaceData: data,
+        onPeople: writes.add,
+        onPlan: plans.add,
+      );
+      await toggleTeam(tester, 1);
+      await toggleTeam(tester, 2, group: '22:10');
+      await tester.ensureVisible(find.text('Assign'));
+      await tester.tap(find.text('Assign'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Select at least one team to schedule.'),
+        findsOneWidget,
+      );
+      expect(find.text('2 ready to schedule · 0 selected'), findsOneWidget);
+      expect(writes, isEmpty);
+      expect(plans, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'exclusions survive refresh and reopening while new projects default checked',
+    (tester) async {
+      final data = fixture();
+      final teams = data['teams'] as List;
+      final plans = <Map<String, dynamic>>[];
+      await mount(tester, workspaceData: data, onPlan: plans.add);
+      await toggleTeam(tester, 1);
+      teams.add({
+        ...Map<String, dynamic>.from(teams[1]),
+        'id': 3,
+        'name': 'Team 3',
+      });
+      await tester.ensureVisible(find.text('Refresh roster'));
+      await tester.tap(find.text('Refresh roster'));
+      await tester.pumpAndSettle();
+      expect(find.text('3 ready to schedule · 2 selected'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await mount(
+        tester,
+        workspaceData: data,
+        onPlan: plans.add,
+        resetDraft: false,
+      );
+      await assignAndPlan(tester);
+      expect(plans.last['team_ids'], [2, 3]);
+      // A new project on the same team must not inherit the old project's omission.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      teams[0]['project_version'] = 2;
+      await mount(
+        tester,
+        workspaceData: data,
+        onPlan: plans.add,
+        resetDraft: false,
+      );
+      await assignAndPlan(tester);
+      expect(plans.last['team_ids'], [1, 2, 3]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('team selection is scoped to the semester and configured stage', (
+    tester,
+  ) async {
+    final data = fixture();
+    await mount(tester, workspaceData: data);
+    await toggleTeam(tester, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    data['semester_id'] = 11;
+    await mount(tester, workspaceData: data, resetDraft: false);
+    expect(find.text('2 ready to schedule · 2 selected'), findsOneWidget);
+    await toggleTeam(tester, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    (data['stages'] as List).first['id'] = 72;
+    for (final team in data['teams'] as List) {
+      team['applicable_stage_ids'] = [72];
+      team['ready_stage_ids'] = [72];
+    }
+    await mount(
+      tester,
+      workspaceData: data,
+      resetDraft: false,
+      initialStageId: 72,
+    );
+    expect(find.text('2 ready to schedule · 2 selected'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'refresh removes newly ineligible teams and selects newly ready teams',
+    (tester) async {
+      final data = reviewFixture();
+      final teams = data['teams'] as List;
+      final pending = teams.firstWhere((team) => team['id'] == 3);
+      pending['ready_stage_ids'] = [];
+      final plans = <Map<String, dynamic>>[];
+      await mount(tester, workspaceData: data, onPlan: plans.add);
+      await toggleTeam(tester, 1);
+      teams.firstWhere((team) => team['id'] == 2)['ready_stage_ids'] = [];
+      pending['ready_stage_ids'] = [71];
+      await tester.ensureVisible(find.text('Refresh roster'));
+      await tester.tap(find.text('Refresh roster'));
+      await tester.pumpAndSettle();
+      await assignAndPlan(tester);
+      expect(plans.last['team_ids'], [3, 4]);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'eligible re-demo teams can be omitted without losing requirements',
+    (tester) async {
+      final data = fixture();
+      final teams = data['teams'] as List;
+      for (final team in teams) {
+        team['ready_stage_ids'] = [];
+        team['stage_readiness'] = {
+          '71': {
+            'status': 're_demo_required',
+            'label': 'Re-demo required',
+            'activity_type': 're_demo',
+            'can_schedule': true,
+            'requirements': [
+              {'id': 'demo', 'text': 'Demonstrate corrections.'},
+            ],
+          },
+        };
+      }
+      final plans = <Map<String, dynamic>>[];
+      await mount(tester, workspaceData: data, onPlan: plans.add);
+      expect(find.text('2 ready to schedule · 2 selected'), findsOneWidget);
+      await toggleTeam(tester, 1);
+      await assignAndPlan(tester);
+      expect(plans.last['team_ids'], [2]);
+      expect((plans.last['overrides'] as Map).keys, ['2']);
+      expect(teams[0]['stage_readiness']['71']['requirements'], isNotEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final hiddenState in ['approved', 'scheduled']) {
     testWidgets(
       '$hiddenState teams leave readiness counts and the generated scheduling queue',
@@ -777,9 +1251,9 @@ void main() {
         };
         final plans = <Map<String, dynamic>>[];
         await mount(tester, workspaceData: data, onPlan: plans.add);
-        expect(find.text('1 ready to schedule'), findsOneWidget);
+        expect(find.text('1 ready to schedule · 1 selected'), findsOneWidget);
         expect(find.text('Partly ready'), findsNothing);
-        final readiness = find.text('Team readiness · 1 ready to schedule');
+        final readiness = find.text('Team readiness · 1/1 selected');
         await tester.tap(readiness);
         await tester.pumpAndSettle();
         expect(find.text('Team 1'), findsNothing);
@@ -810,7 +1284,7 @@ void main() {
     await mount(tester, workspaceData: data);
     expect(find.text('Adviser 1'), findsNothing);
     expect(find.text('Adviser 2'), findsOneWidget);
-    expect(find.text('1 ready to schedule'), findsOneWidget);
+    expect(find.text('1 ready to schedule · 1 selected'), findsOneWidget);
     expect(find.text('Panel chair'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -1147,6 +1621,44 @@ void main() {
     },
   );
 
+  for (final variant in [
+    (const Size(1280, 800), false, 'laptop-light'),
+    (const Size(390, 900), false, 'mobile-light'),
+    (const Size(320, 900), true, 'narrow-dark'),
+  ]) {
+    testWidgets('assignment actions stay visible at ${variant.$3}', (
+      tester,
+    ) async {
+      await mount(tester, fullScreen: true, size: variant.$1, dark: variant.$2);
+      final footer = find.byKey(const ValueKey('capstone-people-actions'));
+      final position = tester.getTopLeft(footer);
+      expect(find.text('Assign').hitTestable(), findsOneWidget);
+      expect(find.text('Refresh roster').hitTestable(), findsOneWidget);
+      await tester.drag(
+        find.byKey(const ValueKey('capstone-workspace-scroll')),
+        const Offset(0, -1500),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(footer), position);
+      expect(find.text('Assign').hitTestable(), findsOneWidget);
+      expect(find.text('Refresh roster').hitTestable(), findsOneWidget);
+      await capturePreview(
+        tester,
+        find.byType(Scaffold).first,
+        'capstone-people-actions-${variant.$3}',
+        viewport: true,
+      );
+      await tester.tap(find.text('Assign'));
+      await tester.pumpAndSettle();
+      expect(footer, findsNothing);
+      expect(
+        find.byKey(const ValueKey('capstone-date-actions')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'dates footer stays visible while the full page scrolls on a small laptop',
     (tester) async {
@@ -1162,7 +1674,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getTopLeft(footer), position);
       expect(find.text('Order & review →').hitTestable(), findsOneWidget);
-      expect(find.text('2 ready to schedule'), findsOneWidget);
+      expect(find.text('2 ready to schedule · 2 selected'), findsOneWidget);
       await tester.drag(
         find.byKey(const ValueKey('capstone-workspace-scroll')),
         const Offset(0, 2000),
@@ -1319,7 +1831,7 @@ void main() {
       );
       expect(find.textContaining('defense_stage_id:'), findsNothing);
       expect(find.text('Review stage setup'), findsOneWidget);
-      expect(find.text('2 ready to schedule'), findsOneWidget);
+      expect(find.text('2 ready to schedule · 2 selected'), findsOneWidget);
       expect(find.text('Ready to schedule'), findsNothing);
       expect(
         tester
@@ -1755,6 +2267,7 @@ void main() {
         expect(find.byType(DefenseBoardScreen), findsOneWidget);
         final context = tester.element(find.byType(DefenseBoardScreen));
         final container = ProviderScope.containerOf(context);
+        expect(container.read(dataRefreshProvider)[DataArea.dashboard], 1);
         expect(
           container.read(defenseBoardActiveViewProvider),
           DefenseOperationsView.schedules,
@@ -1822,6 +2335,7 @@ void main() {
       final container = ProviderScope.containerOf(
         tester.element(find.byType(DefenseSchedulerScreen)),
       );
+      expect(container.read(dataRefreshProvider)[DataArea.dashboard], isNull);
       expect(
         container.read(defenseBoardActiveViewProvider),
         DefenseOperationsView.readiness,

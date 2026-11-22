@@ -486,7 +486,7 @@ class DashboardApiTests(APITestCase):
         response = self.client.get('/api/dashboards/pit-lead/cohort/')
         self.assertEqual(response.status_code, 403)
 
-    def test_pit_lead_rollover_creates_scoped_capstone_intake_records_only(self):
+    def test_pit_lead_rollover_cannot_create_capstone_intake_records(self):
         pit_lead = User.objects.create_user(
             username='pit-lead-rollover',
             password='pass12345',
@@ -510,11 +510,12 @@ class DashboardApiTests(APITestCase):
         first_semester = Semester.objects.create(
             school_year=school_year,
             label=Semester.FIRST,
-            is_active=True,
+            is_active=False,
         )
         second_semester = Semester.objects.create(
             school_year=school_year,
             label=Semester.SECOND,
+            is_active=True,
             capstone_team_creation_enabled=True,
             capstone_program_phase=Semester.PHASE_CAPSTONE_1,
         )
@@ -545,33 +546,11 @@ class DashboardApiTests(APITestCase):
         response = self.client.post('/api/dashboards/pit-lead/cohort/rollover/', {}, format='json')
         repeat = self.client.post('/api/dashboards/pit-lead/cohort/rollover/', {}, format='json')
 
-        self.assertEqual(preview.status_code, 200)
-        self.assertEqual(preview.data['source_semester']['id'], first_semester.id)
-        self.assertEqual(preview.data['target_semester']['id'], second_semester.id)
-        self.assertTrue(preview.data['is_capstone_intake'])
-        self.assertEqual(preview.data['counts']['will_create'], 1)
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.data['created_count'], 1)
-        target_record = StudentAcademicRecord.objects.get(
-            student=student,
-            semester=second_semester,
-        )
-        self.assertEqual(target_record.year_level, '3rd Year')
-        self.assertEqual(target_record.section, 'BSIT-3A')
-        self.assertEqual(target_record.rolled_from, source_record)
-        self.assertFalse(
-            StudentAcademicRecord.objects.filter(
-                student=other_year,
-                semester=second_semester,
-            ).exists(),
-        )
-        self.assertTrue(
-            TeamMembership.objects.filter(student=student, team=pit_team).exists(),
-        )
-        self.assertEqual(repeat.status_code, 200)
-        self.assertEqual(repeat.data['created_count'], 0)
-        self.assertEqual(repeat.data['skipped_count'], 1)
+        self.assertEqual(preview.status_code, 403)
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(repeat.status_code, 403)
+        self.assertFalse(StudentAcademicRecord.objects.filter(semester=second_semester).exists())
+        self.assertTrue(TeamMembership.objects.filter(student=student, team=pit_team).exists())
 
     def test_pit_lead_rollover_forbidden_for_non_pit_lead(self):
         adviser = User.objects.create_user(
@@ -584,7 +563,7 @@ class DashboardApiTests(APITestCase):
         response = self.client.get('/api/dashboards/pit-lead/cohort/rollover-preview/')
         self.assertEqual(response.status_code, 403)
 
-    def test_pit_lead_rollover_promotes_to_next_year_level_across_school_year(self):
+    def test_pit_lead_rollover_cannot_promote_outside_assigned_year_or_active_term(self):
         pit_lead = User.objects.create_user(
             username='pit-lead-year-boundary',
             password='pass12345',
@@ -617,20 +596,14 @@ class DashboardApiTests(APITestCase):
 
         self.client.force_authenticate(user=pit_lead)
         preview = self.client.get('/api/dashboards/pit-lead/cohort/rollover-preview/')
-        response = self.client.post('/api/dashboards/pit-lead/cohort/rollover/', {}, format='json')
+        response = self.client.post('/api/dashboards/pit-lead/cohort/rollover/', {'preview_token': preview.data['preview_token']}, format='json')
 
         self.assertEqual(preview.status_code, 200)
-        self.assertEqual(preview.data['target_semester']['id'], target_semester.id)
-        self.assertEqual(preview.data['target_year_level'], '3rd Year')
-        self.assertEqual(response.status_code, 201)
-        self.assertTrue(
-            StudentAcademicRecord.objects.filter(
-                student=student,
-                semester=target_semester,
-                year_level='3rd Year',
-                section='BSIT-2A',
-            ).exists(),
-        )
+        self.assertEqual(preview.data['target_semester']['id'], source_semester.id)
+        self.assertEqual(preview.data['target_year_level'], '2nd Year')
+        self.assertEqual(preview.data['rows'], [])
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(StudentAcademicRecord.objects.filter(semester=target_semester).exists())
 
     def test_student_dashboard_returns_phase_two_empty_team_contract(self):
         student = User.objects.create_user(

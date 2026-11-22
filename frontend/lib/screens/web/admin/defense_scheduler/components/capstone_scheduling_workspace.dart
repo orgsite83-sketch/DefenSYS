@@ -11,6 +11,7 @@ import 'package:defensys/navigation/admin_route_paths.dart';
 import 'package:defensys/services/defense/capstone_scheduling_api.dart';
 import 'package:defensys/services/auth_provider.dart';
 import 'package:defensys/services/app/unsaved_changes_provider.dart';
+import 'package:defensys/services/app/data_refresh_provider.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
 import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
 import 'package:defensys/widgets/shadcn/workflow_step_progress.dart';
@@ -50,6 +51,7 @@ class _CapstoneSchedulingWorkspaceState
   final _editingRosters = <int, CapstoneRosterDraft>{};
   final _replacementEvents = <Map<String, dynamic>>[];
   final _selected = <int>{};
+  final _omittedProjects = <String>{};
   final _excluded = <String>{};
   final _expandedReviewGroups = <String>{};
   String? _keyboardReviewGroup;
@@ -105,6 +107,60 @@ class _CapstoneSchedulingWorkspaceState
   String get _draftKey =>
       'capstone-auto:${ref.read(authProvider).user?['id']}:'
       '${_workspace?['semester_id']}:$_stage:${_teams.map((t) => '${t['id']}/${t['project_version']}/${t['intake_semester_id']}').join(',')}';
+  String get _selectionKey =>
+      'capstone-selection:${ref.read(authProvider).user?['id']}:'
+      '${_workspace?['semester_id']}:$_stage';
+  String _projectKey(Map<String, dynamic> team) =>
+      '${team['id']}/${team['project_version']}/${team['intake_semester_id']}';
+  bool get _hasReadyTeams => _groups.any(
+    (group) => group.teams.any(
+      (team) => capstoneTeamReadiness(team, _stage)['can_schedule'] == true,
+    ),
+  );
+  // Keep assignment-only setup available before endorsement. Once ready teams
+  // exist, groups omitted from this run must not block or receive writes.
+  List<CapstoneAdviserGroup> get _peopleGroups =>
+      _hasReadyTeams ? _reviewGroups : _groups;
+
+  void _reconcileSelection() {
+    _selected.clear();
+    for (final group in _groups) {
+      for (final team in group.teams) {
+        if (capstoneTeamNeedsScheduling(team, _stage) &&
+            capstoneTeamReadiness(team, _stage)['can_schedule'] == true &&
+            !_omittedProjects.contains(_projectKey(team))) {
+          _selected.add(capstoneId(team['id'])!);
+        }
+      }
+    }
+  }
+
+  Future<void> _saveSelection() async {
+    final key = _selectionKey;
+    final omitted = _omittedProjects.toList()..sort();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(key, omitted);
+  }
+
+  void _changeSelection(Set<int> ids, bool included) {
+    if (_busy || _replacementDialogOpen) return;
+    for (final group in _groups) {
+      for (final team in group.teams) {
+        if (!ids.contains(capstoneId(team['id'])) ||
+            capstoneTeamReadiness(team, _stage)['can_schedule'] != true) {
+          continue;
+        }
+        included
+            ? _omittedProjects.remove(_projectKey(team))
+            : _omittedProjects.add(_projectKey(team));
+      }
+    }
+    _reconcileSelection();
+    _lastReviewPreview = null;
+    _changed();
+    unawaited(_saveSelection());
+  }
+
   CapstoneRosterDraft _actualRoster(int id) =>
       _rosters[id]!.applying(_temporaryChanges[id] ?? {});
   CapstoneRosterDraft _displayRoster(int id) =>
@@ -122,6 +178,12 @@ class _CapstoneSchedulingWorkspaceState
           Map<String, dynamic>.from(candidate['roster']),
         );
       }
+    }
+    final demoRoster = (team['re_demo_rosters'] as Map?)?['$_stage'];
+    if (demoRoster is Map) {
+      return CapstoneRosterDraft.fromJson(
+        Map<String, dynamic>.from(demoRoster),
+      );
     }
     return CapstoneRosterDraft();
   }
@@ -227,7 +289,6 @@ class _CapstoneSchedulingWorkspaceState
     for (final team in applicable) {
       final id = capstoneId(team['id'])!;
       _rosters[id] = _defaultRosterFor(team);
-      if ((team['ready_stage_ids'] as List).contains(_stage)) _selected.add(id);
     }
     _minutes.text =
         _stageData?['default_slot_duration_minutes']?.toString() ?? '';
@@ -237,6 +298,10 @@ class _CapstoneSchedulingWorkspaceState
     _room.clear();
     _gap.text = '0';
     final prefs = await SharedPreferences.getInstance();
+    _omittedProjects
+      ..clear()
+      ..addAll(prefs.getStringList(_selectionKey) ?? []);
+    _reconcileSelection();
     final raw = prefs.getString(_draftKey);
     if (raw != null) {
       try {
@@ -246,8 +311,17 @@ class _CapstoneSchedulingWorkspaceState
         final temporary = draft['temporary_changes'] as Map? ?? {};
         final pending = draft['pending_people'] as Map? ?? {};
         final matchingIds = <int>{};
+        final legacyDemoGroupIds = <int>{
+          if (draft['roster_defaults_version'] != 1)
+            for (final group in _groups.where((g) => g.teams.any(_isDemo)))
+              for (final team in group.teams) capstoneId(team['id'])!,
+        };
         for (final team in applicable) {
           final id = capstoneId(team['id'])!;
+          // Old re-demo drafts automatically copied the historical hearing's
+          // people, including blank documenters. Start those people from the
+          // saved adviser roster; dates, order, and team exclusions still load.
+          if (legacyDemoGroupIds.contains(id)) continue;
           // A newer server assignment wins over an older local people draft.
           if (revisions['$id'] == team['assignment_revision']) {
             matchingIds.add(id);
@@ -378,10 +452,16 @@ class _CapstoneSchedulingWorkspaceState
     }
   }
 
-  bool _formComplete(CapstoneRosterDraft roster) =>
+  bool _isDemo(Map<String, dynamic> team) =>
+      capstoneTeamReadiness(team, _stage)['activity_type'] == 're_demo';
+  bool _formComplete(
+    CapstoneRosterDraft roster, {
+    List<Map<String, dynamic>>? teams,
+  }) =>
       roster.complete &&
-      ((_stageData?['minutes_required'] != true &&
-          _stageData?['documenter_required'] != true) ||
+      ((!((teams ?? _groups.expand((g) => g.teams).toList()).any(_isDemo)) &&
+              (_stageData?['minutes_required'] != true &&
+                  _stageData?['documenter_required'] != true)) ||
           roster.documenter != null);
 
   String _replacementReason(String scope, {int? teamId}) => _replacementEvents
@@ -428,7 +508,7 @@ class _CapstoneSchedulingWorkspaceState
       }
     }
     _changed(plan: false);
-    if (saved && _formComplete(proposed)) {
+    if (saved && _formComplete(proposed, teams: group.teams)) {
       unawaited(_reviewPendingReplacements(groups: [group]).then<void>((_) {}));
     }
   }
@@ -450,11 +530,12 @@ class _CapstoneSchedulingWorkspaceState
           continue;
         }
         final proposed = _displayRoster(group.teams.first['id']).copy();
-        if (!_formComplete(proposed)) return false;
+        if (!_formComplete(proposed, teams: group.teams)) return false;
         proposals[group.key] = proposed;
         final changed = group.teams.any(
           (t) =>
               t['assignment'] != null &&
+              !_isDemo(t) &&
               capstoneRosterDeltaHasChanges(
                 proposed.changesFrom(_actualRoster(t['id']).toJson()),
               ),
@@ -502,7 +583,9 @@ class _CapstoneSchedulingWorkspaceState
           final delta = proposed.changesFrom(_actualRoster(id).toJson());
           changes['$id'] = delta;
           if (decision == null) {
-            if (team['assignment'] == null) _rosters[id] = proposed.copy();
+            if (team['assignment'] == null || _isDemo(team)) {
+              _rosters[id] = proposed.copy();
+            }
           } else if (decision.continuing) {
             _rosters[id] = team['assignment'] == null
                 ? proposed.copy()
@@ -604,7 +687,8 @@ class _CapstoneSchedulingWorkspaceState
     ],
     'overrides': {
       for (final id in _selected)
-        if (_temporaryChanges.containsKey(id))
+        if (_temporaryChanges.containsKey(id) ||
+            _isDemo(_teams.firstWhere((t) => t['id'] == id)))
           '$id': _actualRoster(id).toJson(),
     },
     if (_replacementReason('stage_only').isNotEmpty)
@@ -614,11 +698,13 @@ class _CapstoneSchedulingWorkspaceState
 
   Future<bool> _saveDraft() async {
     if (_workspace == null) return false;
+    await _saveSelection();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _draftKey,
       jsonEncode({
         ..._inputs(),
+        'roster_defaults_version': 1,
         'group_order': _groups.map((g) => g.key).toList(),
         'team_order': {
           for (final group in _groups)
@@ -667,7 +753,11 @@ class _CapstoneSchedulingWorkspaceState
   String? get _planInputIssue {
     final issues = <String>[];
     if (_queue.isEmpty) {
-      issues.add('No teams are ready to schedule for this stage.');
+      issues.add(
+        _hasReadyTeams
+            ? 'Select at least one team to schedule.'
+            : 'No teams are ready to schedule for this stage.',
+      );
     }
     if (DateTime.tryParse(_date.text.trim()) == null) {
       issues.add('Choose a valid start date.');
@@ -730,19 +820,27 @@ class _CapstoneSchedulingWorkspaceState
       _error = null;
     });
     try {
-      for (final group in _groups) {
-        if (!_formComplete(_displayRoster(group.teams.first['id']))) {
+      if (_hasReadyTeams && _selected.isEmpty) {
+        setState(() => _notice = 'Select at least one team to schedule.');
+        return;
+      }
+      final peopleGroups = _peopleGroups;
+      for (final group in peopleGroups) {
+        if (!_formComplete(
+          _displayRoster(group.teams.first['id']),
+          teams: group.teams,
+        )) {
           throw Exception(
             'Complete the panel and required documenter for ${group.name}, or remove empty extra slots.',
           );
         }
       }
-      if (!await _reviewPendingReplacements()) return;
+      if (!await _reviewPendingReplacements(groups: peopleGroups)) return;
       if (!mounted) return;
       // The form chooses one roster per adviser. Writes remain project-owned
       // so new intakes and historical hearings retain their own identities.
       final edits = <String, Map<String, dynamic>>{};
-      for (final group in _groups) {
+      for (final group in peopleGroups) {
         if (group.teams
                 .map((t) => _actualRoster(t['id']).signature)
                 .toSet()
@@ -754,6 +852,7 @@ class _CapstoneSchedulingWorkspaceState
         }
         for (final team in group.teams) {
           final id = capstoneId(team['id'])!;
+          if (_isDemo(team)) continue;
           final draft = _rosters[id]!;
           if (!draft.complete) {
             throw Exception(
@@ -794,7 +893,15 @@ class _CapstoneSchedulingWorkspaceState
         _workspace = await _api.savePeople(edit);
       }
       if (!mounted) return;
-      _replacementEvents.removeWhere((event) => event['scope'] == 'continuing');
+      final assignedIds = {
+        for (final group in peopleGroups)
+          for (final team in group.teams) team['id'],
+      };
+      _replacementEvents.removeWhere(
+        (event) =>
+            event['scope'] == 'continuing' &&
+            (event['team_ids'] as List).every(assignedIds.contains),
+      );
       // Refresh baseline revisions without discarding independently edited drafts.
       final fresh = {for (final t in _teams) t['id']: t};
       for (final g in _groups) {
@@ -804,7 +911,7 @@ class _CapstoneSchedulingWorkspaceState
         g.teams.removeWhere(
           (team) => !capstoneTeamNeedsScheduling(team, _stage),
         );
-        g.hasMixedAssignments = false;
+        if (peopleGroups.contains(g)) g.hasMixedAssignments = false;
       }
       _groups.removeWhere((group) => group.teams.isEmpty);
       final visibleIds = {
@@ -814,14 +921,7 @@ class _CapstoneSchedulingWorkspaceState
       _rosters.removeWhere((id, _) => !visibleIds.contains(id));
       _temporaryChanges.removeWhere((id, _) => !visibleIds.contains(id));
       _editingRosters.removeWhere((id, _) => !visibleIds.contains(id));
-      _selected.clear();
-      for (final group in _groups) {
-        for (final team in group.teams) {
-          if (capstoneTeamReadiness(team, _stage)['can_schedule'] == true) {
-            _selected.add(team['id']);
-          }
-        }
-      }
+      _reconcileSelection();
       if (_queue.isEmpty) {
         setState(
           () => _notice = _groups.isEmpty
@@ -858,13 +958,21 @@ class _CapstoneSchedulingWorkspaceState
     });
     try {
       final result = await _api.confirm(token, _confirmKey);
+      ref.read(dataRefreshProvider.notifier).markChanged(const [
+        DataArea.dashboard,
+        DataArea.scheduler,
+        DataArea.defenseBoard,
+        DataArea.teams,
+        DataArea.audit,
+      ]);
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_draftKey);
+      await prefs.remove(_selectionKey);
       _unsaved.setDirty(false);
       await widget.onSaved();
       if (!mounted) return;
       setState(() {
-        _notice = '${result['created_count']} defenses scheduled.';
+        _notice = '${result['created_count']} sessions scheduled.';
         _invitations = capstoneMaps(result['created_invitations']);
         _preview = null;
       });
@@ -987,6 +1095,11 @@ class _CapstoneSchedulingWorkspaceState
                 ),
               ),
             ),
+            if (_step == 1 &&
+                _workspace != null &&
+                !_loading &&
+                _stages.isNotEmpty)
+              _peopleActions(horizontalPadding: inset),
             if (_step == 2 && _workspace != null && !_loading)
               _dateActions(horizontalPadding: inset),
             if (_step == 3 && _workspace != null && !_loading)
@@ -1131,7 +1244,7 @@ class _CapstoneSchedulingWorkspaceState
           CapstoneReadinessBadge(
             key: const ValueKey('overall-readiness'),
             status: summary.status,
-            label: summary.counts,
+            label: '${summary.counts} · ${_selected.length} selected',
           ),
         ],
       ),
@@ -1283,12 +1396,8 @@ class _CapstoneSchedulingWorkspaceState
   Widget _people() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      Text(
-        _groups.isEmpty
-            ? 'No teams need scheduling for this stage.'
-            : 'Assign one panel and documenter per adviser. Ready teams are included automatically.',
-      ),
-      const SizedBox(height: 12),
+      if (_groups.isEmpty)
+        const Text('No teams need scheduling for this stage.'),
       for (final group in _groups)
         _panel(
           Column(
@@ -1304,6 +1413,9 @@ class _CapstoneSchedulingWorkspaceState
                 key: ValueKey('readiness-${group.key}-$_stage'),
                 group: group,
                 stageId: _stage,
+                selected: _selected,
+                enabled: !_busy && !_replacementDialogOpen,
+                onSelectionChanged: _changeSelection,
               ),
               if (group.expanded) ...[
                 const SizedBox(height: 18),
@@ -1345,8 +1457,20 @@ class _CapstoneSchedulingWorkspaceState
           ),
         ),
       _documenterLoads(),
-      const SizedBox(height: 14),
-      Wrap(
+      if (!widget.scrollable) ...[const SizedBox(height: 14), _peopleActions()],
+    ],
+  );
+
+  Widget _peopleActions({double horizontalPadding = 0}) => Container(
+    key: const ValueKey('capstone-people-actions'),
+    padding: EdgeInsets.symmetric(horizontal: horizontalPadding, vertical: 14),
+    decoration: BoxDecoration(
+      color: DefensysTokens.surfaceOf(context),
+      border: Border(top: BorderSide(color: DefensysTokens.borderOf(context))),
+    ),
+    child: SafeArea(
+      top: false,
+      child: Wrap(
         alignment: WrapAlignment.end,
         spacing: 10,
         runSpacing: 10,
@@ -1359,7 +1483,7 @@ class _CapstoneSchedulingWorkspaceState
           ),
         ],
       ),
-    ],
+    ),
   );
 
   Widget _documenterLoads() {

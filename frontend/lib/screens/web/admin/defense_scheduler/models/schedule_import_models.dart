@@ -301,6 +301,17 @@ bool isTeamStageReady(Map<String, dynamic> team, String stageLabel) {
   return getTeamStageStatus(team, stageLabel) == 'ready';
 }
 
+/// Operational readiness includes unscored verification appointments. Keep
+/// assessed-defense eligibility separate for imports and attempt creation.
+bool isTeamReadyToSchedule(Map<String, dynamic> team, String stageLabel) {
+  final demo = (team['re_demo_stages'] as Map?)?[stageLabel];
+  if (demo is Map) return demo['can_schedule'] == true;
+  if (getTeamStageStatus(team, stageLabel).startsWith('re_demo_')) {
+    return false;
+  }
+  return isTeamStageReady(team, stageLabel);
+}
+
 bool pitEventRequiresEndorsement(Map<String, dynamic> event) {
   return (event['deliverables'] as List? ?? []).any(
     (item) =>

@@ -1,9 +1,12 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
+import 'package:defensys/widgets/pickers/person_row.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:defensys/services/student_teams_provider.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
 import 'package:defensys/widgets/academic/capstone2_confirmation_fields.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 
 /// One form; a rejected request keeps controllers and roster selection alive.
 class TeamCreationDialog extends StatefulWidget {
@@ -34,7 +37,7 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
   int? _leader, _adviser;
   bool _saving = false, _loading = false, _confirmed = false;
   String? _error, _event;
-  String _search = '', _status = 'Pending', _requestId = '', _lastPayload = '';
+  String _status = 'Pending', _requestId = '', _lastPayload = '';
   int? _id(dynamic value) => int.tryParse('$value');
   bool get _pit =>
       widget.isPitLead || widget.data.level.toUpperCase().contains('PIT');
@@ -60,6 +63,7 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
   void initState() {
     super.initState();
     _students = widget.data.students;
+    _section.text = widget.data.section ?? '';
     _event = widget.data.eventName;
     if (_pit && _event != null) _loadEvent(_event);
   }
@@ -107,7 +111,6 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
       _selected.add(id);
       _leader ??= id;
       _confirmed = false;
-      _search = '';
       _error = null;
     });
   }
@@ -193,12 +196,16 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
       input,
     ],
   );
-  Widget _input(String label, TextEditingController controller) => _field(
+  Widget _input(
+    String label,
+    TextEditingController controller, {
+    bool enabled = true,
+  }) => _field(
     label,
     ShadInput(
       key: ValueKey(label),
       controller: controller,
-      enabled: !_saving,
+      enabled: enabled && !_saving,
       maxLength: label == 'Project title'
           ? 255
           : label == 'Section'
@@ -221,61 +228,24 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
             children: [a, const SizedBox(height: 14), b],
           ),
   );
-  Widget _studentPicker() => LayoutBuilder(
-    builder: (_, box) => ShadSelect<int>.withSearch(
-      key: ValueKey('student-picker-${_selected.join(',')}'),
-      enabled: !_saving && !_loading,
-      minWidth: box.maxWidth,
-      maxWidth: box.maxWidth,
-      maxHeight: 240,
-      placeholder: const Text('Add a student'),
-      searchPlaceholder: const Text('Search by name or student ID'),
-      clearSearchOnClose: true,
-      onSearchChanged: (v) => setState(() => _search = v.toLowerCase().trim()),
-      options: [
-        for (final s in _students)
-          if (!_selected.contains(_id(s['id'])) &&
-              '${s['name']} ${s['username']}'.toLowerCase().contains(_search))
-            ShadOption<int>(
-              value: _id(s['id'])!,
-              child: Text(
-                '${s['name']} (${s['username']})',
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-      ],
-      selectedOptionBuilder: (_, id) => const Text('Add a student'),
-      onChanged: _add,
-    ),
+  Widget _studentPicker() => PeoplePicker(
+    key: ValueKey('student-picker-${_selected.join(',')}'),
+    people: _students.where((s) => !_selected.contains(_id(s['id']))).toList(),
+    selected: const {},
+    enabled: !_saving && !_loading && _selected.length < 4,
+    placeholder: 'Add a student',
+    searchPlaceholder: 'Search by name or student ID',
+    showClearButton: false,
+    onChanged: (ids) => _add(ids.firstOrNull),
   );
-  Widget _adviserPicker() => LayoutBuilder(
-    builder: (_, box) => ShadSelect<int>(
-      initialValue: _adviser ?? 0,
-      enabled: !_saving,
-      minWidth: box.maxWidth,
-      maxWidth: box.maxWidth,
-      maxHeight: 220,
-      options: [
-        const ShadOption(value: 0, child: Text('Unassigned')),
-        for (final a in widget.data.advisers)
-          ShadOption(
-            value: _id(a['id'])!,
-            child: Text(
-              '${a['name']} (${a['username']})',
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-      ],
-      selectedOptionBuilder: (_, id) => Text(
-        id == 0
-            ? 'Unassigned'
-            : widget.data.advisers
-                  .firstWhere((a) => _id(a['id']) == id)['name']
-                  .toString(),
-        overflow: TextOverflow.ellipsis,
-      ),
-      onChanged: (id) => setState(() => _adviser = id == 0 ? null : id),
-    ),
+  Widget _adviserPicker() => PeoplePicker(
+    people: widget.data.advisers,
+    selected: {if (_adviser != null) _adviser!},
+    enabled: !_saving,
+    allowUnassigned: true,
+    canSelect: (a) =>
+        a['capacity'] is! Map || a['capacity']['can_assign'] != false,
+    onChanged: (ids) => setState(() => _adviser = ids.firstOrNull),
   );
 
   @override
@@ -323,7 +293,13 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
                 ),
                 const SizedBox(height: 16),
                 _pair(
-                  _input('Section', _section),
+                  SectionNameField(
+                    controller: _section,
+                    yearLevel: _year,
+                    fixed: widget.data.workspace == 'instructor',
+                    enabled: widget.data.workspace != 'instructor',
+                    onChanged: (_) => setState(() {}),
+                  ),
                   _pit
                       ? _field(
                           'Team result',
@@ -404,24 +380,7 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(
                       children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('${s['name']}'),
-                              Text(
-                                '${s['username']}',
-                                style: TextStyle(
-                                  fontFamily: DefensysTokens.fontFamilyInter,
-                                  fontSize: 12,
-                                  color: DefensysTokens.textSecondaryOf(
-                                    context,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        Expanded(child: PersonRow(person: s)),
                         ShadButton.ghost(
                           foregroundColor: DefensysTokens.textPrimaryOf(
                             context,
@@ -446,27 +405,13 @@ class _TeamCreationDialogState extends State<TeamCreationDialog> {
                   const SizedBox(height: 8),
                   _field(
                     'Leader',
-                    LayoutBuilder(
-                      builder: (_, box) => ShadSelect<int>(
-                        key: ValueKey('leader-$_leader-${_selected.join(',')}'),
-                        initialValue: _leader,
-                        enabled: !_saving,
-                        minWidth: box.maxWidth,
-                        maxWidth: box.maxWidth,
-                        options: [
-                          for (final s in _members)
-                            ShadOption(
-                              value: _id(s['id'])!,
-                              child: Text('${s['name']}'),
-                            ),
-                        ],
-                        selectedOptionBuilder: (_, id) => Text(
-                          _members
-                              .firstWhere((s) => _id(s['id']) == id)['name']
-                              .toString(),
-                        ),
-                        onChanged: (id) => setState(() => _leader = id),
-                      ),
+                    PeoplePicker(
+                      people: _members,
+                      selected: {if (_leader != null) _leader!},
+                      enabled: !_saving,
+                      showClearButton: false,
+                      onChanged: (ids) =>
+                          setState(() => _leader = ids.firstOrNull),
                     ),
                   ),
                 ],

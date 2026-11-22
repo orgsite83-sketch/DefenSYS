@@ -2,36 +2,82 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/screens/web/admin/defense_scheduler/models/schedule_import_models.dart';
 
 void main() {
-  test('PIT scheduling requires endorsement for every required pre-defense file', () {
-    const event = 'System Concept Pitching';
-    final team = <String, dynamic>{
-      'level': '1st Year PIT',
-      'year_level': '1st Year',
-      'ready_for_stage': null,
-    };
-    final defenseFilesOnly = <String, dynamic>{
-      'year_level': '1st Year',
-      'deliverables': [
-        {'deliverable_type': 'pre', 'required': true, 'requirement_timing': 'defense'},
-        {'deliverable_type': 'pre', 'required': false, 'requirement_timing': 'scheduling'},
-      ],
-    };
-    expect(pitEventRequiresEndorsement(defenseFilesOnly), isTrue);
-    expect(isPitTeamReadyToSchedule(team, event, defenseFilesOnly), isFalse);
+  test(
+    're-demo scheduling uses server eligibility without a new endorsement',
+    () {
+      const stage = 'Project Proposal';
+      final team = <String, dynamic>{
+        'level': '4th Year Capstone',
+        'eligible_stages': <String>[],
+        'scheduled_stages': [stage],
+        'stage_progress': {stage: 're_demo_required'},
+        'shared_readiness': {
+          stage: {'complete': false},
+        },
+        're_demo_stages': {
+          stage: {'state': 'required', 'can_schedule': true},
+        },
+      };
+      expect(isTeamReadyToSchedule(team, stage), isTrue);
+      expect(isTeamStageReady(team, stage), isFalse);
+      expect(getTeamStageStatus(team, stage), 're_demo_required');
+      for (final state in ['scheduled', 'verified', 'required']) {
+        team['re_demo_stages'] = {
+          stage: {'state': state, 'can_schedule': false},
+        };
+        expect(isTeamReadyToSchedule(team, stage), isFalse);
+      }
+      team.remove('re_demo_stages');
+      expect(isTeamReadyToSchedule(team, stage), isFalse);
+      expect(isTeamReadyToSchedule(team, 'Final Defense'), isFalse);
+    },
+  );
 
-    final schedulingFile = <String, dynamic>{
-      'year_level': '1st Year',
-      'deliverables': [
-        {'deliverable_type': 'pre', 'required': true, 'requirement_timing': 'scheduling'},
-      ],
-    };
-    expect(pitEventRequiresEndorsement(schedulingFile), isTrue);
-    expect(isPitTeamReadyToSchedule(team, event, schedulingFile), isFalse);
-    team['ready_for_stage'] = event;
-    expect(isPitTeamReadyToSchedule(team, event, schedulingFile), isTrue);
-    team['scheduled_stages'] = [event];
-    expect(isPitTeamReadyToSchedule(team, event, defenseFilesOnly), isFalse);
-  });
+  test(
+    'PIT scheduling requires endorsement for every required pre-defense file',
+    () {
+      const event = 'System Concept Pitching';
+      final team = <String, dynamic>{
+        'level': '1st Year PIT',
+        'year_level': '1st Year',
+        'ready_for_stage': null,
+      };
+      final defenseFilesOnly = <String, dynamic>{
+        'year_level': '1st Year',
+        'deliverables': [
+          {
+            'deliverable_type': 'pre',
+            'required': true,
+            'requirement_timing': 'defense',
+          },
+          {
+            'deliverable_type': 'pre',
+            'required': false,
+            'requirement_timing': 'scheduling',
+          },
+        ],
+      };
+      expect(pitEventRequiresEndorsement(defenseFilesOnly), isTrue);
+      expect(isPitTeamReadyToSchedule(team, event, defenseFilesOnly), isFalse);
+
+      final schedulingFile = <String, dynamic>{
+        'year_level': '1st Year',
+        'deliverables': [
+          {
+            'deliverable_type': 'pre',
+            'required': true,
+            'requirement_timing': 'scheduling',
+          },
+        ],
+      };
+      expect(pitEventRequiresEndorsement(schedulingFile), isTrue);
+      expect(isPitTeamReadyToSchedule(team, event, schedulingFile), isFalse);
+      team['ready_for_stage'] = event;
+      expect(isPitTeamReadyToSchedule(team, event, schedulingFile), isTrue);
+      team['scheduled_stages'] = [event];
+      expect(isPitTeamReadyToSchedule(team, event, defenseFilesOnly), isFalse);
+    },
+  );
 
   group('Team Stage Readiness & Completion Lifecycle Tests', () {
     for (final status in [

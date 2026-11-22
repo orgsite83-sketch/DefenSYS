@@ -63,7 +63,8 @@ class AdviserOptionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'name', 'email', 'capacity']
+        fields = ['id', 'username', 'name', 'email', 'avatar', 'capacity']
+        read_only_fields = ['avatar']
         list_serializer_class = AdviserOptionListSerializer
 
     def get_capacity(self, obj):
@@ -80,12 +81,13 @@ class TeamMemberSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='student.username', read_only=True)
     name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='student.email', read_only=True)
+    avatar = serializers.ImageField(source='student.avatar', read_only=True)
     is_enrolled = serializers.SerializerMethodField()
     capstone_participation = serializers.SerializerMethodField()
 
     class Meta:
         model = TeamMembership
-        fields = ['id', 'username', 'name', 'email', 'is_leader', 'order', 'is_enrolled', 'capstone_participation']
+        fields = ['id', 'username', 'name', 'email', 'avatar', 'is_leader', 'order', 'is_enrolled', 'capstone_participation']
 
     def get_capstone_participation(self, obj):
         if not obj.team.is_capstone:
@@ -533,7 +535,8 @@ class StudentTeamWriteSerializer(serializers.Serializer):
             import_section = ' '.join((self.context.get('import_section') or '').strip().split())
             if import_section:
                 attrs['section'] = import_section
-        attrs['section'] = ' '.join((attrs.get('section') or '').strip().split())
+        from academic_period_management.section_naming import resolve_section
+        attrs['section'] = resolve_section(attrs.get('section', ''), semester.pk, attrs['year_level'])
         if 'Capstone' in attrs['level']:
             from .section_years import capstone_section_issue, capstone_year_issue
             issue = capstone_year_issue(attrs['year_level'], semester)

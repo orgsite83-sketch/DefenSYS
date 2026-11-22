@@ -1,15 +1,19 @@
 import 'package:defensys/models/adviser_workflow.dart';
+import 'package:defensys/services/api_http.dart';
 import 'package:defensys/screens/web/faculty/adviser/adviser_dashboard_content.dart';
 import 'package:defensys/screens/web/shared/team_deliverables/components/deliverables_table.dart';
 import 'package:defensys/services/adviser_grading_provider.dart';
 import 'package:defensys/services/capstone_deliverables_provider.dart';
 import 'package:defensys/services/defense/team_defense_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
+import 'package:defensys/widgets/repository/workflow_tab_label.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/capture_preview.dart';
+import '../helpers/auth_test_overrides.dart';
+import '../helpers/mock_http_setup.dart';
 import '../helpers/pump_app.dart';
 
 const _stage = 'Project Proposal';
@@ -133,8 +137,24 @@ Future<void> _pane(
   int tab = 1,
   String minutes = 'submitted',
   bool dark = false,
+  bool compact = false,
+  bool readOnly = false,
+  bool pendingFile = false,
   String? preview,
 }) async {
+  final team = _team();
+  if (readOnly) ((team['stages'] as List).single as Map)['read_only'] = true;
+  if (pendingFile) {
+    ((team['stages'] as List).single as Map)['pre'] = [
+      {
+        'id': 'PAPER',
+        'label': 'Concept paper',
+        'type': 'pre',
+        'can_faculty_review': true,
+        'submission': {'file_name': 'concept.pdf', 'status': 'pending'},
+      },
+    ];
+  }
   await pumpDefensysWidget(
     tester,
     RepaintBoundary(
@@ -148,9 +168,10 @@ Future<void> _pane(
               state: CapstoneDeliverablesState(
                 selectedStage: _stage,
                 stageOptions: const [_stage],
-                teams: [_team()],
+                teams: [team],
               ),
               isAdviser: true,
+              compactFaculty: compact,
               initialTeamId: 7,
               initialTab: tab,
             ),
@@ -160,6 +181,7 @@ Future<void> _pane(
     ),
     theme: dark ? AppTheme.mistDarkTheme : AppTheme.lightTheme,
     overrides: [
+      ...authTestOverrides(),
       adviserGradingProvider.overrideWith(() => grades),
       teamDefenseProvider.overrideWith(
         () => _Schedules([_schedule(minutes: minutes)]),
@@ -177,6 +199,69 @@ Future<void> _pane(
 
 void main() {
   setUpAll(() => loadPreviewFonts(force: true));
+  setUp(installDefaultMockHttp);
+  tearDown(resetApiHttpClientForTesting);
+
+  for (final dark in [false, true]) {
+    for (final width in [390.0, 1440.0]) {
+      testWidgets('compact tabs flag actionable work at $width, dark=$dark', (
+        tester,
+      ) async {
+        await tester.binding.setSurfaceSize(Size(width, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final grades = _Grades([_grade()]);
+        await _pane(
+          tester,
+          grades,
+          tab: 0,
+          compact: true,
+          pendingFile: true,
+          dark: dark,
+          preview:
+              'workspace-action-tabs-${width.toInt()}-${dark ? 'dark' : 'light'}',
+        );
+        WorkflowTabLabel label(String key) =>
+            tester.widget<WorkflowTabLabel>(find.byKey(ValueKey(key)));
+        expect(label('deliverables-tab-status').state, 'submitted');
+        expect(label('grades-tab-status').state, 'submitted');
+        expect(label('defense-tab-status').state, 'submitted');
+        expect(find.byTooltip('Adviser grade needed'), findsOneWidget);
+        grades.replace([_grade(score: 0)]);
+        await tester.pumpAndSettle();
+        expect(label('grades-tab-status').state, isNull);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
+  for (final scenario in ['paused', 'published', 'read-only']) {
+    testWidgets('compact tabs suppress unavailable actions for $scenario', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await _pane(
+        tester,
+        _Grades([
+          _grade(
+            available: scenario != 'paused',
+            status: scenario == 'published' ? 'published' : 'pending',
+          ),
+        ]),
+        tab: 0,
+        compact: true,
+        readOnly: scenario == 'read-only',
+        minutes: 'adviser_signed',
+      );
+      for (final key in ['grades-tab-status', 'defense-tab-status']) {
+        expect(
+          tester.widget<WorkflowTabLabel>(find.byKey(ValueKey(key))).state,
+          isNull,
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test(
     'grading guidance honors availability and finalization independently of panel scores',
@@ -323,6 +408,7 @@ void main() {
           ),
         ),
         overrides: [
+          ...authTestOverrides(),
           adviserGradingProvider.overrideWith(
             () => _Grades([
               _grade(),

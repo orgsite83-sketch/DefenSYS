@@ -219,6 +219,20 @@ def board_payload(request, queryset=None, *, workspace=None):
     scoped = base.filter(scope=scope) if scope in ('capstone', 'pit') else base
     counts = counts_payload(base, current, actor=request.user)
     counts['scope_total'] = scoped.count() if scope else counts['all']
+    from defense.redemo.planning import board_rows
+    demo_rows = board_rows(request, base)
+    schedules = list(schedules) + demo_rows
+    from defense.redemo.services import visible as visible_re_demos
+    authorized_demos = visible_re_demos(request.user).filter(source__schedule_id__in=base.values('pk'))
+    counts['all'] += authorized_demos.count()
+    counts['filtered'] += len(demo_rows)
+    counts['scope_total'] += (authorized_demos.filter(source__schedule__scope=scope).count()
+        if scope in ('capstone', 'pit') else authorized_demos.count())
+    for row in demo_rows:
+        key = row['display_status']
+        counts[key] = counts.get(key, 0) + 1
+        if key == 'completed':
+            counts['done'] += 1
     return {
         'schedules': schedules,
         'counts': counts,

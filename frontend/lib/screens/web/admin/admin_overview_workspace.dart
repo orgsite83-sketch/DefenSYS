@@ -22,12 +22,16 @@ class AdminOverviewWorkspace extends ConsumerStatefulWidget {
     required this.refreshing,
     required this.onRefresh,
     required this.onAction,
+    this.pitLeadYear,
   });
   final Map<String, dynamic>? data;
   final String? error;
   final bool loading, refreshing;
   final VoidCallback onRefresh;
   final void Function(Map<String, dynamic>) onAction;
+
+  /// A lead uses the same overview layout with a server-scoped PIT projection.
+  final String? pitLeadYear;
   @override
   ConsumerState<AdminOverviewWorkspace> createState() =>
       _AdminOverviewWorkspaceState();
@@ -37,8 +41,12 @@ class _AdminOverviewWorkspaceState
     extends ConsumerState<AdminOverviewWorkspace> {
   bool expandedActions = false;
   bool attentionVisible = true;
-  String get scope =>
-      ref.watch(adminOverviewScopeProvider) == 'pit' ? 'pit' : 'capstone';
+  bool get isPitLead => widget.pitLeadYear != null;
+  String get scope => isPitLead
+      ? 'pit'
+      : ref.watch(adminOverviewScopeProvider) == 'pit'
+      ? 'pit'
+      : 'capstone';
   Widget panel(String title, Widget child, {Widget? trailing, Key? key}) =>
       Container(
         key: key,
@@ -282,6 +290,8 @@ class _AdminOverviewWorkspaceState
             child: secondary(
               partial
                   ? 'Some release counts are unavailable. Open Evaluation & Grades to review.'
+                  : isPitLead
+                  ? 'No PIT actions pending'
                   : 'No admin actions pending',
             ),
           )
@@ -521,7 +531,7 @@ class _AdminOverviewWorkspaceState
     if (workflow.isEmpty) {
       for (final entry in [
         ('Users', 'userManagement'),
-        ('Stage setup', 'defenseStages'),
+        (isPitLead ? 'Event setup' : 'Stage setup', 'defenseStages'),
         ('Teams', 'studentTeams'),
         ('Scheduling', 'defenseBoardSchedules'),
         ('Results', 'gradeCenter'),
@@ -587,7 +597,11 @@ class _AdminOverviewWorkspaceState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     copy('Ready to schedule'),
-                    secondary('Capstone teams'),
+                    secondary(
+                      isPitLead
+                          ? '${widget.pitLeadYear} PIT teams'
+                          : 'Capstone teams',
+                    ),
                   ],
                 ),
               ),
@@ -603,9 +617,17 @@ class _AdminOverviewWorkspaceState
               readinessFact('Active teams', teams),
               readinessFact('Scheduled', totals['scheduled_teams']),
               readinessFact(
-                'Need adviser',
-                overview['missing_advisers'],
-                needsAction: (overview['missing_advisers'] as num? ?? 0) > 0,
+                isPitLead ? 'Need instructor' : 'Need adviser',
+                overview[isPitLead
+                    ? 'missing_instructors'
+                    : 'missing_advisers'],
+                needsAction:
+                    (overview[isPitLead
+                                ? 'missing_instructors'
+                                : 'missing_advisers']
+                            as num? ??
+                        0) >
+                    0,
               ),
             ],
           ),
@@ -627,7 +649,7 @@ class _AdminOverviewWorkspaceState
     final schedule = panel(
       'Defense schedule',
       DashboardSchedulePlanner(
-        workspace: 'admin',
+        workspace: isPitLead ? 'faculty' : 'admin',
         refreshToken: data,
         padding: EdgeInsets.zero,
       ),
@@ -689,12 +711,12 @@ class _AdminOverviewWorkspaceState
                   if (!known && widget.error == null)
                     AdminOverviewSkeleton(
                       key: const ValueKey('overview-loading-skeleton'),
-                      scope: scope,
+                      scope: isPitLead ? 'capstone' : scope,
                     )
                   else if (!known)
                     const SizedBox.shrink()
                   else ...[
-                    if (scope == 'pit') ...[
+                    if (scope == 'pit' && !isPitLead) ...[
                       AdminPitOverview(
                         cohorts: overview['pit_cohorts'] as List?,
                       ),
@@ -706,7 +728,7 @@ class _AdminOverviewWorkspaceState
                       ),
                       const SizedBox(height: 16),
                     ],
-                    if (scope == 'capstone') ...[
+                    if (scope == 'capstone' || isPitLead) ...[
                       workflowCards(workflow),
                       const SizedBox(height: 16),
                       LayoutBuilder(
@@ -777,6 +799,8 @@ class _AdminOverviewWorkspaceState
           secondary(
             data?['active_semester']?.toString() ?? 'Loading academic period…',
           ),
+          if (isPitLead)
+            secondary('PIT Lead workspace · ${widget.pitLeadYear}'),
         ],
       );
       final refresh = ShadButton.outline(
@@ -784,10 +808,26 @@ class _AdminOverviewWorkspaceState
         leading: const Icon(Icons.refresh_rounded, size: 16),
         child: Text(widget.refreshing ? 'Refreshing…' : 'Refresh'),
       );
+      if (isPitLead) {
+        return Wrap(
+          spacing: 20,
+          runSpacing: 12,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: constraints.maxWidth >= 600
+                  ? constraints.maxWidth - 140
+                  : constraints.maxWidth,
+              child: heading,
+            ),
+            refresh,
+          ],
+        );
+      }
       final filters = Container(
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: DefensysTokens.surfaceHigherOf(context),
+          color: DefensysTokens.panelOf(context),
           borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
           border: Border.all(color: DefensysTokens.borderOf(context)),
         ),

@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'dart:convert';
 import 'package:defensys/widgets/shadcn/workflow_step_progress.dart';
 import 'package:defensys/services/auth_provider.dart';
@@ -401,7 +402,8 @@ class _GenerateTeamsDialogState extends ConsumerState<GenerateTeamsDialog> {
           FilledButton.icon(
             onPressed:
                 busy ||
-                    rosterBusy || rosterDirty ||
+                    rosterBusy ||
+                    rosterDirty ||
                     (!reviewing &&
                         (options == null ||
                             !_maps(options?['students']).any(
@@ -1109,27 +1111,18 @@ class _GenerateTeamsDialogState extends ConsumerState<GenerateTeamsDialog> {
                       180.0,
                       310.0,
                     ),
-                    child: DropdownButtonFormField<int>(
+                    child: PeoplePicker(
                       key: ValueKey('leader-$index-${team['leader_id']}'),
-                      initialValue: team['leader_id'] as int?,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Team leader',
+                      label: 'Team leader',
+                      people: [for (final id in ids) byId[id]!],
+                      selected: {
+                        if (team['leader_id'] != null) team['leader_id'] as int,
+                      },
+                      enabled: !busy,
+                      showClearButton: false,
+                      onChanged: (selected) => setState(
+                        () => team['leader_id'] = selected.firstOrNull,
                       ),
-                      items: ids
-                          .map(
-                            (id) => DropdownMenuItem(
-                              value: id,
-                              child: Text(
-                                byId[id]!['name'].toString(),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          )
-                          .toList(),
-                      onChanged: busy
-                          ? null
-                          : (id) => setState(() => team['leader_id'] = id),
                     ),
                   ),
                 ],

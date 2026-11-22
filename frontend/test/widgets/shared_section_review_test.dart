@@ -9,6 +9,8 @@ import 'package:defensys/services/adviser_grading_provider.dart';
 import 'package:defensys/services/weekly_progress_provider.dart';
 import 'package:defensys/services/defense/team_defense_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
+import 'package:defensys/theme/defensys_tokens.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:defensys/widgets/repository/concept_workspace.dart';
 import 'package:defensys/widgets/repository/document_group.dart';
 import 'package:defensys/widgets/repository/concept_review_section.dart';
@@ -141,6 +143,27 @@ class _Weekly extends WeeklyProgressNotifier {
   Future<void> fetchReports() async {}
 }
 
+class _TitleOnlyDeliverables extends _ModuleDeliverables {
+  @override
+  CapstoneDeliverablesState build() {
+    final base = super.build();
+    final team = base.teams.single;
+    final stage = <String, dynamic>{
+      ...team['selected_stage'] as Map,
+      'pre': <Map<String, dynamic>>[],
+    };
+    return base.copyWith(
+      teams: [
+        {
+          ...team,
+          'selected_stage': stage,
+          'stages': [stage],
+        },
+      ],
+    );
+  }
+}
+
 class _ReviewShortcutDeliverables extends _ModuleDeliverables {
   _ReviewShortcutDeliverables({this.grouped = false});
   final bool grouped;
@@ -249,6 +272,64 @@ void main() {
   setUpAll(() => loadPreviewFonts(force: true));
   setUp(() => SharedPreferences.setMockInitialValues({}));
   tearDown(resetApiHttpClientForTesting);
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'title shortcut opens the pending title without a paper, dark=$dark',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        await pumpDefensysWidget(
+          tester,
+          const TeamDeliverablesScreen(isPitInstructor: true, initialTeamId: 1),
+          theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
+          overrides: [
+            authProvider.overrideWith(_Faculty.new),
+            capstoneDeliverablesProvider.overrideWith(
+              _TitleOnlyDeliverables.new,
+            ),
+            adviserGradingProvider.overrideWith(_Grades.new),
+            weeklyProgressProvider.overrideWith(_Weekly.new),
+            pitInstructorDefenseProvider.overrideWith(_Defense.new),
+          ],
+        );
+        expect(find.text('Review 1 title'), findsOneWidget);
+        final reviewButton = tester.widget<ShadButton>(
+          find.byKey(const ValueKey('review-pending-titles')),
+        );
+        expect(
+          reviewButton.foregroundColor,
+          dark ? DefensysTokens.mistTextPrimary : DefensysTokens.textPrimary,
+        );
+        expect(find.textContaining('submission'), findsNothing);
+        await tester.tap(find.text('Review 1 title'));
+        await tester.pumpAndSettle();
+        expect(find.text('Module proposal 2'), findsOneWidget);
+        expect(find.text('Module proposal 1'), findsNothing);
+        expect(find.text('Accept concept title'), findsOneWidget);
+        final status = tester.widget<TitleReviewStatus>(
+          find.byType(TitleReviewStatus).first,
+        );
+        expect(status.state, 'submitted');
+        await capturePreview(
+          tester,
+          find.byType(TeamDeliverablesScreen),
+          'title-review-${dark ? 'dark' : 'light'}',
+          viewport: true,
+        );
+
+        // An explicit request must reopen the pending title even after manually
+        // selecting another concept in the same team.
+        await tester.tap(find.text('Concept 1'));
+        await tester.pumpAndSettle();
+        expect(find.text('Module proposal 1'), findsOneWidget);
+        await tester.tap(find.text('Review 1 title'));
+        await tester.pumpAndSettle();
+        expect(find.text('Module proposal 2'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final grouped in [false, true]) {
     testWidgets(
@@ -479,9 +560,12 @@ void main() {
       expect(find.text('Shared_Concept.pdf'), findsOneWidget);
       expect(find.text('Accept file'), findsOneWidget);
       expect(
-        find.text('Refresh'),
-        findsOneWidget,
-      ); // The page-level refresh only.
+        find.descendant(
+          of: find.byType(SectionConceptWorkspace),
+          matching: find.text('Refresh'),
+        ),
+        findsNothing,
+      ); // Embedded review must not duplicate page-level actions.
       await capturePreview(
         tester,
         find.byType(TeamDeliverablesScreen),

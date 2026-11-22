@@ -1,3 +1,5 @@
+import '../helpers/section_naming_test_overrides.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -185,6 +187,13 @@ class _AssignmentNotifier extends PitInstructorNotifier {
   }
 }
 
+Future<void> editSharedSystem(WidgetTester tester, String value) async {
+  await tester.tap(find.byKey(const Key('section-tab-2')));
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('edit-section-system-name')), value);
+  await tester.pump();
+}
+
 void main() {
   Future<void> pumpEditor(
     WidgetTester tester,
@@ -248,7 +257,7 @@ void main() {
         ),
       ),
       theme: dark ? AppTheme.mistDarkTheme : AppTheme.lightTheme,
-      overrides: [studentTeamsProvider.overrideWith(() => notifier)],
+      overrides: [sectionNamingTestOverride(), studentTeamsProvider.overrideWith(() => notifier)],
     );
     expect(find.text('Edit section'), findsNothing);
     if (preview != null) {
@@ -294,10 +303,8 @@ void main() {
         findsNothing,
       );
       expect(find.textContaining('all 8 teams'), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const Key('edit-section-name')),
-        'BSIT-4B',
-      );
+      expect(find.descendant(of: find.byKey(const Key('edit-section-name')),
+        matching: find.byType(EditableText)), findsNothing);
       await tester.pump();
       await tester.tap(find.byKey(const Key('section-tab-2')));
       await tester.pumpAndSettle();
@@ -312,13 +319,13 @@ void main() {
       );
       await tester.tap(find.byKey(const ValueKey('edit-section-manager-5-1')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Maria Santos (student-2)').last);
+      await tester.tap(find.text('Maria Santos').last);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('save-section-details')));
       await tester.pumpAndSettle();
       expect(notifier.saved, {
         'expected_section': 'BSIT-4b',
-        'section': 'BSIT-4B',
+        'section': 'BSIT-4b',
         'system_name': 'New campus system',
         'project_manager_id': 2,
       });
@@ -333,10 +340,7 @@ void main() {
   ) async {
     final notifier = _SectionNotifier()..failSave = true;
     await pumpEditor(tester, notifier);
-    await tester.enterText(
-      find.byKey(const Key('edit-section-name')),
-      'BSIT-4C',
-    );
+    await editSharedSystem(tester, 'Updated campus system');
     await tester.pump();
     await tester.tap(find.byKey(const Key('save-section-details')));
     await tester.pumpAndSettle();
@@ -345,7 +349,7 @@ void main() {
       find.text('A section with this name already exists.'),
       findsOneWidget,
     );
-    expect(find.text('BSIT-4C'), findsNWidgets(2));
+    expect(find.text('Updated campus system'), findsOneWidget);
     notifier.saved = null;
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
@@ -355,7 +359,7 @@ void main() {
     expect(find.byType(ShadDialog), findsNothing);
   });
 
-  testWidgets('blank name is rejected before save and failed load can retry', (
+  testWidgets('section name is read only and failed load can retry', (
     tester,
   ) async {
     final notifier = _SectionNotifier()..failLoad = true;
@@ -370,11 +374,9 @@ void main() {
     notifier.failLoad = false;
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('edit-section-name')), ' ');
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('save-section-details')));
-    await tester.pumpAndSettle();
-    expect(find.text('Enter a section name.'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('edit-section-name')),
+      matching: find.byType(EditableText)), findsNothing);
+    expect(tester.widget<ShadButton>(find.byKey(const Key('save-section-details'))).onPressed, isNull);
     expect(notifier.saved, isNull);
   });
 
@@ -409,10 +411,7 @@ void main() {
         find.byKey(const Key('save-section-details')).hitTestable(),
         findsOneWidget,
       );
-      await tester.enterText(
-        find.byKey(const Key('edit-section-name')),
-        'BSIT-4B',
-      );
+      await editSharedSystem(tester, 'Updated campus system');
       await tester.pump();
       await tester.tap(find.byKey(const Key('save-section-details')));
       await tester.pump();
@@ -461,24 +460,21 @@ void main() {
     await loadPreviewFonts();
     await pumpEditor(tester, _SectionNotifier(), dark: true, preview: 'dark');
     expect(find.byType(ShadDialog), findsOneWidget);
-    expect(find.byType(ShadInputFormField), findsOneWidget);
+    expect(find.byType(SectionNameField), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('switching sections protects unsaved edits', (tester) async {
     final notifier = _SectionNotifier();
     await pumpEditor(tester, notifier);
-    await tester.enterText(
-      find.byKey(const Key('edit-section-name')),
-      'BSIT-4D',
-    );
+    await editSharedSystem(tester, 'Unsaved shared system');
     await tester.pump();
     await tester.tap(find.byKey(const Key('section-option-15')));
     await tester.pumpAndSettle();
     expect(find.text('Discard unsaved changes?'), findsOneWidget);
     await tester.tap(find.text('Keep editing'));
     await tester.pumpAndSettle();
-    expect(find.text('BSIT-4D'), findsOneWidget);
+    expect(find.text('Unsaved shared system'), findsOneWidget);
     expect(notifier.loadedTeamIds, [5]);
     await tester.tap(find.byKey(const Key('section-option-15')));
     await tester.pumpAndSettle();
@@ -524,7 +520,7 @@ void main() {
           child: const Text('Open Manage Sections'),
         ),
       ),
-      overrides: [studentTeamsProvider.overrideWith(() => notifier)],
+      overrides: [sectionNamingTestOverride(), studentTeamsProvider.overrideWith(() => notifier)],
     );
     await tester.tap(find.text('Open Manage Sections'));
     await tester.pumpAndSettle();
@@ -562,6 +558,7 @@ void main() {
       ),
       theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
       overrides: [
+        sectionNamingTestOverride(),
         studentTeamsProvider.overrideWith(() => notifier),
         if (assignments != null)
           pitInstructorProvider.overrideWith(() => assignments),

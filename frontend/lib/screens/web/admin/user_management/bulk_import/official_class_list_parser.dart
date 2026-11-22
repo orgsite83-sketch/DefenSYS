@@ -1,3 +1,4 @@
+import 'package:defensys/utils/section_name.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:defensys/utils/excel_safe_decode.dart';
 import 'package:defensys/utils/person_name.dart';
@@ -230,7 +231,8 @@ AdminOfficialClassListParseResult parseOfficialClassListRows(List<List<String>> 
   _ClassListColumnIndices currentCols =
       _ClassListColumnIndices.fromRow(rows[firstHeaderIndex]);
 
-  final section = metadata['section']?.toString() ?? '';
+  final section = normalizeSectionLabel(metadata['section']?.toString() ?? '');
+  if (section.isNotEmpty) metadata['section'] = section;
   final yearLevel = metadata['year_level']?.toString() ?? '';
   final students = <Map<String, dynamic>>[];
   final seenStudentIds = <String>{};
@@ -300,7 +302,7 @@ AdminOfficialClassListParseResult parseOfficialClassListRows(List<List<String>> 
       if (status.isNotEmpty) 'status': status,
       'role': 'student',
       if (rowYear.isNotEmpty) 'year_level': rowYear,
-      'section': rowSection,
+      'section': normalizeSectionLabel(rowSection),
       if (metadata['faculty'] != null) 'faculty': metadata['faculty'],
       '_fileMetadata': metadata,
     });

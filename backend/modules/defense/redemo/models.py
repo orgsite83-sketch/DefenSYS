@@ -14,6 +14,10 @@ class ReDemoAppointment(models.Model):
     chair = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='re_demo_chair_assignments')
     panelists = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='re_demo_assignments')
     external_ids = models.JSONField(default=list)
+    documenter = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='re_demo_documenter_assignments')
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+        on_delete=models.PROTECT, related_name='recorded_re_demos')
     status = models.CharField(max_length=20, default='scheduled', choices=[
         ('scheduled', 'Scheduled'), ('done', 'Done'), ('cancelled', 'Cancelled')])
     operation_state = models.CharField(max_length=20, default='normal', choices=[

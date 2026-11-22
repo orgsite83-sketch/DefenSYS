@@ -22,12 +22,25 @@ def locked_student_for_pit_import(user, student, semester):
     """Call inside the import transaction, before profile or academic writes."""
     year = require_pit_import_scope(user, semester)
     student = type(student).objects.select_for_update().get(pk=student.pk)
+    validate_pit_student_scope(student, semester, year)
+    return student
+
+
+def validate_pit_student_scope(student, semester, year):
+    """Shared read/commit check; never change an account outside the PIT cohort."""
     if student.role != 'student':
         raise PermissionDenied('PIT enrollment imports cannot modify staff accounts.')
-    records = StudentAcademicRecord.objects.select_for_update().filter(student=student, semester=semester)
+    if not student.is_active:
+        raise PermissionDenied('PIT enrollment requires an active student account.')
+    records = StudentAcademicRecord.objects.filter(student=student, semester=semester)
     if any(record.year_level != year for record in records):
         raise PermissionDenied('Existing enrollment is outside your assigned PIT year. Ask Admin to review it.')
     teams = StudentTeam.objects.filter(Q(memberships__student=student) | Q(leader=student), semester=semester)
     if teams.exclude(level__icontains='PIT').exists() or teams.exclude(year_level=year).exists():
         raise PermissionDenied('Existing team membership is outside your PIT scope. Ask Admin to review it.')
-    return student
+    from .academic_records.rollover import latest_records_by_student, semester_key, YEAR_LEVELS
+    latest = next(iter(latest_records_by_student([student.pk])), None)
+    if latest and (semester_key(latest.semester) > semester_key(semester)
+                   or YEAR_LEVELS.index(latest.year_level) > YEAR_LEVELS.index(year)
+                   or is_capstone_scope(latest.year_level, latest.semester)):
+        raise PermissionDenied('Existing academic history is outside your PIT scope. Ask Admin to review it.')

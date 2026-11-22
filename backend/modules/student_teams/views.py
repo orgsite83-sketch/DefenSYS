@@ -619,6 +619,10 @@ class BulkImportTeamsPreviewView(APIView):
             return Response({'detail': 'teams must be a list.'}, status=status.HTTP_400_BAD_REQUEST)
 
         rows = _bulk_rows_for_event(request, rows)
+        from academic_period_management.section_naming import normalize_import_sections
+        rows, section = normalize_import_sections(rows, active_semester(), section=section,
+            year=request.data.get('year_level') or request.data.get('level', '').rsplit(' ', 1)[0]
+                or (getattr(request.user, 'pit_lead_year', '') if user_is_pit_lead_only(request.user) else ''))
 
         adviser_filter = _normalize_adviser_filter(request.data.get('adviser_filter'))
         csv_columns = request.data.get('csv_columns')
@@ -682,6 +686,10 @@ class BulkImportTeamsView(APIView):
             return Response({'detail': 'teams must be a list.'}, status=status.HTTP_400_BAD_REQUEST)
 
         rows = _bulk_rows_for_event(request, rows)
+        from academic_period_management.section_naming import normalize_import_sections
+        rows, section = normalize_import_sections(rows, active_semester(), section=section,
+            year=request.data.get('year_level') or request.data.get('level', '').rsplit(' ', 1)[0]
+                or (getattr(request.user, 'pit_lead_year', '') if user_is_pit_lead_only(request.user) else ''))
 
         system_name = request.data.get('system_name', '').strip()
         pm_name = request.data.get('project_manager', '').strip()

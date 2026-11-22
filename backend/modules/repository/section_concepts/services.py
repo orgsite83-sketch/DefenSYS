@@ -410,7 +410,7 @@ def review_faculty(project):
         ids = active_links(project).filter(team__adviser__is_active=True).values_list('team__adviser_id', flat=True)
         users = get_user_model().objects.filter(Q(pk=project.reviewer_id) | Q(pk__in=ids),
             role='faculty', is_active=True).order_by('pk')
-    return [{'id': u.pk, 'name': u.get_full_name() or u.username} for u in users]
+    return [{'id': u.pk, 'name': u.get_full_name() or u.username, 'username': u.username, 'avatar': u.avatar.url if u.avatar else None} for u in users]
 
 
 @transaction.atomic
@@ -1331,8 +1331,8 @@ def payload(project, actor):
             reviewers = reviewers.filter(Q(pk=project.reviewer_id) | Q(pk__in=SectionInstructorAssignment.objects.filter(
                 semester_id=project.section.semester_id, section=project.section.section,
                 year_level=project.section.year_level, is_active=True).values('faculty_id')))
-        manager_options = [{'id': u.pk, 'name': u.get_full_name() or u.username} for u in managers.order_by('username')]
-        reviewer_options = [{'id': u.pk, 'name': u.get_full_name() or u.username} for u in reviewers.order_by('username')]
+        manager_options = [{'id': u.pk, 'name': u.get_full_name() or u.username, 'username': u.username, 'avatar': u.avatar.url if u.avatar else None} for u in managers.order_by('username')]
+        reviewer_options = [{'id': u.pk, 'name': u.get_full_name() or u.username, 'username': u.username, 'avatar': u.avatar.url if u.avatar else None} for u in reviewers.order_by('username')]
     shared_review = review_summary(round, actor=actor)
     progress = shared_review['review_progress']
     reviewer = effective_reviewer(project)

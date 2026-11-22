@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:defensys/widgets/feedback/defensys_loading.dart';
 import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
 import 'package:defensys/widgets/repository/section_concept_setup_dialog.dart';
 import 'package:defensys/widgets/repository/section_concept_workspace.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 
 import 'current_roster_dialog.dart';
 
@@ -43,7 +45,6 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
   final _section = TextEditingController();
   final _systemName = TextEditingController();
   String _sectionSearch = '';
-  String _managerSearch = '';
   Map<String, dynamic>? _details;
   List<Map<String, dynamic>> _students = [];
   List<Map<String, dynamic>> _conceptContexts = [];
@@ -55,7 +56,6 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
   bool _choosingInstructor = false;
   int? _instructorAssignmentId;
   int? _facultyId;
-  String _facultySearch = '';
   int _activeTab = 0;
   int _loadRevision = 0;
   String? _error;
@@ -225,79 +225,66 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
         {
           'context_key': c['key'],
           'expected_required_count': c['required_count'] ?? 3,
-          'reconcile_team_ids': [for (final t in c['teams'] as List) if (t['reconcile'] == true) t['id']],
+          'reconcile_team_ids': [
+            for (final t in c['teams'] as List)
+              if (t['reconcile'] == true) t['id'],
+          ],
         },
   ];
 
   Widget _conceptPolicyFields() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text('Concept requirements', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+      const Text(
+        'Concept requirements',
+        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+      ),
       const SizedBox(height: 6),
-      const Text('Stage setup controls the total. Supplied titles fill the first proposal. Review older unscheduled teams below to apply the configured count.'),
+      const Text(
+        'Stage setup controls the total. Supplied titles fill the first proposal. Review older unscheduled teams below to apply the configured count.',
+      ),
       for (final c in _conceptContexts) ...[
         const SizedBox(height: 16),
-        Text('${c['label']} · ${c['required_count'] ?? 3} concept${c['required_count'] == 1 ? '' : 's'} required', style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text(
+          '${c['label']} · ${c['required_count'] ?? 3} concept${c['required_count'] == 1 ? '' : 's'} required',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
         for (final raw in c['teams'] as List) ...[
           const SizedBox(height: 10),
-          Text('${raw['name']} · ${raw['effective_policy']['required_count']} concept${raw['effective_policy']['required_count'] == 1 ? '' : 's'} in current set${raw['locked'] == true ? ' · Hearing locked' : ''}'),
+          Text(
+            '${raw['name']} · ${raw['effective_policy']['required_count']} concept${raw['effective_policy']['required_count'] == 1 ? '' : 's'} in current set${raw['locked'] == true ? ' · Hearing locked' : ''}',
+          ),
           if (raw['needs_requirement_update'] == true && raw['locked'] != true)
             ShadCheckbox(
               value: raw['reconcile'] == true,
               enabled: !_busy && _canManageConcepts,
               onChanged: (v) => setState(() => raw['reconcile'] = v),
               label: const Text('Apply configured count'),
-              sublabel: const Text('Keep existing titles and papers; add missing concepts and require a fresh endorsement.'),
+              sublabel: const Text(
+                'Keep existing titles and papers; add missing concepts and require a fresh endorsement.',
+              ),
             ),
         ],
       ],
     ],
   );
 
-  Widget _managerSelect() {
-    return LayoutBuilder(
-      builder: (_, constraints) => ShadSelect<int>.withSearch(
-        key: ValueKey('edit-section-manager-${widget.teamId}-$_managerId'),
-        initialValue: _managerId,
-        enabled: !_busy,
-        minWidth: constraints.maxWidth,
-        maxWidth: constraints.maxWidth,
-        maxHeight: 220,
-        clearSearchOnClose: true,
-        searchPlaceholder: const Text('Search students by name or ID…'),
-        onSearchChanged: (query) =>
-            setState(() => _managerSearch = query.toLowerCase().trim()),
-        options: [
-          const ShadOption(value: 0, child: Text('Unassigned')),
-          for (final student in _students)
-            if ('${student['name']} ${student['username']}'
-                .toLowerCase()
-                .contains(_managerSearch))
-              ShadOption<int>(
-                value: (student['id'] as num).toInt(),
-                child: Text(
-                  '${student['name']} (${student['username']})',
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-        ],
-        selectedOptionBuilder: (_, id) {
-          final student = _students
-              .where((student) => student['id'] == id)
-              .firstOrNull;
-          return Text(
-            id == 0
-                ? 'Unassigned'
-                : student == null
-                ? '${_details!['project_manager_name'] ?? 'Current manager'} (unavailable)'
-                : '${student['name']} (${student['username']})',
-            overflow: TextOverflow.ellipsis,
-          );
+  Widget _managerSelect() => PeoplePicker(
+    key: ValueKey('edit-section-manager-${widget.teamId}-$_managerId'),
+    people: [
+      ..._students,
+      if (_managerId != 0 && !_students.any((p) => p['id'] == _managerId))
+        {
+          'id': _managerId,
+          'name':
+              '${_details?['project_manager_name'] ?? 'Current manager'} (unavailable)',
         },
-        onChanged: (id) => setState(() => _managerId = id ?? 0),
-      ),
-    );
-  }
+    ],
+    selected: {if (_managerId != 0) _managerId},
+    enabled: !_busy,
+    allowUnassigned: true,
+    onChanged: (ids) => setState(() => _managerId = ids.firstOrNull ?? 0),
+  );
 
   Future<bool> _confirmDiscard() async {
     if (!_hasUnsavedChanges) return true;
@@ -342,7 +329,6 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
   void _chooseInstructor([Map? assignment]) {
     setState(() {
       _choosingInstructor = true;
-      _facultySearch = '';
       _instructorAssignmentId = (assignment?['id'] as num?)?.toInt();
       _facultyId = (assignment?['faculty_id'] as num?)?.toInt();
     });
@@ -455,7 +441,7 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
                                   Expanded(
                                     child: Text(
                                       '${option['section']}',
-                                        textAlign: TextAlign.left,
+                                      textAlign: TextAlign.left,
                                       style: const TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w600,
@@ -610,39 +596,14 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
           ),
         if (_choosingInstructor) ...[
           const SizedBox(height: 12),
-          LayoutBuilder(
-            builder: (_, box) => ShadSelect<int>.withSearch(
-              key: ValueKey(
-                'section-instructor-select-$_instructorAssignmentId',
-              ),
-              initialValue: _facultyId,
-              enabled: !_busy,
-              minWidth: box.maxWidth,
-              maxWidth: box.maxWidth,
-              maxHeight: 220,
-              placeholder: const Text('Select an instructor'),
-              searchPlaceholder: const Text('Search faculty…'),
-              onSearchChanged: (query) =>
-                  setState(() => _facultySearch = query.toLowerCase().trim()),
-              options: [
-                for (final faculty in options)
-                  if ('${faculty['name']} ${faculty['email']}'
-                      .toLowerCase()
-                      .contains(_facultySearch))
-                    ShadOption<int>(
-                      value: (faculty['id'] as num).toInt(),
-                      child: Text(
-                        '${faculty['name']}',
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-              ],
-              selectedOptionBuilder: (_, id) => Text(
-                '${options.where((f) => f['id'] == id).firstOrNull?['name'] ?? 'Select an instructor'}',
-                overflow: TextOverflow.ellipsis,
-              ),
-              onChanged: (id) => setState(() => _facultyId = id),
-            ),
+          PeoplePicker(
+            key: ValueKey('section-instructor-select-$_instructorAssignmentId'),
+            people: options.map((p) => Map<String, dynamic>.from(p)).toList(),
+            selected: {if (_facultyId != null) _facultyId!},
+            enabled: !_busy,
+            placeholder: 'Select an instructor',
+            showClearButton: false,
+            onChanged: (ids) => setState(() => _facultyId = ids.firstOrNull),
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -712,19 +673,15 @@ class _EditSectionDialogState extends ConsumerState<EditSectionDialog> {
           child: Divider(color: DefensysTokens.borderOf(context)),
         ),
       ],
-      ShadInputFormField(
-        id: 'section',
+      SectionNameField(
         key: const Key('edit-section-name'),
         controller: _section,
+        yearLevel: '${_details!['year_level']}',
+        semesterId: int.tryParse('${_details!['semester_id']}'),
+        selectionEnabled: false,
+        autoSelect: false,
         enabled: !_busy,
-        maxLength: 80,
-        label: const Text('Section name'),
-        placeholder: const Text('e.g. BSIT-1B'),
-        description: const Text(
-          'Also updates student records and instructor assignments.',
-        ),
-        validator: (value) =>
-            value.trim().isEmpty ? 'Enter a section name.' : null,
+        label: 'Section name',
       ),
     ],
   );

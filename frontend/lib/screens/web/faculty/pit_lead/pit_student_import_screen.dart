@@ -1,3 +1,5 @@
+import 'package:defensys/utils/section_name.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:defensys/widgets/tabular_encoding_review.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -138,17 +140,12 @@ class _PitStudentImportScreenState
                   style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
               );
-              final sectionField = TextField(
+              final sectionField = SectionNameField(
                 controller: _sectionController,
+                yearLevel: year,
                 enabled: !state.isSaving,
-                decoration: InputDecoration(
-                  labelText: hasMultipleSections ? 'Default / Override Section' : 'Section',
-                  hintText: 'e.g. BSIT 1A',
-                  helperText: hasMultipleSections
-                      ? 'Editing student section directly in the table below overrides this default.'
-                      : null,
-                  border: const OutlineInputBorder(),
-                ),
+                autoSelect: !hasMultipleSections,
+                label: hasMultipleSections ? 'Default section' : 'Section',
               );
               if (constraints.maxWidth < 720) {
                 return Column(
@@ -342,7 +339,7 @@ class _PitStudentImportScreenState
             if (firstOfficialMetadata.isEmpty) {
               firstOfficialMetadata = official.metadata;
             }
-            final section = official.metadata['section']?.toString().trim() ?? '';
+            final section = normalizeSectionLabel(official.metadata['section']?.toString() ?? '');
             final yearLevel = official.metadata['year_level']?.toString().trim() ?? '';
             if (section.isNotEmpty) sectionsSet.add(section);
             for (final s in official.students) {
@@ -367,7 +364,7 @@ class _PitStudentImportScreenState
           if (firstOfficialMetadata.isEmpty) {
             firstOfficialMetadata = official.metadata;
           }
-          final section = official.metadata['section']?.toString().trim() ?? '';
+          final section = normalizeSectionLabel(official.metadata['section']?.toString() ?? '');
           final yearLevel = official.metadata['year_level']?.toString().trim() ?? '';
           if (section.isNotEmpty) sectionsSet.add(section);
           for (final s in official.students) {
@@ -496,7 +493,7 @@ class _PitStudentImportScreenState
         final saved = await notifier.pitLeadStudentImport(
           secRows,
           studentContext: {
-            if (secName.isNotEmpty) 'section': secName,
+            if (secName.isNotEmpty) 'section': normalizeSectionLabel(secName),
           },
         );
         if (!mounted) return;
@@ -602,7 +599,7 @@ class _PitStudentImportScreenState
         'full_name': fullName.isNotEmpty ? fullName : '$finalFirstName $finalLastName'.trim(),
         'email': email,
         'role': 'student',
-        if (section.isNotEmpty) 'section': section,
+        if (section.isNotEmpty) 'section': normalizeSectionLabel(section),
       });
     }
 
@@ -778,6 +775,7 @@ class _PitStudentImportScreenState
 
       readMeta('faculty', ['faculty', 'instructor']);
       readMeta('section', ['class section', 'section']);
+      if (metadata['section'] != null) metadata['section'] = normalizeSectionLabel('${metadata['section']}');
       readMeta('year_level', ['year level', 'level']);
 
       final hasStudentNumber = normalized.any(
@@ -860,7 +858,7 @@ class _PitStudentImportScreenState
         if (emailIndex != -1) 'email': read(emailIndex),
         if (contact.isNotEmpty) 'phone_number': contact,
         if (contact.isNotEmpty) 'contact': contact,
-        if (sec.isNotEmpty) 'section': sec,
+        if (sec.isNotEmpty) 'section': normalizeSectionLabel(sec),
         '_fileMetadata': metadata,
       });
     }

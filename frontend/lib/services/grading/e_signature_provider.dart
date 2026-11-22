@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import '../../config/api_config.dart';
@@ -11,6 +12,7 @@ final eSignatureProvider = Provider<ESignatureService>((ref) {
 
 class ESignatureService {
   final Ref _ref;
+  String? uploadError;
 
   ESignatureService(this._ref);
 
@@ -18,6 +20,7 @@ class ESignatureService {
       _ref.read(authenticatedHttpClientProvider);
 
   Future<bool> uploadSignature(Uint8List bytes, String filename) async {
+    uploadError = null;
     try {
       final request = http.MultipartRequest(
         'POST',
@@ -29,9 +32,7 @@ class ESignatureService {
       );
 
       final response = await _client.sendAuthenticated(request);
-      // Only the status is needed here, but drain the body so the connection
-      // and shared in-flight upload guard are released on success and failure.
-      await response.stream.drain<void>();
+      final body = await response.stream.bytesToString();
       if (response.statusCode == 200) {
         final auth = _ref.read(authProvider);
         if (auth.token != null) {
@@ -39,10 +40,38 @@ class ESignatureService {
         }
         return true;
       }
+      if (response.statusCode == 400 || response.statusCode == 413) {
+        uploadError = response.statusCode == 413
+            ? 'Signature image must be 2 MB or smaller.'
+            : _validationMessage(body);
+      }
       return false;
     } catch (_) {
       return false;
     }
+  }
+
+  String? _validationMessage(String body) {
+    try {
+      final data = jsonDecode(body);
+      if (data is Map) {
+        for (final key in [
+          'e_signature',
+          'file',
+          'detail',
+          'non_field_errors',
+        ]) {
+          final value = data[key];
+          if (value is String) return value;
+          if (value is List && value.isNotEmpty && value.first is String) {
+            return value.first as String;
+          }
+        }
+      }
+    } catch (_) {
+      // A proxy may return non-JSON errors; use the dialog's fallback.
+    }
+    return null;
   }
 
   Future<bool> deleteSignature() async {

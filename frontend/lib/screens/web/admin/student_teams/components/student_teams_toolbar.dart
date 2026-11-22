@@ -102,64 +102,30 @@ Widget buildPrimaryButton({
 class StudentTeamsHeaderActions extends StatelessWidget {
   const StudentTeamsHeaderActions({
     super.key,
-    required this.isPitInstructor,
     required this.canTapActions,
     this.onDownloadTemplate,
     this.onBulkImport,
     required this.onCreateTeam,
-    this.onRefresh,
     this.importLabel = 'Import teams',
-    this.onRoster,
+    this.onAssignInstructors,
+    this.onGroupClass,
   });
 
-  final bool isPitInstructor;
   final bool canTapActions;
   final VoidCallback? onDownloadTemplate;
   final VoidCallback? onBulkImport;
   final VoidCallback? onCreateTeam;
-  final VoidCallback? onRefresh;
   final String importLabel;
-  final VoidCallback? onRoster;
+  final VoidCallback? onAssignInstructors;
+  final VoidCallback? onGroupClass;
 
   @override
   Widget build(BuildContext context) {
-    if (onRoster != null) {
-      return DefensysShadcnScope(
-        child: ShadButton.outline(
-          enabled: canTapActions,
-          onPressed: onRoster,
-          leading: const Icon(LucideIcons.users, size: 16),
-          child: const Text('Team roster'),
-        ),
-      );
-    }
-    if (isPitInstructor) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (onDownloadTemplate != null) ...[
-            OutlinedButton.icon(
-              onPressed: canTapActions ? onDownloadTemplate : null,
-              style: DefensysButtonStyles.secondary(context),
-              icon: const Icon(Icons.download_outlined),
-              label: const Text('Download template'),
-            ),
-            const SizedBox(width: 10),
-          ],
-          if (onBulkImport != null)
-            ElevatedButton.icon(
-              onPressed: canTapActions ? onBulkImport : null,
-              style: DefensysButtonStyles.primary(context),
-              icon: const Icon(Icons.upload_file_outlined),
-              label: Text(importLabel),
-            ),
-        ],
-      );
-    }
-
     if (onCreateTeam == null &&
         onDownloadTemplate == null &&
-        onBulkImport == null) {
+        onBulkImport == null &&
+        onAssignInstructors == null &&
+        onGroupClass == null) {
       return const SizedBox.shrink();
     }
 
@@ -192,6 +158,18 @@ class StudentTeamsHeaderActions extends StatelessWidget {
             label: importLabel,
             icon: LucideIcons.upload,
             onPressed: onBulkImport,
+          ),
+        if (onGroupClass != null)
+          DefensysMenuItem(
+            label: 'Class list & randomize',
+            icon: LucideIcons.shuffle,
+            onPressed: onGroupClass,
+          ),
+        if (onAssignInstructors != null)
+          DefensysMenuItem(
+            label: 'Assign instructors',
+            icon: LucideIcons.userPlus,
+            onPressed: onAssignInstructors,
           ),
       ],
     );

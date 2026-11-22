@@ -63,18 +63,66 @@ class AttentionYearTests(APITestCase):
         self.assertEqual(partial['action_counts']['userManagement'], 3)
         self.assertNotIn(f'enrollment:{self.semester.pk}', [t['id'] for t in partial['action_items']])
 
-    def test_current_capstone_gaps_are_grouped_by_official_year_and_pit_is_oversight(self):
+    def test_empty_capstone_intake_has_one_import_task_without_student_shortages(self):
         self.student('intake-3')
         self.student('returning-4', '4th Year')
         self.student('pit-2', '2nd Year')
         self.student('not-enrolled', enroll=False)
         overview = admin_overview(self.semester, [], [], 0)
-        tasks = [t for t in overview['action_items'] if t.get('kind') == 'team_assignment']
-        self.assertEqual([t['year_level'] for t in tasks], ['3rd Year', '4th Year'])
-        self.assertEqual(overview['action_counts']['studentTeams'], 2)
-        self.assertTrue(all('tab=import' in t['target_route'] and t['scope'] == 'capstone' for t in tasks))
+        self.assertFalse(any(t.get('kind') == 'team_assignment' for t in overview['action_items']))
+        tasks = [t for t in overview['action_items'] if t.get('kind') == 'team_import']
+        self.assertEqual(len(tasks), 1)
+        self.assertEqual(overview['action_counts']['studentTeams'], 1)
+        self.assertIn('tab=import', tasks[0]['target_route'])
+        self.assertNotIn('attention=team_assignment', tasks[0]['target_route'])
+        self.assertNotIn('affected_count', tasks[0])
+        for row in overview['year_summary']:
+            if row['team_scope'] == 'capstone':
+                self.assertIsNone(row['without_team'])
+                self.assertFalse(row['can_assign'])
         pit = next(r for r in overview['year_summary'] if r['year_level'] == '2nd Year')
         self.assertEqual((pit['without_team'], pit['can_assign']), (1, False))
+
+    def test_first_capstone_team_clears_import_task_despite_other_enrolled_students(self):
+        leader = self.student('imported-leader')
+        self.student('irregular-without-capstone')
+        self.student('fourth-year-record', '4th Year')
+        team = StudentTeam.objects.create(name='Imported team', leader=leader,
+            semester=self.semester, level=StudentTeam.LEVEL_3_CAPSTONE, year_level='3rd Year')
+        overview = admin_overview(self.semester, [], [], 0)
+        self.assertFalse(any(t.get('kind') in ('team_import', 'team_assignment') for t in overview['action_items']))
+        self.assertEqual(overview['action_counts']['studentTeams'], 1)
+        self.assertTrue(any(t['id'] == 'unassigned_advisers' for t in overview['action_items']))
+        adviser = User.objects.create_user(username='imported-adviser', role='faculty')
+        team.adviser = adviser
+        team.save(update_fields=['adviser'])
+        resolved = admin_overview(self.semester, [], [], 0)
+        self.assertNotIn('studentTeams', resolved['action_counts'])
+        self.assertEqual(resolved['students'], 3)
+        self.assertEqual(resolved['enrollment'], overview['enrollment'])
+
+    def test_import_reminder_requires_open_intake_but_not_general_enrollment(self):
+        overview = admin_overview(self.semester, [], [], 0)
+        self.assertEqual(overview['action_counts']['studentTeams'], 1)
+        self.assertEqual(overview['action_counts']['userManagement'], 1)
+        self.semester.capstone_team_creation_enabled = False
+        self.semester.save(update_fields=['capstone_team_creation_enabled'])
+        closed = admin_overview(self.semester, [], [], 0)
+        self.assertNotIn('studentTeams', closed['action_counts'])
+        continuation = Semester.objects.create(school_year=self.semester.school_year, label=Semester.FIRST)
+        self.assertNotIn('studentTeams', admin_overview(continuation, [], [], 0)['action_counts'])
+        self.assertNotIn('studentTeams', admin_overview(None, [], [], 0)['action_counts'])
+
+    def test_pit_and_historical_teams_do_not_clear_current_capstone_import_task(self):
+        leader = self.student('pit-leader', '2nd Year')
+        StudentTeam.objects.create(name='PIT team', leader=leader, semester=self.semester,
+            level=StudentTeam.LEVEL_2_PIT, year_level='2nd Year')
+        old = Semester.objects.create(school_year=SchoolYear.objects.create(label='2053-2054'), label=Semester.SECOND)
+        StudentTeam.objects.create(name='Historical Capstone', leader=leader, semester=old,
+            level=StudentTeam.LEVEL_3_CAPSTONE, year_level='3rd Year')
+        overview = admin_overview(self.semester, [], [], 0)
+        self.assertEqual(overview['action_counts']['studentTeams'], 1)
+        self.assertTrue(any(t.get('kind') == 'team_import' for t in overview['action_items']))
 
     def test_valid_current_placement_and_finalized_participation_are_not_assignment_tasks(self):
         assigned = self.student('assigned')

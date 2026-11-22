@@ -44,15 +44,21 @@ class CapstoneReadinessBadge extends StatelessWidget {
   }
 }
 
-/// Read-only statuses from endorsement and schedule records, never a status editor.
+/// Server readiness stays read-only; selection applies only to this schedule.
 class CapstoneAdviserReadiness extends StatefulWidget {
   const CapstoneAdviserReadiness({
     super.key,
     required this.group,
     required this.stageId,
+    required this.selected,
+    required this.onSelectionChanged,
+    this.enabled = true,
   });
   final CapstoneAdviserGroup group;
   final int? stageId;
+  final Set<int> selected;
+  final void Function(Set<int> ids, bool included) onSelectionChanged;
+  final bool enabled;
   @override
   State<CapstoneAdviserReadiness> createState() =>
       _CapstoneAdviserReadinessState();
@@ -75,6 +81,13 @@ class _CapstoneAdviserReadinessState extends State<CapstoneAdviserReadiness> {
     final teams = widget.group.teams
         .where((team) => capstoneTeamNeedsScheduling(team, widget.stageId))
         .toList();
+    final readyIds = {
+      for (final team in teams)
+        if (capstoneTeamReadiness(team, widget.stageId)['can_schedule'] == true)
+          capstoneId(team['id'])!,
+    };
+    final selectedCount = readyIds.where(widget.selected.contains).length;
+    final counts = '${summary.counts} · $selectedCount selected';
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
         width: math.min(420, constraints.maxWidth),
@@ -98,7 +111,7 @@ class _CapstoneAdviserReadinessState extends State<CapstoneAdviserReadiness> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      summary.counts,
+                      counts,
                       style: TextStyle(
                         fontFamily: DefensysTokens.fontFamilyInter,
                         fontSize: 12,
@@ -106,10 +119,54 @@ class _CapstoneAdviserReadinessState extends State<CapstoneAdviserReadiness> {
                       ),
                     ),
                     const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        ShadButton.outline(
+                          key: ValueKey('select-ready-${widget.group.key}'),
+                          enabled:
+                              widget.enabled && selectedCount < readyIds.length,
+                          onPressed: () =>
+                              widget.onSelectionChanged(readyIds, true),
+                          child: const Text('Select all ready'),
+                        ),
+                        ShadButton.outline(
+                          key: ValueKey('clear-ready-${widget.group.key}'),
+                          enabled: widget.enabled && selectedCount > 0,
+                          onPressed: () =>
+                              widget.onSelectionChanged(readyIds, false),
+                          child: const Text('Clear selection'),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
                     for (final team in teams) ...[
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
+                          Tooltip(
+                            message: 'Include in this schedule',
+                            child: Semantics(
+                              label: 'Include ${team['name']} in this schedule',
+                              child: ShadCheckbox(
+                                key: ValueKey('schedule-team-${team['id']}'),
+                                value:
+                                    readyIds.contains(capstoneId(team['id'])) &&
+                                    widget.selected.contains(
+                                      capstoneId(team['id']),
+                                    ),
+                                enabled:
+                                    widget.enabled &&
+                                    readyIds.contains(capstoneId(team['id'])),
+                                onChanged: (value) => widget.onSelectionChanged(
+                                  {capstoneId(team['id'])!},
+                                  value,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -157,7 +214,7 @@ class _CapstoneAdviserReadinessState extends State<CapstoneAdviserReadiness> {
                     ],
                     const SizedBox(height: 14),
                     Text(
-                      'Updates automatically from team endorsements and defense schedules.',
+                      'Unchecked teams keep their endorsement and can be scheduled later.',
                       style: TextStyle(
                         fontFamily: DefensysTokens.fontFamilyInter,
                         fontSize: 12,
@@ -180,7 +237,7 @@ class _CapstoneAdviserReadinessState extends State<CapstoneAdviserReadiness> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Team readiness · ${summary.counts}',
+                      'Team readiness · $selectedCount/${readyIds.length} selected',
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),

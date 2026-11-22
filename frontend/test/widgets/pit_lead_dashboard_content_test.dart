@@ -1,156 +1,147 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/screens/web/faculty/pit_lead/pit_lead_dashboard_content.dart';
 import 'package:defensys/services/network/authenticated_client.dart';
-
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import '../helpers/fake_planner_client.dart';
 import '../helpers/pump_app.dart';
 
 void main() {
-  testWidgets('PitLeadDashboardContent renders matching Admin 2x2 grid and metrics', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-
-    final mockData = {
-      'pit_lead_year': '1st Year',
-      'active_semester': '1st Semester, A.Y. 2026-2027',
-      'pit_lead_overview': {
-        'stats': {
-          'students_in_cohort': 12,
-          'pit_teams': 3,
-          'scheduled_events': 1,
-          'pending_grades': 2,
-          'ready_pit_teams': 1,
-        },
-        'team_pipeline': {
-          'total_teams': 3,
-          'ready_for_defense': 1,
-          'teams_with_instructor': 3,
-          'teams_with_adviser': 0,
-          'teams_without_adviser': 0,
-          'stage_distribution': [
-            {'label': 'Concept Proposal', 'code': 'CP', 'count': 1},
-            {'label': 'Project Proposal', 'code': 'PP', 'count': 2},
-          ],
-        },
-        'action_items': [
-          {
-            'id': 'unscheduled_ready_teams',
-            'title': '1 PIT Team Ready for Defense',
-            'description': 'Deliverables verified. Review readiness queue to schedule.',
-            'severity': 'action',
-            'target_section': 'defense_scheduler',
-            'button_label': 'Review Queue',
+  testWidgets(
+    'Lead reuses admin overview and routes actions within its year workspace',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final opened = <String>[];
+      await pumpDefensysWidget(
+        tester,
+        PitLeadDashboardContent(
+          facultyName: 'Ricardo Fontanilla',
+          data: {
+            'pit_lead_year': '1st Year',
+            'active_semester': '1st Semester, A.Y. 2026-2027',
+            'pit_lead_overview': {
+              'workflow': [
+                {
+                  'title': 'Users',
+                  'section': 'userManagement',
+                  'value': 64,
+                  'label': 'Enrolled students',
+                },
+                {
+                  'title': 'Event setup',
+                  'section': 'defenseStages',
+                  'value': 2,
+                  'label': 'Configured PIT events',
+                },
+                {
+                  'title': 'Teams',
+                  'section': 'studentTeams',
+                  'value': 12,
+                  'label': 'Active PIT teams',
+                },
+                {
+                  'title': 'Scheduling',
+                  'section': 'defenseBoardSchedules',
+                  'value': 3,
+                  'label': 'Teams scheduled',
+                },
+                {
+                  'title': 'Results',
+                  'section': 'gradeCenter',
+                  'value': 4,
+                  'label': 'Grades to review',
+                },
+              ],
+              'totals': {
+                'pit': {'teams': 12, 'ready': 2, 'scheduled_teams': 3},
+              },
+              'missing_instructors': 1,
+              'action_items': [
+                {
+                  'id': 'missing_pit_events',
+                  'title': 'Configure a PIT event',
+                  'target_section': 'pit_events',
+                  'button_label': 'Configure event',
+                },
+                {
+                  'id': 'unassigned_instructors',
+                  'title': 'Assign section instructor',
+                  'target_section': 'pit_instructors',
+                  'button_label': 'Assign',
+                },
+                {
+                  'id': 'unassigned_students',
+                  'title': '64 students without teams',
+                  'target_section': 'cohort',
+                  'target_route': '/admin/student-teams',
+                  'button_label': 'Form teams',
+                },
+              ],
+              'recent_activity': [],
+            },
           },
+          onOpenCohort: () => opened.add('cohort'),
+          onOpenPitEvents: () => opened.add('events'),
+          onOpenStudentTeams: () => opened.add('teams'),
+          onFormTeams: () => opened.add('formation'),
+          onAssignInstructors: () => opened.add('instructors'),
+          onCreatePitEvent: () => opened.add('event-editor'),
+          onOpenDefenseBoard: () => opened.add('schedule'),
+          onOpenScheduler: () => opened.add('readiness'),
+          onOpenGradeCenter: () => opened.add('grades'),
+          onOpenRubrics: () => opened.add('rubrics'),
+          onOpenAuditCompliance: () => opened.add('audit'),
+        ),
+        overrides: [
+          authenticatedHttpClientProvider.overrideWithValue(
+            FakePlannerClient(),
+          ),
         ],
-        'upcoming_defenses_list': [
-          {
-            'id': 1,
-            'team_name': 'Team Apex',
-            'project_title': 'Smart Attendance',
-            'stage_label': 'Concept Proposal',
-            'date': '2026-09-15',
-            'start_time': '10:00 AM',
-            'room': 'Lab 1',
-            'panelist_count': 3,
-          }
-        ],
-        'recent_activity': [],
-      },
-    };
-
-    var studentTeamsOpened = false;
-    var schedulerOpened = false;
-    var rubricsOpened = false;
-    var pitEventsOpened = false;
-
-    final today = DateTime.now();
-    final date = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
-    await pumpDefensysWidget(
-      tester,
-      PitLeadDashboardContent(
-        data: mockData,
-        facultyName: 'Ricardo Fontanilla',
-        onOpenStudentTeams: () => studentTeamsOpened = true,
-        onOpenScheduler: () => schedulerOpened = true,
-        onOpenDefenseBoard: () {},
-        onOpenGradeCenter: () {},
-        onOpenRubrics: () => rubricsOpened = true,
-        onOpenCohort: () {},
-        onOpenPitEvents: () => pitEventsOpened = true,
-        onOpenAuditCompliance: () {},
-      ),
-      overrides: [authenticatedHttpClientProvider.overrideWithValue(FakePlannerClient([
-        {
-          'session_id': 'pit-session', 'date': date, 'scope': 'pit',
-          'event_name': 'Concept Proposal', 'room': 'Lab 1', 'team_count': 3,
-          'time_blocks': [{'start': '${date}T08:00', 'end': '${date}T11:00'}],
-        },
-      ]))],
-    );
-
-    // Verify Header
-    expect(find.text('Welcome, Ricardo Fontanilla!'), findsOneWidget);
-    expect(find.text('PIT Lead workspace · 1st Year'), findsOneWidget);
-
-    // Verify 4 Metric Cards
-    expect(find.text('Students in Cohort'), findsOneWidget);
-    expect(find.text('12'), findsWidgets);
-    expect(find.text('Active PIT Teams'), findsOneWidget);
-    expect(find.text('3'), findsWidgets);
-    expect(find.text('Scheduled PIT Events'), findsOneWidget);
-    expect(find.text('Pending Grades'), findsOneWidget);
-
-    // Verify Checklist & Quick Actions
-    expect(find.text('PIT Event Checklist'), findsOneWidget);
-    expect(find.text('3 of 5 Complete'), findsOneWidget);
-    expect(find.text('NEXT STEP'), findsOneWidget);
-    expect(find.text('Next: Defense Schedule'), findsOneWidget);
-
-    expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('Manage PIT Teams'), findsOneWidget);
-    expect(find.text('Schedule PIT Event'), findsOneWidget);
-    expect(find.text('Configure Rubrics'), findsOneWidget);
-    expect(find.text('PIT Events Setup'), findsOneWidget);
-
-    // The shared calendar includes current bookings and schedule history.
-    expect(find.text('Defense Schedule'), findsWidgets);
-    expect(find.textContaining('Concept Proposal has 3 teams scheduled'), findsOneWidget);
-
-    // Verify Pipeline
-    expect(find.text('PIT Pipeline & Readiness'), findsOneWidget);
-    expect(find.text('EVENT FUNNEL'), findsOneWidget);
-    expect(find.text('Total Teams'), findsOneWidget);
-    expect(find.text('Stage Ready'), findsOneWidget);
-    expect(find.text('With Instructor'), findsOneWidget);
-
-    // Verify Action Items Tab
-    expect(find.text('Action Items'), findsOneWidget);
-    expect(find.text('Period: 1st Semester, A.Y. 2026-2027'), findsOneWidget);
-    expect(find.text('1 PIT Team Ready for Defense'), findsOneWidget);
-    expect(find.text('Review Queue'), findsOneWidget);
-
-    // Test Quick Actions click
-    await tester.tap(find.text('Manage PIT Teams'));
-    expect(studentTeamsOpened, isTrue);
-
-    await tester.tap(find.text('Schedule PIT Event'));
-    expect(schedulerOpened, isTrue);
-
-    await tester.tap(find.text('Configure Rubrics'));
-    expect(rubricsOpened, isTrue);
-
-    await tester.tap(find.text('PIT Events Setup'));
-    expect(pitEventsOpened, isTrue);
-
-    // The planner offers both calendar scales and a sentence for the session.
-    expect(find.text('Week'), findsOneWidget);
-    expect(find.text('Month'), findsOneWidget);
-    expect(find.text('Mon'), findsOneWidget);
-    expect(find.text('Tue'), findsOneWidget);
-    expect(find.text('Wed'), findsOneWidget);
-  });
+      );
+      expect(find.text('Overview'), findsOneWidget);
+      expect(find.text('PIT Lead workspace · 1st Year'), findsOneWidget);
+      expect(find.text('Semester workflow'), findsOneWidget);
+      expect(find.text('1st Year PIT teams'), findsOneWidget);
+      expect(find.text('Need instructor'), findsOneWidget);
+      expect(find.text('Need adviser'), findsNothing);
+      expect(find.widgetWithText(ShadButton, 'Capstone'), findsNothing);
+      expect(find.text('PIT Event Checklist'), findsNothing);
+      for (final section in [
+        'userManagement',
+        'defenseStages',
+        'studentTeams',
+        'defenseBoardSchedules',
+        'gradeCenter',
+      ]) {
+        await tester.tap(find.byKey(ValueKey('overview-workflow-$section')));
+      }
+      await tester.tap(find.text('View readiness'));
+      await tester.tap(find.text('Assign section instructor'));
+      await tester.ensureVisible(find.text('Form teams'));
+      await tester.tap(find.text('Form teams'));
+      await tester.ensureVisible(find.text('Configure event'));
+      await tester.tap(find.text('Configure event'));
+      expect(opened, [
+        'cohort',
+        'events',
+        'teams',
+        'schedule',
+        'grades',
+        'readiness',
+        'instructors',
+        'formation',
+        'event-editor',
+      ]);
+      await tester.ensureVisible(find.text('Recent activity'));
+      await tester.tap(find.text('Recent activity'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('View audit trail'));
+      await tester.tap(find.text('View audit trail'));
+      expect(opened.last, 'audit');
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

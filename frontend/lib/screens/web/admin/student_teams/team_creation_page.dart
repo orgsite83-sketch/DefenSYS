@@ -1,21 +1,10 @@
 import 'package:defensys/theme/defensys_tokens.dart';
-import 'package:defensys/utils/import/team_creation_draft.dart';
-import 'components/team_project_setup.dart';
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:defensys/services/academic/team_formation_service.dart';
-import 'package:defensys/services/student_teams_provider.dart';
 import 'package:defensys/services/unsaved_changes_provider.dart';
 import 'package:defensys/services/auth_provider.dart';
-import 'package:defensys/toasts/feedback_toast.dart';
-import 'package:defensys/utils/csv_file_io.dart';
-import 'package:defensys/utils/export/team_roster_excel_generator.dart';
-import 'package:defensys/utils/import/team_bulk_import_file.dart';
-import 'package:defensys/utils/import/team_bulk_import_csv.dart';
-import 'package:defensys/utils/import/class_list_template.dart';
-import '../widgets/team_bulk_import_review_table.dart';
 import 'dialogs/generate_teams_dialog.dart';
 import 'student_teams_screen.dart';
 
@@ -25,6 +14,7 @@ Future<bool?> openTeamCreation(
   String? level,
   String? section,
   String? event,
+  bool instructor = false,
 }) {
   String current = '';
   try {
@@ -32,7 +22,8 @@ Future<bool?> openTeamCreation(
   } catch (_) {}
   final base = current.startsWith('/admin/')
       ? '/admin/student-teams'
-      : (current.startsWith('/faculty/deliverables') ||
+      : (instructor ||
+            current.startsWith('/faculty/deliverables') ||
             (current.isEmpty && section != null && section.isNotEmpty))
       ? '/faculty/deliverables'
       : '/faculty/student-teams';
@@ -53,7 +44,7 @@ Future<bool?> openTeamCreation(
       MaterialPageRoute(
         builder: (_) => importTab
             ? Scaffold(
-                backgroundColor: const Color(0xFFF8FAFC),
+                backgroundColor: DefensysTokens.backgroundOf(context),
                 body: StudentTeamsScreen(
                   mode: base == '/faculty/deliverables'
                       ? TeamListMode.pitInstructor
@@ -65,6 +56,7 @@ Future<bool?> openTeamCreation(
                       ?.replaceAll(RegExp(r'\s+(PIT|Capstone)$'), '')
                       .trim(),
                   pitSection: section,
+                  initialPitEvent: event,
                 ),
               )
             : TeamCreationPage(
@@ -72,6 +64,11 @@ Future<bool?> openTeamCreation(
                 initialLevel: level,
                 initialSection: section,
                 initialEvent: event,
+                importMode: base == '/faculty/deliverables'
+                    ? TeamListMode.pitInstructor
+                    : base.startsWith('/admin')
+                    ? TeamListMode.capstoneAdmin
+                    : TeamListMode.pitLead,
               ),
       ),
     );
@@ -89,9 +86,11 @@ class TeamCreationPage extends ConsumerStatefulWidget {
     this.initialLevel,
     this.initialSection,
     this.initialEvent,
+    this.importMode,
   });
   final String initialTab;
   final String? initialLevel, initialSection, initialEvent;
+  final TeamListMode? importMode;
   @override
   ConsumerState<TeamCreationPage> createState() => _TeamCreationPageState();
 }
@@ -114,7 +113,6 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
     return sections;
   }
 
-  late int tab;
   final busyTabs = <int, bool>{}, dirtyTabs = <int, bool>{};
   late final UnsavedChangesNotifier guard;
   late final UnsavedChangesSaveDraftNotifier draftGuard;
@@ -131,10 +129,9 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
   @override
   void initState() {
     super.initState();
-    tab = widget.initialTab == 'import' ? 0 : 1;
     guard = ref.read(unsavedChangesProvider.notifier);
     draftGuard = ref.read(unsavedChangesSaveDraftProvider.notifier);
-    Future.microtask(load);
+    if (widget.initialTab != 'import') Future.microtask(load);
   }
 
   @override
@@ -150,7 +147,6 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
       final levels = List<String>.from(result['levels'] as List);
       setState(() {
         config = result;
-        if (result['can_generate'] == false) tab = 0;
         error = null;
         final preferred = widget.initialLevel == 'Capstone'
             ? (result['semester']?['label']?.toString().contains('1st') == true
@@ -161,12 +157,7 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
         selectedSection = assignedSections.contains(widget.initialSection)
             ? widget.initialSection
             : assignedSections.firstOrNull ?? widget.initialSection;
-        event =
-            tab == 0 &&
-                result['can_manage_policy'] == true &&
-                events.any((e) => e['event_name'] == widget.initialEvent)
-            ? widget.initialEvent
-            : null;
+        event = null;
       });
     } catch (e) {
       if (mounted) {
@@ -197,7 +188,7 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
           builder: (ctx) => AlertDialog(
             title: const Text('Leave team creation?'),
             content: const Text(
-              'Your unsaved imports and team previews will be discarded.',
+              'Your unsaved team previews will be discarded.',
             ),
             actions: [
               TextButton(
@@ -266,6 +257,30 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Import links and roles without generation access share the established
+    // bulk importer. Team generation owns no upload/review/commit implementation.
+    if (widget.initialTab == 'import' || config?['can_generate'] == false) {
+      final user = ref.watch(authProvider).user;
+      final mode =
+          widget.importMode ??
+          (config?['can_manage_policy'] == false
+              ? TeamListMode.pitInstructor
+              : user?['role'] == 'admin'
+              ? TeamListMode.capstoneAdmin
+              : TeamListMode.pitLead);
+      return Scaffold(
+        backgroundColor: DefensysTokens.backgroundOf(context),
+        body: StudentTeamsScreen(
+          mode: mode,
+          initialBulkImport: true,
+          pitYearLevel: (level ?? widget.initialLevel)
+              ?.replaceAll(RegExp(r'\s+(PIT|Capstone)$'), '')
+              .trim(),
+          pitSection: widget.initialSection,
+          initialPitEvent: widget.initialEvent,
+        ),
+      );
+    }
     final levels = List<String>.from(config?['levels'] as List? ?? []);
     final scopeKey = '$level-$event-$currentSection';
     return PopScope(
@@ -291,7 +306,7 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        tab == 0 ? 'Import teams' : 'Generate teams',
+                        'Generate teams',
                         style: Theme.of(context).textTheme.headlineSmall,
                       ),
                     ),
@@ -478,503 +493,18 @@ class _TeamCreationPageState extends ConsumerState<TeamCreationPage> {
             ),
           if (config != null && level != null) ...[
             Expanded(
-              child: tab == 0
-                  ? _PreparedTeamsPane(
-                      key: ValueKey('import-$scopeKey'),
-                      level: level!,
-                      event: event,
-                      section: currentSection,
-                      semester: Map<String, dynamic>.from(
-                        config!['semester'] as Map,
-                      ),
-                      canResolveConflicts: config!['can_manage_policy'] == true,
-                      onBusy: (v) => track(0, saving: v),
-                      onDirty: (v) => track(0, edited: v),
-                      onSaved: () => back(saved: true),
-                    )
-                  : GenerateTeamsDialog(
-                      key: ValueKey('generate-$scopeKey'),
-                      embedded: true,
-                      levels: [level!],
-                      initialLevel: level!,
-                      semester: Map<String, dynamic>.from(
-                        config!['semester'] as Map,
-                      ),
-                      initialSection: currentSection,
-                      initialEvent: event,
-                      events: events,
-                      onBusyChanged: (v) => track(1, saving: v),
-                      onDraftChanged: (v) => track(1, edited: v),
-                      onCreated: () => back(saved: true),
-                    ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _PreparedTeamsPane extends ConsumerStatefulWidget {
-  const _PreparedTeamsPane({
-    super.key,
-    required this.level,
-    this.event,
-    this.section,
-    required this.semester,
-    required this.canResolveConflicts,
-    required this.onBusy,
-    required this.onDirty,
-    required this.onSaved,
-  });
-  final String level;
-  final String? event, section;
-  final Map<String, dynamic> semester;
-  final bool canResolveConflicts;
-  final ValueChanged<bool> onBusy, onDirty;
-  final VoidCallback onSaved;
-  @override
-  ConsumerState<_PreparedTeamsPane> createState() => _PreparedTeamsPaneState();
-}
-
-class _PreparedTeamsPaneState extends ConsumerState<_PreparedTeamsPane> {
-  List<Map<String, dynamic>> rows = [];
-  Map<String, dynamic>? preview;
-  String? error;
-  bool busy = false, resolveConflicts = false;
-  int revision = 0;
-  Map<String, dynamic>? options, savedDraft;
-  final projectSetups = <String, Map<String, dynamic>>{};
-  TeamCreationDraftStore get draftStore => TeamCreationDraftStore(
-    '${ref.read(authProvider).user?['id']}',
-    'import:${widget.semester['id']}:${widget.level}:${widget.section ?? ''}:${widget.event ?? 'current'}',
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    Future.microtask(() async {
-      try {
-        final result = await ref
-            .read(teamFormationServiceProvider)
-            .rosterOptions(widget.level, widget.event);
-        final draft = await draftStore.load();
-        if (mounted) {
-          setState(() {
-            options = result;
-            savedDraft = draft;
-          });
-        }
-      } catch (e) {
-        if (mounted) setState(() => error = e.toString());
-      }
-    });
-  }
-
-  Future<void> saveDraft() async {
-    await draftStore.save({
-      'rows': rows,
-      'project_setups': projectSetups,
-      'resolve_conflicts': resolveConflicts,
-    });
-    if (mounted) {
-      showSuccessToast(
-        context,
-        'Import draft saved. Review it again before importing.',
-      );
-    }
-  }
-
-  void resumeDraft() {
-    setState(() {
-      rows = _maps(savedDraft!['rows']);
-      projectSetups.addAll(
-        Map<String, dynamic>.from(
-          savedDraft!['project_setups'] ?? {},
-        ).map((k, v) => MapEntry(k, Map<String, dynamic>.from(v))),
-      );
-      resolveConflicts = savedDraft!['resolve_conflicts'] == true;
-      preview = null;
-      savedDraft = null;
-    });
-    widget.onDirty(true);
-    review();
-  }
-
-  Timer? debounce;
-  bool get pit => widget.level.contains('PIT');
-  @override
-  void dispose() {
-    debounce?.cancel();
-    super.dispose();
-  }
-
-  Future<void> pick() async {
-    final files = await pickMultipleTabularDataFiles();
-    if (!mounted || files.isEmpty) return;
-    try {
-      final result = parseTeamBulkCsv(readTeamImportFiles(files));
-      if (result.rows.isEmpty) {
-        throw const FormatException(
-          'No teams found. Use the prepared-team template.',
-        );
-      }
-      setState(() {
-        rows = result.rows
-            .map(
-              (r) => <String, dynamic>{
-                ...r,
-                'section': r['section']?.toString().trim().isNotEmpty == true
-                    ? r['section']
-                    : result.section?.contains(',') == false
-                    ? result.section
-                    : widget.section,
-              },
-            )
-            .toList();
-        preview = null;
-        error = null;
-      });
-      widget.onDirty(true);
-      await review();
-    } catch (e) {
-      if (mounted) setState(() => error = e.toString());
-    }
-  }
-
-  Future<void> review() async {
-    debounce?.cancel();
-    if (rows.isEmpty) return;
-    final currentRevision = ++revision;
-    setState(() {
-      busy = true;
-      preview = null;
-      error = null;
-    });
-    widget.onBusy(true);
-    try {
-      final result = await ref
-          .read(teamFormationServiceProvider)
-          .importPreview({
-            'level': widget.level,
-            if (pit && widget.event != null) 'event_name': widget.event,
-            if (pit && widget.event != null)
-              'roster_override': widget.canResolveConflicts,
-            'project_setups': projectSetups,
-            'partial': widget.canResolveConflicts && widget.event == null,
-            'section': widget.section ?? '',
-            'teams': rows,
-            'resolve_conflicts': resolveConflicts,
-          });
-      if (mounted && revision == currentRevision) {
-        setState(() => preview = result);
-      }
-    } catch (e) {
-      if (mounted && revision == currentRevision) {
-        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
-      }
-    } finally {
-      if (mounted && revision == currentRevision) {
-        setState(() => busy = false);
-        widget.onBusy(false);
-      }
-    }
-  }
-
-  void changed() {
-    ++revision;
-    setState(() {
-      preview = null;
-      busy = false;
-    });
-    widget.onBusy(false);
-    widget.onDirty(rows.isNotEmpty);
-    debounce?.cancel();
-    if (rows.isNotEmpty) {
-      debounce = Timer(const Duration(milliseconds: 600), review);
-    }
-  }
-
-  Future<void> save() async {
-    if (preview?['ready'] != true || busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    widget.onBusy(true);
-    try {
-      final result = await ref
-          .read(teamFormationServiceProvider)
-          .importCommit(preview!['preview_token'] as String);
-      await ref
-          .read(studentTeamsProvider.notifier)
-          .refreshAfterGeneration(result['created_count'] as int);
-      if (!mounted) return;
-      await draftStore.clear();
-      if (!mounted) return;
-      widget.onDirty(false);
-      widget.onBusy(false);
-      showSuccessToast(
-        context,
-        '${result['created_count']} teams created; ${result['updated_count']} teams updated.',
-      );
-      widget.onSaved();
-    } catch (e) {
-      if (mounted) {
-        setState(() => error = e.toString().replaceFirst('Exception: ', ''));
-      }
-    } finally {
-      if (mounted) {
-        setState(() => busy = false);
-        widget.onBusy(false);
-      }
-    }
-  }
-
-  Future<void> template() async {
-    await downloadBinaryFile(
-      filename: importTemplateFilename(
-        kind: '${pit ? 'pit' : 'capstone'}-teams',
-        section: widget.section,
-        level: widget.level.split(' ').take(2).join(' '),
-        extension: 'xlsx',
-      ),
-      bytes: generateOfficialTeamRosterExcelBytes(
-        isCapstone: !pit,
-        assignedSection: widget.section,
-        instructorName: templateInstructorName(ref.read(authProvider).user),
-      ),
-    );
-  }
-
-  Widget projectSection(String section) {
-    final instructors = _maps(
-      (options?['section_instructors'] as Map? ?? {})[section],
-    );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            section.isEmpty ? 'Section required' : section,
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          TeamProjectSetup(
-            allowTitleReplacement: true,
-            value:
-                projectSetups[section] ?? const {'architecture': 'independent'},
-            students: _maps(
-              options?['students'],
-            ).where((s) => s['section'] == section).toList(),
-            contexts: _maps(options?['concept_contexts']),
-            reviewers: _maps(options?['system_reviewers']),
-            instructor: instructors.length == 1 ? instructors.single : null,
-            isPit: pit,
-            enabled: !busy,
-            onChanged: (v) {
-              setState(() => projectSetups[section] = v);
-              changed();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final previewRows = _maps(preview?['rows']);
-    final ready = previewRows.where((r) => r['ready'] == true).toList();
-    final sections =
-        rows
-            .map((r) => '${r['section'] ?? widget.section ?? ''}')
-            .toSet()
-            .toList()
-          ..sort();
-
-    final rosterTitle = widget.event == null
-        ? (pit ? 'Current roster' : 'Capstone roster')
-        : '${widget.event} roster';
-
-    final rosterDesc = !pit
-        ? 'Import the finalized Capstone teams for this semester. Project titles and advisors are preserved; each defense stage keeps its own records.'
-        : widget.event == null
-        ? 'Matching PIT events use this roster automatically. Event submissions, schedules and grades are kept separately.'
-        : 'This import replaces the roster only for the sections in this file and this event. Other events keep their roster.';
-
-    final canImport = preview?['ready'] == true && !busy;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(rosterTitle, style: Theme.of(context).textTheme.titleLarge),
-          const SizedBox(height: 8),
-          Text(rosterDesc),
-          const SizedBox(height: 12),
-          const Text(
-            'Upload team names, members, leaders and sections. Project titles are optional. Existing student accounts are linked.',
-          ),
-          const SizedBox(height: 16),
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              OutlinedButton.icon(
-                onPressed: busy ? null : template,
-                icon: const Icon(Icons.download_outlined),
-                label: const Text('Download template'),
-              ),
-              OutlinedButton.icon(
-                onPressed: busy ? null : pick,
-                icon: const Icon(Icons.upload_file_outlined),
-                label: const Text('Upload CSV / Excel'),
-              ),
-              if (rows.isNotEmpty) ...[
-                OutlinedButton.icon(
-                  onPressed: busy ? null : review,
-                  icon: const Icon(Icons.refresh_rounded),
-                  label: const Text('Review import'),
-                ),
-                FilledButton.icon(
-                  onPressed: canImport ? save : null,
-                  icon: const Icon(Icons.check),
-                  label: Text(
-                    ready.isNotEmpty
-                        ? 'Import ${ready.length} teams'
-                        : 'Import ${rows.length} teams',
-                  ),
-                ),
-                TextButton.icon(
-                  onPressed: busy ? null : saveDraft,
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Save draft'),
-                ),
-                TextButton(
-                  onPressed: busy
-                      ? null
-                      : () {
-                          setState(() {
-                            rows.clear();
-                            preview = null;
-                            error = null;
-                          });
-                          widget.onDirty(false);
-                        },
-                  child: const Text('Clear'),
-                ),
-              ],
-            ],
-          ),
-          if (savedDraft != null && rows.isEmpty) ...[
-            const SizedBox(height: 16),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: DefensysTokens.surfaceOf(context),
-                border: Border.all(color: DefensysTokens.borderOf(context)),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Row(
-                children: [
-                  const Icon(Icons.history_outlined, size: 18),
-                  const SizedBox(width: 8),
-                  const Expanded(
-                    child: Text('A saved import draft is available.'),
-                  ),
-                  TextButton(
-                    onPressed: resumeDraft,
-                    child: const Text('Resume draft'),
-                  ),
-                  TextButton(
-                    onPressed: () async {
-                      await draftStore.clear();
-                      if (mounted) setState(() => savedDraft = null);
-                    },
-                    child: const Text('Discard'),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (widget.canResolveConflicts) ...[
-            const SizedBox(height: 8),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Review changes to existing section assignments',
-              ),
-              subtitle: const Text(
-                'Section changes appear in the preview before you import. Historical records are preserved.',
-              ),
-              value: resolveConflicts,
-              onChanged: busy
-                  ? null
-                  : (v) {
-                      setState(() => resolveConflicts = v!);
-                      changed();
-                    },
-            ),
-          ],
-          if (busy)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: LinearProgressIndicator(minHeight: 2),
-            ),
-          if (error != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-          const SizedBox(height: 16),
-          if (rows.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 40),
-              child: Center(
-                child: Text(
-                  'Already have teams arranged? Upload their spreadsheet here. '
-                  'The preview and editable verification table will appear immediately.',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          if (rows.isNotEmpty) ...[
-            for (final section in sections)
-              if (options?['concept_contexts'] != null &&
-                  _maps(options?['concept_contexts']).isNotEmpty)
-                projectSection(section),
-            IgnorePointer(
-              ignoring: busy,
-              child: TeamBulkImportReviewTable(
-                rows: rows,
-                previewRows: previewRows,
-                isCapstoneAdmin: !pit,
-                pitLeadYear: pit ? widget.level.replaceFirst(' PIT', '') : null,
-                showIssuesOnly: false,
-                sectionOptions: [if (widget.section != null) widget.section!],
-                onRowChanged: (_) => changed(),
-                onDeleteRow: (index) {
-                  rows.removeAt(index);
-                  changed();
-                },
-                onAddRow: () {
-                  rows.add({
-                    'team_name': '',
-                    'member_ids': <String>[],
-                    'leader_id': '',
-                    'section': widget.section ?? '',
-                  });
-                  changed();
-                },
+              child: GenerateTeamsDialog(
+                key: ValueKey('generate-$scopeKey'),
+                embedded: true,
+                levels: [level!],
+                initialLevel: level!,
+                semester: Map<String, dynamic>.from(config!['semester'] as Map),
+                initialSection: currentSection,
+                initialEvent: event,
+                events: events,
+                onBusyChanged: (v) => track(1, saving: v),
+                onDraftChanged: (v) => track(1, edited: v),
+                onCreated: () => back(saved: true),
               ),
             ),
           ],

@@ -21,12 +21,11 @@ void main() {
   ];
 
   testWidgets(
-    'PIT import exposes event context, blocks conflicts and links the original roster',
+    'PIT import omits roster selection, blocks conflicts and links the original roster',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(1366, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       int? reviewed;
-      String? selectedEvent;
       const previewKey = ValueKey('pit-import-conflict-preview');
       final preview = <String, dynamic>{
         'summary': {'total': 1, 'ready': 0},
@@ -88,12 +87,17 @@ void main() {
             onAddBulkRow: () {},
             onAdviserFilterChanged: (_) {},
             onShowIssuesOnlyChanged: (_) {},
-            onEventChanged: (value) => selectedEvent = value,
             onOpenExistingTeam: (id) => reviewed = id,
           ),
         ),
       );
-      expect(find.text('Unassigned roster'), findsOneWidget);
+      expect(find.text('Import roster for'), findsNothing);
+      expect(find.text('Unassigned roster'), findsNothing);
+      expect(
+        find.textContaining('Unassigned rosters are checked'),
+        findsNothing,
+      );
+      expect(find.text('Later showcase'), findsNothing);
       expect(
         tester
             .widget<ShadButton>(
@@ -102,11 +106,6 @@ void main() {
             .enabled,
         isFalse,
       );
-      await tester.tap(find.text('Unassigned roster'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Later showcase').last);
-      await tester.pumpAndSettle();
-      expect(selectedEvent, 'Later showcase');
       await tester.ensureVisible(find.text('Review AgriPulse'));
       await tester.pumpAndSettle();
       await capturePreview(

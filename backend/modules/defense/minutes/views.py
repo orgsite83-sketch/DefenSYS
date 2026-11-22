@@ -32,7 +32,17 @@ class MyDocumenterAssignmentsView(APIView):
             .order_by('scheduled_date', 'start_time', 'pk')
         )
         serializer = DocumenterAssignmentSerializer(schedules, many=True)
-        return Response(serializer.data)
+        from defense.redemo import services as demos
+        appointments = demos.visible(request.user).filter(documenter=request.user)
+        rows = []
+        for appointment in appointments:
+            item = demos.serialize(appointment, request.user)
+            rows.append({**item, 'activity_type': 're_demo',
+                'defense_stage_label': f"Re-demo · {item['stage_label']}",
+                'project_title': appointment.source.schedule.project_title_snapshot or
+                    appointment.source.schedule.team.project_title or '',
+                'minutes_status': None})
+        return Response([*serializer.data, *rows])
 
 
 def has_minutes_view_permission(user, schedule):

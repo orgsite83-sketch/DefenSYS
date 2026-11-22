@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:defensys/widgets/tabular_encoding_review.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -1299,24 +1300,10 @@ class _TeamRosterImportPanelState extends ConsumerState<TeamRosterImportPanel> {
 
                   // Default section override input if section is not predetermined
                   if (widget.section?.isNotEmpty != true || rows.isNotEmpty) ...[
-                    SizedBox(
-                      height: 38,
-                      child: TextField(
-                        controller: section,
-                        enabled: !busy,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: InputDecoration(
-                          labelText: 'Target section',
-                          hintText: 'e.g. BSIT-3A',
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(6)),
-                        ),
-                        onChanged: (_) {
-                          if (preview != null) {
-                            setState(() => preview = null);
-                          }
-                        },
-                      ),
+                    SectionNameField(
+                      controller: section, yearLevel: yearLevelLabel,
+                      enabled: !busy, autoSelect: false, label: 'Target section',
+                      onChanged: (_) { if (preview != null) setState(() => preview = null); },
                     ),
                     const SizedBox(height: 10),
                   ],

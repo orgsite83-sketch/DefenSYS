@@ -448,7 +448,7 @@ class _TeamGradeChooserState extends State<TeamGradeChooser> {
           ),
         ],
       ),
-      if (!team.gradingAvailable && !team.isPosted) ...[
+      if (!team.isReDemo && !team.gradingAvailable && !team.isPosted) ...[
         const SizedBox(height: 12),
         _context(
           team.gradingUnavailableReason.isNotEmpty
@@ -476,6 +476,8 @@ class _TeamGradeChooserState extends State<TeamGradeChooser> {
         child: Text(
           _saving
               ? 'Saving current draft…'
+              : team.isReDemo
+              ? 'Review demonstrations for ${team.name}'
               : team.isPosted
               ? 'View submitted grades for ${team.name}'
               : !team.gradingAvailable

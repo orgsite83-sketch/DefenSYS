@@ -74,6 +74,9 @@ void main() {
               },
             },
             onOpenStudentTeams: () {},
+            onFormTeams: () {},
+            onAssignInstructors: () {},
+            onCreatePitEvent: () {},
             onOpenScheduler: () => openedScheduler = true,
             onOpenDefenseBoard: () {},
             onOpenGradeCenter: () {},
@@ -82,16 +85,20 @@ void main() {
             onOpenPitEvents: () {},
             onOpenAuditCompliance: () {},
           ),
-          overrides: [authenticatedHttpClientProvider.overrideWithValue(FakePlannerClient())],
+          overrides: [
+            authenticatedHttpClientProvider.overrideWithValue(
+              FakePlannerClient(),
+            ),
+          ],
         );
         expect(
           tester.takeException(),
           isNull,
           reason: errors.map((e) => e.toString()).join('\n'),
         );
-        await tester.ensureVisible(find.text('Schedule PIT Event'));
+        await tester.ensureVisible(find.text('View readiness'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Schedule PIT Event'));
+        await tester.tap(find.text('View readiness'));
         expect(openedScheduler, isTrue);
         await tester.ensureVisible(find.text('Month'));
         await tester.tap(find.text('Month'));

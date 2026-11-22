@@ -101,13 +101,15 @@ def needs_project_title(team):
             and not contexts_for(team).exists())
 
 
-def setup_tasks(user):
+def setup_tasks(user, *, event_setup_ids=()):
     from .concept_policy import contexts_for, resolve_policy, title_progress
     from repository.deliverables.concepts import latest_round
     teams = StudentTeam.objects.filter(semester=get_active_semester(), leader=user,
         memberships__student=user).prefetch_related('roster_details').distinct().order_by('name')
     result = []
     for team in teams:
+        if team.pk in event_setup_ids:
+            continue  # The event task owns these pending details and revision.
         needs_project = needs_project_title(team)
         roster_backed = bool(team.roster_details.all())
         if roster_backed:
@@ -144,8 +146,10 @@ class MyTeamSetupView(APIView):
     def get(self, request):
         from repository.section_concepts.services import task_payload
         from .roster_workspace import setup_tasks as event_tasks
-        return Response({'teams': setup_tasks(request.user), 'section_tasks': task_payload(request.user),
-            'event_teams': event_tasks(request.user)})
+        events = event_tasks(request.user)
+        pending_ids = {row['id'] for row in events if row['needs_details'] or row['needs_name']}
+        return Response({'teams': setup_tasks(request.user, event_setup_ids=pending_ids),
+            'section_tasks': task_payload(request.user), 'event_teams': events})
 
 
 class TeamLeaderSetupView(APIView):

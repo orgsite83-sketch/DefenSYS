@@ -83,6 +83,7 @@ class _Users extends UserManagementNotifier {
     List<Map<String, dynamic>> students,
     int semesterId, {
     bool unifiedEnrollment = false,
+    bool pitLead = false,
   }) async => [
     for (final student in students)
       {

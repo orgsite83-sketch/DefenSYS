@@ -47,7 +47,8 @@ class ReDemoListView(APIView):
         panelist_options = []
         if CanManageModule().has_permission(request, self):
             from django.contrib.auth import get_user_model
-            panelist_options = [{'id': person.pk, 'name': person.get_full_name() or person.username}
+            panelist_options = [{'id': person.pk, 'name': person.get_full_name() or person.username,
+                'username': person.username, 'avatar': person.avatar.url if person.avatar else None}
                 for person in get_user_model().objects.filter(is_active=True, is_panelist=True,
                     role__in=['faculty', 'admin']).order_by('first_name', 'pk')]
             sources = DefenseOutcome.objects.filter(schedule_id__in=manageable_schedules_for(request.user).values('pk'),
@@ -65,14 +66,29 @@ class ReDemoListView(APIView):
                 if services.outstanding(source) and not source.re_demos.filter(status='scheduled').exists():
                     eligible.append({'outcome_id': source.pk, 'source_revision': source.revision,
                         'source_schedule_id': source.schedule_id, 'team_name': source.schedule.team.name,
-                        'stage_label': source.schedule.stage_label, 'chair_id': source.confirmed_by_id,
+                        'stage_label': source.schedule.stage_label,
+                        'chair_id': next((p.panelist_id for p in source.schedule.panel_assignments.all() if p.is_chair), None),
                         'room': source.schedule.room, 'adviser_id': source.schedule.team.adviser_id,
                         'panelist_ids': list(source.schedule.panel_assignments.values_list('panelist_id', flat=True)),
                         'requirements': services.outstanding(source)})
         eligible_offset = serializers.IntegerField(min_value=0).run_validation(request.query_params.get('eligible_offset', 0))
         eligible_total = len(eligible)
+        progress = None
+        if request.query_params.get('source_schedule_id'):
+            # A replacement documenter can see the follow-up they were assigned,
+            # without being granted access to the original assessed hearing.
+            from authentication_access_control.scopes import visible_schedules_for
+            schedule_id = request.query_params['source_schedule_id']
+            staff_source_access = (getattr(request.user, 'role', '') != 'student'
+                and not getattr(request.user, 'is_guest_panelist', False)
+                and visible_schedules_for(request.user).filter(pk=schedule_id).exists())
+            if query.exists() or staff_source_access:
+                source = DefenseOutcome.objects.filter(schedule_id=schedule_id).first()
+                if source and source.demo_requirements:
+                    progress = services.team_progress(source)
         return Response({'appointments': [services.serialize(row, request.user) for row in query[offset:offset + limit]],
                          'total': query.count(), 'offset': offset, 'limit': limit,
+                         'progress': progress,
                          'eligible': eligible[eligible_offset:eligible_offset + limit], 'eligible_total': eligible_total,
                          'can_manage': CanManageModule().has_permission(request, self), 'panelist_options': panelist_options})
 

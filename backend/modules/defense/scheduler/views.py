@@ -391,8 +391,15 @@ class DefenseScheduleConfirmPlanView(APIView):
             from .capstone_planning import confirm_plan
             batch = confirm_plan(request.user, request.data)
             ids = list(batch.schedules.order_by('pk').values_list('pk', flat=True))
+            from defense.redemo.models import ReDemoAppointment
+            import uuid
+            demos = list(ReDemoAppointment.objects.filter(request_id__in=[
+                uuid.uuid5(batch.pk, f're_demo:{pk}') for pk in batch.inputs.get('team_ids', [])
+            ]).values_list('pk', flat=True))
             invitations = GuestPanelistCode.objects.filter(schedules__pk__in=ids).distinct()
-            return Response({'batch_id': str(batch.pk), 'schedule_ids': ids, 'created_count': len(ids),
+            return Response({'batch_id': str(batch.pk), 'schedule_ids': ids, 're_demo_ids': demos,
+                'activity_ids': [f'defense:{pk}' for pk in ids] + [f'redemo:{pk}' for pk in demos],
+                'created_count': len(ids) + len(demos),
                 'created_invitations': [invitation_payload(item) for item in invitations]}, status=201)
         serializer = ConfirmSchedulePlanSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
@@ -635,10 +642,12 @@ class PanelistAssignmentsView(APIView):
                 rubrics_data.append(team_payload.get('panel_rubric'))
                 seen_rubric_ids.add(schedule.rubric_id)
 
+        from defense.redemo.planning import assigned_teams
+        teams_data.extend(assigned_teams(request.user))
         return Response({
             'teams': teams_data,
             'rubrics': [item for item in rubrics_data if item is not None],
-            'schedules_count': schedules.count(),
+            'schedules_count': len(teams_data),
         })
 
 
@@ -1152,6 +1161,8 @@ class GuestPanelistAssignmentsView(APIView):
             .order_by('scheduled_date', 'start_time', 'pk')
         )
         teams = [self.assignment_payload(schedule, principal) for schedule in schedules]
+        from defense.redemo.planning import assigned_teams
+        teams.extend(assigned_teams(principal))
         return Response({'teams': teams, 'rubrics': [t['panel_rubric'] for t in teams if t.get('panel_rubric')], 'schedules_count': len(teams)})
 
     def assignment_payload(self, schedule, principal):

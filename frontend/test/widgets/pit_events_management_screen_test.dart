@@ -106,6 +106,7 @@ void main() {
     List<Map<String, dynamic>> rubrics = const [],
     List<Map<String, dynamic>> peerRubrics = const [],
     bool dark = false,
+    bool initialCreate = false,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -123,12 +124,12 @@ void main() {
         defenseSchedulerProvider.overrideWith(() => scheduler),
       ],
       child: MaterialApp(theme: dark ? AppTheme.mistDarkTheme : AppTheme.lightTheme,
-        home: const Scaffold(body: PitEventsManagementScreen()),
+        home: Scaffold(body: PitEventsManagementScreen(initialCreate: initialCreate)),
         ),
       ),);
     await tester.pumpAndSettle();
     if (config == null) {
-      await tester.tap(find.text('Add Event'));
+      if (!initialCreate) await tester.tap(find.text('Add Event'));
       await tester.pumpAndSettle();
       final name = find.byWidgetPredicate((widget) => widget is TextFormField &&
         widget.controller?.text == '',);
@@ -150,6 +151,14 @@ void main() {
     }
     return scheduler;
   }
+
+  testWidgets('overview action opens event setup directly after loading', (tester) async {
+    final scheduler = await openPeerSetup(tester, tab: 0, initialCreate: true);
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, 'New peer grading event'), findsOneWidget);
+    expect(scheduler.saved, isNull);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final size in [const Size(1440, 1200), const Size(360, 1100)]) {
     for (final dark in [false, true]) {

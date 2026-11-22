@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
@@ -3102,38 +3103,22 @@ class _ResponsibilityDialogState extends State<_ResponsibilityDialog> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          DropdownButtonFormField<int>(
-            initialValue: manager,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: 'Student project manager',
-            ),
-            items: [
-              for (final p in _rows(widget.project['manager_options']))
-                DropdownMenuItem(
-                  value: p['id'] as int,
-                  child: Text('${p['name']}'),
-                ),
-            ],
-            onChanged: (v) => setState(() => manager = v),
+          PeoplePicker(
+            label: 'Student project manager',
+            people: _rows(widget.project['manager_options']),
+            selected: {if (manager != null) manager!},
+            showClearButton: false,
+            onChanged: (ids) => setState(() => manager = ids.firstOrNull),
           ),
           if (widget.project['reviewer_automatic'] == true)
             Text('Section instructor: ${widget.project['reviewer_name']}')
           else
-            DropdownButtonFormField<int>(
-              initialValue: reviewer,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'System faculty reviewer',
-              ),
-              items: [
-                for (final p in _rows(widget.project['reviewer_options']))
-                  DropdownMenuItem(
-                    value: p['id'] as int,
-                    child: Text('${p['name']}'),
-                  ),
-              ],
-              onChanged: (v) => setState(() => reviewer = v),
+            PeoplePicker(
+              label: 'System faculty reviewer',
+              people: _rows(widget.project['reviewer_options']),
+              selected: {if (reviewer != null) reviewer!},
+              showClearButton: false,
+              onChanged: (ids) => setState(() => reviewer = ids.firstOrNull),
             ),
         ],
       ),

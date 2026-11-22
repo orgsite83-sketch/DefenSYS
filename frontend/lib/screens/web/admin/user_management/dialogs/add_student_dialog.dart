@@ -1,9 +1,11 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
 
 import 'package:defensys/services/academic/student_academic_records_provider.dart';
-import 'package:defensys/services/admin/user_management_provider.dart';
-import 'package:defensys/widgets/pickers/searchable_entity_picker.dart';
 import '../../widgets/defensys_admin_shell.dart';
 
 /// Dialog for enrolling an existing student or creating a new student account
@@ -13,6 +15,7 @@ class AddStudentDialog extends ConsumerStatefulWidget {
     super.key,
     this.record,
     this.overrideStudentId,
+    this.pitYearLevel,
     required this.students,
     required this.schoolYears,
     required this.activeSemester,
@@ -20,6 +23,7 @@ class AddStudentDialog extends ConsumerStatefulWidget {
 
   final Map<String, dynamic>? record;
   final int? overrideStudentId;
+  final String? pitYearLevel;
   final List<Map<String, dynamic>> students;
   final List<Map<String, dynamic>> schoolYears;
   final Map<String, dynamic>? activeSemester;
@@ -28,6 +32,7 @@ class AddStudentDialog extends ConsumerStatefulWidget {
     BuildContext context, {
     Map<String, dynamic>? record,
     int? overrideStudentId,
+    String? pitYearLevel,
     required List<Map<String, dynamic>> students,
     required List<Map<String, dynamic>> schoolYears,
     required Map<String, dynamic>? activeSemester,
@@ -37,6 +42,7 @@ class AddStudentDialog extends ConsumerStatefulWidget {
       builder: (dialogContext) => AddStudentDialog(
         record: record,
         overrideStudentId: overrideStudentId,
+        pitYearLevel: pitYearLevel,
         students: students,
         schoolYears: schoolYears,
         activeSemester: activeSemester,
@@ -91,14 +97,21 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
       _selectedYearLevel = rec['year_level']?.toString() ?? _yearLevels.first;
       _sectionCtrl.text = rec['section']?.toString() ?? '';
     } else {
-      _selectedStudentId = widget.overrideStudentId ??
-          (widget.students.isNotEmpty ? _asInt(widget.students.first['id']) : null);
-      _selectedSchoolYear = widget.activeSemester?['school_year']?.toString() ??
+      _selectedStudentId =
+          widget.overrideStudentId ??
+          (widget.students.isNotEmpty
+              ? _asInt(widget.students.first['id'])
+              : null);
+      _selectedSchoolYear =
+          widget.activeSemester?['school_year']?.toString() ??
           (widget.schoolYears.isNotEmpty
               ? widget.schoolYears.first['label']?.toString()
               : null);
       _selectedSemesterId = _asInt(widget.activeSemester?['id']);
       _selectedYearLevel = _yearLevels.first;
+      if (widget.pitYearLevel != null) {
+        _selectedYearLevel = widget.pitYearLevel!;
+      }
 
       final semesters = _semestersForYear(_selectedSchoolYear);
       _selectedSemesterId ??= _firstSemesterId(semesters);
@@ -129,7 +142,10 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
       if (sy['label'] == schoolYearLabel) {
         final list = sy['semesters'];
         if (list is List) {
-          return list.whereType<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+          return list
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
         }
       }
     }
@@ -139,135 +155,6 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
   int? _firstSemesterId(List<Map<String, dynamic>> semesters) {
     if (semesters.isEmpty) return null;
     return _asInt(semesters.first['id']);
-  }
-
-  static const String _addCustomSectionValue = '__ADD_CUSTOM_SECTION__';
-  final Set<String> _customSections = {};
-
-  List<String> _getSectionsForYearLevel(String yearLevel) {
-    final sections = <String>{};
-
-    // 1. Gather all actual sections from student academic records matching this year level
-    final records = ref.read(studentAcademicRecordsProvider).records;
-    for (final r in records) {
-      if (r['year_level']?.toString().trim() == yearLevel.trim()) {
-        final sec = r['section']?.toString().trim();
-        if (sec != null && sec.isNotEmpty && sec.toUpperCase() != 'BSIT') {
-          sections.add(sec);
-        }
-      }
-    }
-
-    // 2. Gather all actual sections from faculty instructor assignments matching this year level (PIT only)
-    if (!yearLevel.contains('4th')) {
-      final users = ref.read(userManagementProvider).users;
-      for (final u in users) {
-        final assignments = u['instructor_assignments'] as List?;
-        if (assignments != null) {
-          for (final a in assignments) {
-            if (a is Map) {
-              final yl = a['year_level']?.toString().trim();
-              final sec = a['section']?.toString().trim();
-              if (yl == yearLevel.trim() &&
-                  sec != null &&
-                  sec.isNotEmpty &&
-                  sec.toUpperCase() != 'BSIT') {
-                sections.add(sec);
-              }
-            }
-          }
-        }
-      }
-    }
-
-    for (final cs in _customSections) {
-      sections.add(cs);
-    }
-
-    final current = _sectionCtrl.text.trim();
-    if (current.isNotEmpty && current.toUpperCase() != 'BSIT') {
-      sections.add(current);
-    }
-
-    final sorted = sections.toList()..sort();
-    return sorted;
-  }
-
-  Future<void> _handleAddNewSection(String yearLevel) async {
-    final yearNum = yearLevel.contains('1')
-        ? '1'
-        : yearLevel.contains('2')
-            ? '2'
-            : yearLevel.contains('3')
-                ? '3'
-                : '4';
-
-    final textCtrl = TextEditingController(text: 'BSIT-$yearNum');
-    final newSection = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Row(
-          children: [
-            Icon(Icons.add_circle_outline_rounded, color: _maroon, size: 20),
-            SizedBox(width: 8),
-            Text(
-              'Add New Section',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Enter the section code for $yearLevel (e.g. BSIT-${yearNum}E, BSCS-${yearNum}A):',
-              style: const TextStyle(fontSize: 12, color: _muted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textCtrl,
-              autofocus: true,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                labelText: 'Section Code',
-                hintText: 'e.g. BSIT-${yearNum}E',
-                filled: true,
-                fillColor: const Color(0xFFF9FAFB),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final val = textCtrl.text.trim().toUpperCase();
-              if (val.isNotEmpty && val != 'BSIT') {
-                Navigator.of(ctx).pop(val);
-              }
-            },
-            style: FilledButton.styleFrom(backgroundColor: _maroon),
-            child: const Text('Add Section'),
-          ),
-        ],
-      ),
-    );
-
-    if (newSection != null && newSection.isNotEmpty) {
-      setState(() {
-        _customSections.add(newSection);
-        _sectionCtrl.text = newSection;
-      });
-    }
   }
 
   void _onSave() {
@@ -345,7 +232,13 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
   }
 
   List<Map<String, dynamic>> _getUnenrolledStudents() {
-    final records = ref.read(studentAcademicRecordsProvider).records;
+    final records = ref
+        .read(
+          widget.pitYearLevel == null
+              ? studentAcademicRecordsProvider
+              : pitLeadStudentAcademicRecordsProvider,
+        )
+        .records;
     final enrolledStudentIds = <int>{};
     for (final r in records) {
       if (_asInt(r['semester_id']) == _selectedSemesterId) {
@@ -362,7 +255,9 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
     }).toList();
   }
 
-  Widget _buildExistingStudentSelector(List<Map<String, dynamic>> unenrolledStudents) {
+  Widget _buildExistingStudentSelector(
+    List<Map<String, dynamic>> unenrolledStudents,
+  ) {
     if (_editing || widget.overrideStudentId != null) {
       final currentStudent = widget.students.firstWhere(
         (s) => _asInt(s['id']) == _selectedStudentId,
@@ -392,7 +287,11 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                 color: const Color(0xFFEFF6FF),
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: const Icon(Icons.person_rounded, size: 18, color: Color(0xFF2563EB)),
+              child: const Icon(
+                Icons.person_rounded,
+                size: 18,
+                color: Color(0xFF2563EB),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -401,7 +300,11 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                 children: [
                   Text(
                     studentName,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _ink),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
                   ),
                   const SizedBox(height: 1),
                   Text(
@@ -433,7 +336,11 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
           children: [
             const Row(
               children: [
-                Icon(Icons.info_outline_rounded, size: 18, color: Color(0xFF92400E)),
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 18,
+                  color: Color(0xFF92400E),
+                ),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -454,32 +361,26 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                 _errorMessage = null;
               }),
               icon: const Icon(Icons.person_add_rounded, size: 14),
-              label: const Text('Register New Student Intake Instead', style: TextStyle(fontSize: 12)),
+              label: const Text(
+                'Register New Student Intake Instead',
+                style: TextStyle(fontSize: 12),
+              ),
               style: OutlinedButton.styleFrom(
                 foregroundColor: const Color(0xFF92400E),
                 side: const BorderSide(color: Color(0xFFD97706)),
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
+                ),
               ),
             ),
           ],
         ),
       );
     }
-
-    final pickerItems = unenrolledStudents.map((st) {
-      final name = st['name']?.toString().trim() ?? 'Student';
-      final username = st['username']?.toString().trim() ?? '';
-      final email = st['email']?.toString().trim() ?? '';
-      return EntityPickerItem<int>(
-        value: _asInt(st['id'])!,
-        label: name.isNotEmpty ? name : username,
-        badge: username,
-        subtitle: email.isNotEmpty ? email : 'None',
-        avatarText: name.isNotEmpty ? name.substring(0, 1).toUpperCase() : 'S',
-        avatarColor: DefensysUi.techBlue,
-      );
-    }).toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -510,20 +411,19 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
           ],
         ),
         const SizedBox(height: 6),
-        SearchableEntityPicker<int>(
-          key: ValueKey('student_picker_${_selectedSemesterId}_${unenrolledStudents.length}'),
-          items: pickerItems,
-          selectedValue: unenrolledStudents.any((s) => _asInt(s['id']) == _selectedStudentId)
-              ? _selectedStudentId
-              : null,
-          hintText: 'Search by ID (e.g. 208), name, or email...',
-          searchHintText: 'Type student ID, name, or email to search...',
-          onChanged: (val) {
-            setState(() {
-              _selectedStudentId = val;
-              _errorMessage = null;
-            });
-          },
+        PeoplePicker(
+          key: ValueKey(
+            'student_picker_${_selectedSemesterId}_${unenrolledStudents.length}',
+          ),
+          people: unenrolledStudents,
+          selected: {if (_selectedStudentId != null) _selectedStudentId!},
+          placeholder: 'Choose student',
+          searchPlaceholder: 'Search by name, student ID or email',
+          showClearButton: false,
+          onChanged: (ids) => setState(() {
+            _selectedStudentId = ids.firstOrNull;
+            _errorMessage = null;
+          }),
         ),
       ],
     );
@@ -555,7 +455,11 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                         color: const Color(0xFFEFF6FF),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Icon(Icons.school_rounded, color: Color(0xFF2563EB), size: 22),
+                      child: const Icon(
+                        Icons.school_rounded,
+                        color: Color(0xFF2563EB),
+                        size: 22,
+                      ),
                     ),
                     const SizedBox(width: 14),
                     Expanded(
@@ -563,7 +467,9 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _editing ? 'Edit Academic Record' : 'Add Student Record',
+                            _editing
+                                ? 'Edit Academic Record'
+                                : 'Add Student Record',
                             style: const TextStyle(
                               fontSize: 18,
                               fontWeight: FontWeight.w800,
@@ -613,12 +519,16 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
-                                color: !_isNewStudent ? Colors.white : Colors.transparent,
+                                color: !_isNewStudent
+                                    ? Colors.white
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(6),
                                 boxShadow: !_isNewStudent
                                     ? [
                                         BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.06),
+                                          color: Colors.black.withValues(
+                                            alpha: 0.06,
+                                          ),
                                           blurRadius: 4,
                                           offset: const Offset(0, 1),
                                         ),
@@ -630,7 +540,9 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                                   'Existing Student',
                                   style: TextStyle(
                                     fontSize: 13,
-                                    fontWeight: !_isNewStudent ? FontWeight.w700 : FontWeight.w500,
+                                    fontWeight: !_isNewStudent
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                     color: !_isNewStudent ? _maroon : _muted,
                                   ),
                                 ),
@@ -648,12 +560,16 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                             child: Container(
                               padding: const EdgeInsets.symmetric(vertical: 8),
                               decoration: BoxDecoration(
-                                color: _isNewStudent ? Colors.white : Colors.transparent,
+                                color: _isNewStudent
+                                    ? Colors.white
+                                    : Colors.transparent,
                                 borderRadius: BorderRadius.circular(6),
                                 boxShadow: _isNewStudent
                                     ? [
                                         BoxShadow(
-                                          color: Colors.black.withValues(alpha: 0.06),
+                                          color: Colors.black.withValues(
+                                            alpha: 0.06,
+                                          ),
                                           blurRadius: 4,
                                           offset: const Offset(0, 1),
                                         ),
@@ -665,7 +581,9 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                                   '+ New Student Intake',
                                   style: TextStyle(
                                     fontSize: 13,
-                                    fontWeight: _isNewStudent ? FontWeight.w700 : FontWeight.w500,
+                                    fontWeight: _isNewStudent
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                     color: _isNewStudent ? _maroon : _muted,
                                   ),
                                 ),
@@ -682,7 +600,10 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                 if (_errorMessage != null) ...[
                   Container(
                     width: double.infinity,
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFFEE2E2),
                       borderRadius: BorderRadius.circular(8),
@@ -690,7 +611,10 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                     ),
                     child: Text(
                       _errorMessage!,
-                      style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12.5),
+                      style: const TextStyle(
+                        color: Color(0xFFDC2626),
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -764,136 +688,132 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _selectedSchoolYear,
-                        decoration: _inputDec('School Year'),
-                        items: widget.schoolYears.map((sy) {
-                          final label = sy['label']?.toString() ?? '';
-                          return DropdownMenuItem<String>(
-                            value: label,
-                            child: Text(label, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
-                          );
-                        }).toList(),
-                        onChanged: _editing
-                            ? null
-                            : (val) {
-                                setState(() {
-                                  _selectedSchoolYear = val;
-                                  final sems = _semestersForYear(val);
-                                  _selectedSemesterId = _firstSemesterId(sems);
-                                });
-                              },
-                      ),
+                if (widget.pitYearLevel != null)
+                  DefensysShadcnScope(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ShadInput(
+                          initialValue:
+                              '${widget.activeSemester?['display_name'] ?? widget.activeSemester?['label'] ?? 'Active semester required'}',
+                          readOnly: true,
+                        ),
+                        const SizedBox(height: 12),
+                        ShadInput(
+                          initialValue: widget.pitYearLevel!,
+                          readOnly: true,
+                        ),
+                        const SizedBox(height: 12),
+                        SectionNameField(
+                          controller: _sectionCtrl,
+                          yearLevel: _selectedYearLevel,
+                          semesterId: _selectedSemesterId,
+                          label: 'Section *',
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ],
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<int>(
-                        isExpanded: true,
-                        key: ValueKey('$_selectedSchoolYear-$_selectedSemesterId'),
-                        initialValue: _selectedSemesterId,
-                        decoration: _inputDec('Semester'),
-                        items: semesters.map((sem) {
-                          return DropdownMenuItem<int>(
-                            value: _asInt(sem['id']),
-                            child: Text(
-                              sem['label']?.toString() ?? '',
-                              style: const TextStyle(fontSize: 13),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: _editing
-                            ? null
-                            : (val) => setState(() => _selectedSemesterId = val),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: _selectedYearLevel,
-                        decoration: _inputDec('Year Level *'),
-                        items: _yearLevels.map((yl) {
-                          return DropdownMenuItem<String>(
-                            value: yl,
-                            child: Text(yl, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
-                          );
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setState(() {
-                              _selectedYearLevel = val;
-                              final newSections = _getSectionsForYearLevel(val);
-                              if (_sectionCtrl.text.isEmpty ||
-                                  !newSections.contains(_sectionCtrl.text)) {
-                                _sectionCtrl.text =
-                                    newSections.isNotEmpty ? newSections.first : '';
-                              }
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        key: ValueKey('add_sec_${_selectedYearLevel}_${_getSectionsForYearLevel(_selectedYearLevel).length}_${_sectionCtrl.text}'),
-                        initialValue: _getSectionsForYearLevel(_selectedYearLevel)
-                                .contains(_sectionCtrl.text)
-                            ? _sectionCtrl.text
-                            : (_getSectionsForYearLevel(_selectedYearLevel).isNotEmpty
-                                ? _getSectionsForYearLevel(_selectedYearLevel).first
-                                : null),
-                        decoration: _inputDec('Section *'),
-                        items: [
-                          ..._getSectionsForYearLevel(_selectedYearLevel).map((sec) {
+                  )
+                else ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: _selectedSchoolYear,
+                          decoration: _inputDec('School Year'),
+                          items: widget.schoolYears.map((sy) {
+                            final label = sy['label']?.toString() ?? '';
                             return DropdownMenuItem<String>(
-                              value: sec,
-                              child: Text(sec, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                              value: label,
+                              child: Text(
+                                label,
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             );
-                          }),
-                          DropdownMenuItem<String>(
-                            value: _addCustomSectionValue,
-                            child: const Row(
-                              children: [
-                                Icon(Icons.add_circle_outline_rounded,
-                                    size: 15, color: _maroon),
-                                SizedBox(width: 6),
-                                Expanded(
-                                  child: Text(
-                                    '+ Add New Section...',
-                                    style: TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: _maroon,
-                                    ),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                        onChanged: (val) {
-                          if (val == _addCustomSectionValue) {
-                            _handleAddNewSection(_selectedYearLevel);
-                          } else if (val != null) {
-                            setState(() => _sectionCtrl.text = val);
-                          }
-                        },
+                          }).toList(),
+                          onChanged: _editing
+                              ? null
+                              : (val) {
+                                  setState(() {
+                                    _selectedSchoolYear = val;
+                                    final sems = _semestersForYear(val);
+                                    _selectedSemesterId = _firstSemesterId(
+                                      sems,
+                                    );
+                                  });
+                                },
+                        ),
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          isExpanded: true,
+                          key: ValueKey(
+                            '$_selectedSchoolYear-$_selectedSemesterId',
+                          ),
+                          initialValue: _selectedSemesterId,
+                          decoration: _inputDec('Semester'),
+                          items: semesters.map((sem) {
+                            return DropdownMenuItem<int>(
+                              value: _asInt(sem['id']),
+                              child: Text(
+                                sem['label']?.toString() ?? '',
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: _editing
+                              ? null
+                              : (val) =>
+                                    setState(() => _selectedSemesterId = val),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          isExpanded: true,
+                          initialValue: _selectedYearLevel,
+                          decoration: _inputDec('Year Level *'),
+                          items: _yearLevels.map((yl) {
+                            return DropdownMenuItem<String>(
+                              value: yl,
+                              child: Text(
+                                yl,
+                                style: const TextStyle(fontSize: 13),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setState(() {
+                                _selectedYearLevel = val;
+                                _sectionCtrl.clear();
+                              });
+                            }
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SectionNameField(
+                          controller: _sectionCtrl,
+                          yearLevel: _selectedYearLevel,
+                          semesterId: _selectedSemesterId,
+                          label: 'Section *',
+                          onChanged: (_) => setState(() {}),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
 
                 const SizedBox(height: 24),
                 Row(
@@ -904,8 +824,13 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: _ink,
                         side: const BorderSide(color: _line),
-                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                       child: const Text('Cancel'),
                     ),
@@ -913,12 +838,19 @@ class _AddStudentDialogState extends ConsumerState<AddStudentDialog> {
                     FilledButton.icon(
                       onPressed: _onSave,
                       icon: const Icon(Icons.check_rounded, size: 18),
-                      label: Text(_editing ? 'Update Record' : 'Enroll Student'),
+                      label: Text(
+                        _editing ? 'Update Record' : 'Enroll Student',
+                      ),
                       style: FilledButton.styleFrom(
                         backgroundColor: _maroon,
                         foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 22,
+                          vertical: 12,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
                       ),
                     ),
                   ],

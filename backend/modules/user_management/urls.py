@@ -1,4 +1,5 @@
 from django.urls import include, path
+from .pit_enrollment import PitLeadAcademicRecordsView, PitLeadEnrollmentSectionPreviewView
 from .name_repairs import NameRepairPreviewView, NameRepairApplyView
 from .external_evaluator_views import ExternalEvaluatorsView, ExternalEvaluatorDetailView, ExternalInvitationsView, ExternalInvitationDetailView
 from .panelist_eligibility_views import PanelistPoolView, PanelistEligibilityRequestsView, PanelistEligibilityRequestReviewView
@@ -36,6 +37,8 @@ urlpatterns = [
     path('', UserListCreateView.as_view(), name='users'),
     path('bulk-import/', BulkImportUsersView.as_view(), name='users_bulk_import'),
     path('pit-lead/student-import/', PitLeadStudentImportView.as_view(), name='pit_lead_student_import'),
+    path('pit-lead/academic-records/', PitLeadAcademicRecordsView.as_view(), name='pit_lead_academic_records'),
+    path('pit-lead/academic-records/section-preview/', PitLeadEnrollmentSectionPreviewView.as_view(), name='pit_lead_section_preview'),
     path(
         'pit-lead/official-class-list-import/',
         PitLeadOfficialClassListImportView.as_view(),

@@ -539,7 +539,40 @@ class _GradeCenterTeamDetailScreenState
           gradeCenterHeroSummaryCard(grade: grade),
           if (!isPit) ...[
             const SizedBox(height: 16),
-            DefenseWorkflowPanel(grade: grade),
+            if ((grade['workflow'] as Map?)?['deliberation'] != null)
+              DefensysCard(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.gavel_outlined,
+                          size: 18,
+                          color: DefensysTokens.textSecondaryOf(context),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Panel decision & requirements',
+                            style: DefensysTokens.sectionTitle.copyWith(
+                              color: DefensysTokens.textPrimaryOf(context),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Divider(
+                      height: 32,
+                      color: DefensysTokens.borderOf(context),
+                    ),
+                    DefenseWorkflowPanel(grade: grade),
+                  ],
+                ),
+              )
+            else
+              DefenseWorkflowPanel(grade: grade),
           ],
 
           if (grade['attempt_history'] is List &&

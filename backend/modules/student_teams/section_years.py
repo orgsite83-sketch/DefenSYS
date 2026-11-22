@@ -14,6 +14,11 @@ def capstone_section_issue(section, year_level):
         if year_level == '4th Year' and match[1] == '3':
             message += ' Third-year sections in first semester belong to PIT.'
         return message
+    if not match and expected and section:
+        from academic_period_management.section_naming import effective_pattern, pattern_parts
+        parts = pattern_parts(section, effective_pattern(year_level))
+        if parts and parts['year'] != expected:
+            return f'{year_level} Capstone must use a section for year {expected}.'
     return ''
 
 

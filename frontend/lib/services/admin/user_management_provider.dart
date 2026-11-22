@@ -340,9 +340,12 @@ class UserManagementNotifier extends Notifier<UserManagementState> {
     List<Map<String, dynamic>> students,
     int semesterId, {
     bool unifiedEnrollment = false,
+    bool pitLead = false,
   }) async {
     final response = await _client.post(
-      Uri.parse('$baseUrl/academic-records/section-preview/'),
+      Uri.parse(
+        '$baseUrl/${pitLead ? 'pit-lead/' : ''}academic-records/section-preview/',
+      ),
       body: jsonEncode({
         'students': students,
         'semester_id': semesterId,

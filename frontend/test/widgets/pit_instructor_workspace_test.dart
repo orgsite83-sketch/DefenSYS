@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:defensys/screens/web/faculty/pit_instructor/pit_instructor_dashboard_content.dart';
 import 'package:defensys/screens/web/faculty/dashboard_widgets.dart';
 import 'package:defensys/screens/web/shared/team_deliverables/components/deliverables_table.dart';
@@ -9,8 +10,73 @@ import 'package:defensys/services/defense/team_defense_provider.dart';
 import 'package:defensys/services/weekly_progress_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/services/student_teams_provider.dart';
+import 'package:defensys/services/academic/team_roster_service.dart';
+import 'package:defensys/services/academic/team_formation_service.dart';
+import 'package:defensys/screens/web/admin/student_teams/components/student_teams_bulk_import.dart';
+import 'package:defensys/screens/web/admin/student_teams/dialogs/team_creation_dialog.dart';
+import 'package:defensys/screens/web/faculty/team_roster_screen.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/capture_preview.dart';
+
+class _InstructorRoster extends Fake implements TeamRosterService {
+  Map<String, dynamic>? requested;
+  @override
+  Future<Map<String, dynamic>> load(Map<String, dynamic> scope) async {
+    requested = scope;
+    return {'year_level': '1st Year', 'section': 'BSIT-1A'};
+  }
+}
+
+class _InstructorFormation extends Fake implements TeamFormationService {
+  @override
+  Future<Map<String, dynamic>> rosterOptions(
+    String level,
+    String? event,
+  ) async => {
+    'students': [
+      {'id': 15, 'name': 'Maria Cruz', 'section': 'BSIT-1A', 'eligible': true},
+      {
+        'id': 16,
+        'name': 'Other section student',
+        'section': 'BSIT-1B',
+        'eligible': true,
+      },
+      {
+        'id': 17,
+        'name': 'Assigned student',
+        'section': 'BSIT-1A',
+        'eligible': false,
+      },
+    ],
+  };
+}
+
+class _InstructorTeams extends StudentTeamsNotifier {
+  @override
+  StudentTeamsState build() => const StudentTeamsState(level: 'PIT');
+  @override
+  Future<void> fetchTeams({
+    String? historyIntake,
+    String? historyPhase,
+    String? historyStage,
+    String? workspace,
+    String? search,
+    String? level,
+    String? status,
+    String? scope,
+    String? yearLevel,
+    String? section,
+    String? eventName,
+    bool clearEventName = false,
+    bool clearYearLevel = false,
+    String? successMessage,
+  }) async {}
+}
 
 const _pitStage = {
   'stage_label': 'System Concept Pitching',
@@ -136,6 +202,87 @@ class _PitDefenseNotifier extends PitInstructorDefenseNotifier {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  testWidgets(
+    'instructor adds and imports directly from Team options within the assigned section',
+    (tester) async {
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await loadPreviewFonts();
+      final roster = _InstructorRoster();
+      await pumpDefensysWidget(
+        tester,
+        const TeamDeliverablesScreen(
+          initialScope: 'pit',
+          isPitInstructor: true,
+          pitYearLevel: '1st Year',
+          pitSection: 'BSIT-1A',
+        ),
+        overrides: [
+          capstoneDeliverablesProvider.overrideWith(
+            _PitDeliverablesNotifier.new,
+          ),
+          adviserGradingProvider.overrideWith(_PitGradesNotifier.new),
+          weeklyProgressProvider.overrideWith(_PitWeeklyNotifier.new),
+          pitInstructorDefenseProvider.overrideWith(_PitDefenseNotifier.new),
+          studentTeamsProvider.overrideWith(_InstructorTeams.new),
+          teamRosterServiceProvider.overrideWithValue(roster),
+          teamFormationServiceProvider.overrideWithValue(
+            _InstructorFormation(),
+          ),
+        ],
+      );
+      expect(find.text('Team roster'), findsNothing);
+      await tester.tap(find.text('Team options'));
+      await tester.pumpAndSettle();
+      expect(find.text('Assign instructors'), findsNothing);
+      expect(find.text('Class list & randomize'), findsOneWidget);
+      expect(find.text('Prepare event'), findsNothing);
+      expect(find.text('Refresh'), findsNothing);
+      expect(find.text('Refresh sections'), findsNothing);
+      await capturePreview(
+        tester,
+        find.byType(TeamDeliverablesScreen),
+        'pit-instructor-team-options',
+        viewport: true,
+      );
+      await tester.tap(find.text('Add team'));
+      await tester.pumpAndSettle();
+      expect(roster.requested, {
+        'workspace': 'instructor',
+        'year_level': '1st Year',
+        'section': 'BSIT-1A',
+      });
+      final form = tester.widget<TeamCreationDialog>(
+        find.byType(TeamCreationDialog),
+      );
+      expect(form.data.students.map((student) => student['id']), [15]);
+      expect(form.data.section, 'BSIT-1A');
+      expect(form.data.yearLevel, '1st Year');
+      expect(form.data.pitEvents, isEmpty);
+      expect(
+        tester.widget<SectionNameField>(find.byType(SectionNameField)).fixed,
+        isTrue,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Team options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Import teams'));
+      await tester.pumpAndSettle();
+      final importer = tester.widget<StudentTeamsBulkImportView>(
+        find.byType(StudentTeamsBulkImportView),
+      );
+      expect(importer.isPitInstructor, isTrue);
+      expect(importer.section, 'BSIT-1A');
+      expect(find.byType(TeamRosterScreen), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final instructor in [true, false]) {
     testWidgets(
       'PIT configuration warning belongs to management (instructor: $instructor)',
@@ -506,7 +653,6 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
-
 
   testWidgets('instructor team has read only Schedule tab and scoped exports', (
     tester,

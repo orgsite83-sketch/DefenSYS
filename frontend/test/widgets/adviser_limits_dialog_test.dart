@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -51,14 +52,16 @@ Future<void> pumpDialog(
   addTearDown(tester.view.resetDevicePixelRatio);
   await loadPreviewFonts();
   await tester.pumpWidget(
-    MaterialApp(
-      theme: dark
-          ? ThemeData.dark().copyWith(textTheme: AppTheme.theme.textTheme)
-          : AppTheme.theme,
-      home: Scaffold(
-        body: DefensysShadcnScope(
-          maroonActions: true,
-          child: AdviserLimitsDialog(load: load, save: save),
+    ProviderScope(
+      child: MaterialApp(
+        theme: dark
+            ? ThemeData.dark().copyWith(textTheme: AppTheme.theme.textTheme)
+            : AppTheme.theme,
+        home: Scaffold(
+          body: DefensysShadcnScope(
+            maroonActions: true,
+            child: AdviserLimitsDialog(load: load, save: save),
+          ),
         ),
       ),
     ),

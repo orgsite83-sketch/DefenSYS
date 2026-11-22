@@ -1,9 +1,14 @@
+import 'package:defensys/widgets/pickers/person_row.dart';
+import 'dart:convert';
+import '../../../../../config/api_config.dart';
+import '../../../../../services/authenticated_client.dart';
 import 'package:flutter/material.dart';
 import 'package:defensys/utils/semester_calendar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../../../../services/defense_board_provider.dart';
+import '../../../../../services/app/data_refresh_provider.dart';
 import '../../../../../theme/defensys_tokens.dart';
 import '../../../../../widgets/feedback/defensys_loading.dart';
 import '../../../../../widgets/shadcn/defensys_shadcn_scope.dart';
@@ -12,7 +17,7 @@ import '../../../../../widgets/shadcn/defensys_workflow_widgets.dart';
 Future<void> showScheduleManager(
   BuildContext context, {
   Map<String, dynamic>? schedule,
-  String scope = 'semester',
+  String scope = 'session',
   String action = 'edit',
   String tab = 'panel',
   String defenseType = 'capstone',
@@ -70,7 +75,7 @@ class ScheduleManagerDialog extends ConsumerStatefulWidget {
   const ScheduleManagerDialog({
     super.key,
     this.schedule,
-    this.initialScope = 'semester',
+    this.initialScope = 'session',
     this.initialAction = 'edit',
     this.initialTab = 'panel',
     this.defenseType = 'capstone',
@@ -83,11 +88,15 @@ class ScheduleManagerDialog extends ConsumerStatefulWidget {
 }
 
 class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
+  bool get _demo => widget.schedule?['activity_type'] == 're_demo';
   late String _scope = widget.initialScope,
       _action = widget.initialAction,
       _tab = widget.initialTab,
       _type = widget.schedule?['scope'] ?? widget.defenseType;
   String? _stage, _section, _session;
+  late bool _choosing = widget.schedule == null;
+  String _selectionSearch = '';
+  final _scroll = ScrollController();
   final _faculty = _RosterDraft(), _external = _RosterDraft();
   String _pool = 'faculty', _status = 'paused', _shiftDirection = 'later';
   final _room = TextEditingController(),
@@ -153,6 +162,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
     }
     return e['can_edit'] != false && e['status'] == 'scheduled';
   }
+
   List<Map<String, dynamic>> get _timingProtected => _scopeEntries
       .where((e) => _editable(e) && e['can_reschedule'] == false)
       .toList();
@@ -217,6 +227,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     for (final c in [_room, _shift, _reason, _startTime]) {
       c.dispose();
     }
@@ -233,6 +244,38 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       final data = await ref
           .read(defenseBoardProvider.notifier)
           .managementContext();
+      if (_demo) {
+        final response = await ref
+            .read(authenticatedHttpClientProvider)
+            .get(
+              Uri.parse(
+                '${ApiConfig.baseUrl}/defense/re-demos/${widget.schedule!['re_demo_id']}/',
+              ),
+            );
+        final body = jsonDecode(response.body) as Map;
+        if (response.statusCode != 200) {
+          throw Exception(body['detail'] ?? 'Unable to load the schedule.');
+        }
+        final item = Map<String, dynamic>.from(body['appointment'] as Map);
+        data['entries'] = [
+          {
+            ...widget.schedule!,
+            ...item,
+            'id': widget.schedule!['id'],
+            'date': item['scheduled_date'],
+            'panelist_ids': (item['panelists'] as List)
+                .whereType<Map>()
+                .map((p) => p['id'])
+                .toList(),
+            'chair_panelist_id': item['chair_id'],
+            'documenter_id': item['documenter_id'],
+            'external_evaluator_ids':
+                widget.schedule!['external_evaluator_ids'] ?? [],
+            'can_edit': item['status'] == 'scheduled',
+            'can_reschedule': item['status'] == 'scheduled',
+          },
+        ];
+      }
       if (!mounted) return;
       setState(() {
         _context = data;
@@ -263,6 +306,15 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
     _reviewData = null;
     _error = null;
   });
+
+  void _resetScroll() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+  });
+
+  void _chooseSchedules() {
+    _change(() => _choosing = true);
+    _resetScroll();
+  }
 
   List<int> _resultIds(
     Map<String, dynamic> e,
@@ -344,8 +396,10 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       'reason': _reason.text.trim(),
       if (_continuing && _action == 'edit' && _type == 'capstone') ...{
         'assignment_scope': 'continuing',
-        'expected_assignment_revisions': {for (final e in _affected)
-          '${e['team_id']}': e['continuing_assignment_revision']},
+        'expected_assignment_revisions': {
+          for (final e in _affected)
+            '${e['team_id']}': e['continuing_assignment_revision'],
+        },
       },
       'empty_only': _eligibleOnly,
       if (_action != 'delete') 'changes': changes,
@@ -383,6 +437,58 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
     }
     if (_action == 'delete') {
       setState(() => _review = true);
+      _resetScroll();
+      return;
+    }
+    if (_demo) {
+      final entry = _affected.single;
+      setState(() {
+        _reviewData = {
+          'updated': 1,
+          'unchanged': 0,
+          'entries': [
+            {
+              'team_name': entry['team_name'],
+              'will_change': true,
+              'changes': [
+                if (_roomChanged)
+                  {
+                    'label': 'Room',
+                    'before': entry['room'],
+                    'after': _room.text.trim(),
+                  },
+                if (_timeChanged)
+                  {
+                    'label': 'Schedule',
+                    'before':
+                        '${entry['scheduled_date']} ${entry['start_time']}',
+                    'after':
+                        '${DateFormat('yyyy-MM-dd').format(_date!)} ${_startTime.text.trim()}',
+                  },
+                if (_faculty.changes != null)
+                  {
+                    'label': 'Panel',
+                    'before': _ids(
+                      entry['panelist_ids'],
+                    ).map(_person).join(', '),
+                    'after': _resultIds(
+                      entry,
+                      _faculty,
+                      'panelist_ids',
+                    ).map(_person).join(', '),
+                  },
+                if (_action == 'status')
+                  {
+                    'label': 'Status',
+                    'before': entry['operation_state'],
+                    'after': _status,
+                  },
+              ],
+            },
+          ],
+        };
+        _review = true;
+      });
       return;
     }
     setState(() {
@@ -398,6 +504,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           _reviewData = review;
           _review = true;
         });
+        _resetScroll();
       }
     } catch (e) {
       if (mounted) {
@@ -414,6 +521,65 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       _error = null;
     });
     try {
+      if (_demo) {
+        final entry = _affected.single;
+        final ids = _resultIds(entry, _faculty, 'panelist_ids');
+        var chair = _id(entry['chair_panelist_id']);
+        if (_faculty.chair != null) chair = _faculty.chair;
+        if (_faculty.action == 'replace' && _faculty.departing == chair) {
+          chair = _faculty.replacement;
+        }
+        final response = await ref
+            .read(authenticatedHttpClientProvider)
+            .post(
+              Uri.parse(
+                '${ApiConfig.baseUrl}/defense/re-demos/${widget.schedule!['re_demo_id']}/operate/',
+              ),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'revision': entry['revision'],
+                'reason': _reason.text.trim(),
+                'action': _action == 'status'
+                    ? switch (_status) {
+                        'cancelled' => 'cancel',
+                        'normal' => 'resume',
+                        'postponed' => 'postpone',
+                        'no_show' => 'no_show',
+                        _ => 'pause',
+                      }
+                    : 'reschedule',
+                if (_action != 'status') ...{
+                  'scheduled_date': DateFormat('yyyy-MM-dd').format(_date!),
+                  'start_time': _startTime.text.trim(),
+                  'slot_duration': entry['slot_duration'],
+                  'room': _room.text.trim(),
+                  'panelist_ids': ids,
+                  'chair_id': chair,
+                  'documenter_id': _documenterChanged
+                      ? _documenter
+                      : entry['documenter_id'],
+                },
+              }),
+            );
+        if (response.statusCode != 200) {
+          final body = jsonDecode(response.body) as Map;
+          throw Exception(body['detail'] ?? 'Unable to update this schedule.');
+        }
+        ref.read(dataRefreshProvider.notifier).markChanged(const [
+          DataArea.dashboard,
+          DataArea.scheduler,
+          DataArea.defenseBoard,
+          DataArea.teams,
+          DataArea.audit,
+        ]);
+        if (mounted) {
+          setState(() {
+            _success = true;
+            _result = {'updated': 1, 'unchanged': 0};
+          });
+        }
+        return;
+      }
       final result = await ref
           .read(defenseBoardProvider.notifier)
           .operation(_payload(_action == 'delete' ? 'delete' : 'update'));
@@ -422,6 +588,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           _result = result;
           _success = true;
         });
+        _resetScroll();
       }
     } catch (e) {
       if (mounted) {
@@ -474,6 +641,13 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       ),
     ),
   );
+  Map<String, Map<String, dynamic>> _pickerPeople({bool external = false}) => {
+    for (final p in _maps(
+      _context?[external ? 'external_evaluators' : 'faculty'],
+    ))
+      '${p['id']}': {...p, if (external) 'is_external': true},
+  };
+
   Widget _personRow(
     int id,
     String indicator, {
@@ -488,9 +662,17 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
     ),
     child: Row(
       children: [
-        const Icon(LucideIcons.userRound, size: 16),
-        const SizedBox(width: 8),
-        Expanded(child: Text(_person(id, external: external))),
+        Expanded(
+          child: PersonRow(
+            person:
+                _pickerPeople(external: external)['$id'] ??
+                {
+                  'id': id,
+                  'name': _person(id, external: external),
+                  'is_external': external,
+                },
+          ),
+        ),
         const SizedBox(width: 6),
         _badge(indicator, removed: indicator == 'Will be removed'),
         if (undo != null)
@@ -521,6 +703,14 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
   );
 
   Widget _scopeControls() {
+    if (_demo) return const Text('This re-demo session');
+    final matches = _typed
+        .where(
+          (e) => '${e['team_name']} ${e['stage_label']} ${e['room']}'
+              .toLowerCase()
+              .contains(_selectionSearch.toLowerCase()),
+        )
+        .toList();
     final stages = {
       for (final e in _typed) _stageKey(e): '${e['stage_label']}',
     };
@@ -535,7 +725,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       sessions.putIfAbsent(
         key,
         () =>
-            '${e['stage_label']} · ${e['date']} · ${e['room']} · ${_time(e['start_time'])}',
+            '${e['stage_label']} · ${_readableDate(e['date'])} · ${_time(e['start_time'])} · ${e['room']}',
       );
     }
     return Column(
@@ -601,9 +791,6 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
               _eligibleOnly = false;
               _excludeTiming = false;
               _showSelection = v == 'selected';
-              if (v == 'selected' && _selected.isEmpty) {
-                _selected.addAll(_typed.map((e) => _id(e['id'])!));
-              }
               if (v != 'schedule' &&
                   _room.text.trim() == widget.schedule?['room']) {
                 _room.clear();
@@ -636,7 +823,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
             onChanged: (v) => _change(() => _session = v),
           ),
         Text(
-          '${_scopeEntries.length} defenses · ${_scopeEntries.map((e) => e['session_id']).toSet().length} sessions · Active semester only',
+          '${_scopeEntries.length} ${_scopeEntries.length == 1 ? 'defense' : 'defenses'} · ${_scopeEntries.map((e) => e['session_id']).toSet().length} ${_scopeEntries.map((e) => e['session_id']).toSet().length == 1 ? 'session' : 'sessions'} · Active semester only',
           style: TextStyle(
             fontSize: 12,
             color: DefensysTokens.textSecondaryOf(context),
@@ -644,7 +831,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Board search and filters do not limit this selection.',
+          'Choose here independently of the board filters.',
           style: TextStyle(fontSize: 12),
         ),
         if (_scope == 'selected') ...[
@@ -658,7 +845,23 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
             ),
           ),
           if (_showSelection)
-            ..._typed.map(
+            ShadInput(
+              key: const ValueKey('manager-selection-search'),
+              placeholder: const Text('Search teams, stages or rooms'),
+              leading: const Icon(LucideIcons.search, size: 16),
+              onChanged: (value) => _change(() => _selectionSearch = value),
+            ),
+          const SizedBox(height: 12),
+          if (_showSelection && matches.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 12),
+              child: Text(
+                'No teams match your search.',
+                style: TextStyle(fontSize: 12),
+              ),
+            ),
+          if (_showSelection)
+            ...matches.map(
               (e) => Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: ShadCheckbox(
@@ -732,9 +935,9 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           value: _pool,
           searchable: false,
           enabled: !_busy,
-          options: const {
+          options: {
             'faculty': 'Faculty panel',
-            'external': 'External evaluators',
+            if (!_demo) 'external': 'External evaluators',
           },
           onChanged: (v) => _change(() => _pool = v),
         ),
@@ -754,6 +957,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         if (draft.action == 'add') ...[
           WorkflowSelect(
             key: ValueKey('manager-add-$_pool-${draft.added.join('-')}'),
+            people: _pickerPeople(external: external),
             label: 'Add panelist',
             placeholder: 'Search and add a panelist',
             enabled: !_busy,
@@ -782,6 +986,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         ],
         if (['remove', 'replace'].contains(draft.action)) ...[
           WorkflowSelect(
+            people: _pickerPeople(external: external),
             label: draft.action == 'replace'
                 ? 'Panelist to replace'
                 : 'Panelist to remove',
@@ -803,6 +1008,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
             ),
           if (draft.action == 'replace') ...[
             WorkflowSelect(
+              people: _pickerPeople(external: external),
               label: 'Replacement panelist',
               value: draft.replacement?.toString(),
               enabled: !_busy,
@@ -825,6 +1031,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
                 (e) => _id(e['chair_panelist_id']) == draft.departing,
               ))
             WorkflowSelect(
+              people: _pickerPeople(external: external),
               label: 'New panel chair',
               value: draft.chair?.toString(),
               enabled: !_busy,
@@ -840,6 +1047,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         ],
         if (draft.action == 'chair') ...[
           WorkflowSelect(
+            people: _pickerPeople(external: external),
             label: 'New panel chair',
             value: draft.chair?.toString(),
             enabled: !_busy,
@@ -917,6 +1125,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       if (_tab == 'panel') _panelForm(),
       if (_tab == 'documenter')
         WorkflowSelect(
+          people: _pickerPeople(),
           label: 'Documenter',
           value: _documenterChanged
               ? (_documenter?.toString() ?? 'none')
@@ -924,7 +1133,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           enabled: !_busy,
           options: {
             'keep': 'Keep existing documenters',
-            'none': 'Unassigned',
+            if (!_demo) 'none': 'Unassigned',
             for (final p in _maps(_context?['faculty']))
               if (!_affected.any(
                 (e) =>
@@ -974,9 +1183,17 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           label: 'Defense date',
           child: ShadDatePicker(
             selected: _date,
-            fromMonth: SemesterCalendarWindow.fromMap(widget.schedule ?? _context?['active_semester'])?.start,
-            toMonth: SemesterCalendarWindow.fromMap(widget.schedule ?? _context?['active_semester'])?.end,
-            selectableDayPredicate: (date) => SemesterCalendarWindow.fromMap(widget.schedule ?? _context?['active_semester'])?.contains(date) ?? false,
+            fromMonth: SemesterCalendarWindow.fromMap(
+              widget.schedule ?? _context?['active_semester'],
+            )?.start,
+            toMonth: SemesterCalendarWindow.fromMap(
+              widget.schedule ?? _context?['active_semester'],
+            )?.end,
+            selectableDayPredicate: (date) =>
+                SemesterCalendarWindow.fromMap(
+                  widget.schedule ?? _context?['active_semester'],
+                )?.contains(date) ??
+                false,
             enabled: !_busy,
             closeOnSelection: true,
             allowDeselection: false,
@@ -1094,31 +1311,21 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
     ],
   );
   List<Widget> _form() => [
-    ShadTabs<String>(
+    WorkflowSelect(
+      label: 'What would you like to do?',
       value: _action,
-      scrollable: true,
-      tabBarAlignment: Alignment.centerLeft,
-      gap: 0,
+      searchable: false,
+      enabled: !_busy,
       onChanged: (v) => _change(() {
         _action = v;
         _eligibleOnly = false;
       }),
-      tabs: [
-        for (final e in const {
-          'edit': 'Edit schedules',
-          'status': 'Change status',
-          'delete': 'Delete schedules',
-        }.entries)
-          ShadTab(
-            value: e.key,
-            enabled: !_busy,
-            content: const SizedBox.shrink(),
-            child: Text(e.value),
-          ),
-      ],
+      options: {
+        'edit': 'Edit schedules',
+        'status': 'Change status',
+        if (!_demo) 'delete': 'Delete schedules',
+      },
     ),
-    const SizedBox(height: 16),
-    _scopeControls(),
     if (_action == 'edit' && _affected.isNotEmpty) _editForm(),
     if (_action == 'delete') _deleteForm(),
     if (_action == 'status' && _affected.isNotEmpty) ...[
@@ -1147,13 +1354,29 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         message: 'Choose a scope containing defenses that can be changed.',
       ),
     const SizedBox(height: 16),
-    if (_action == 'edit' && _type == 'capstone' && _affected.isNotEmpty) ...[
-      ShadCheckbox(value: _continuing, enabled: !_busy && _affected.every((e) => e['continuing_assignment_revision'] != null),
+    if (_action == 'edit' &&
+        _type == 'capstone' &&
+        !_demo &&
+        _affected.isNotEmpty &&
+        (_faculty.changes != null ||
+            _external.changes != null ||
+            _documenterChanged)) ...[
+      ShadCheckbox(
+        value: _continuing,
+        enabled:
+            !_busy &&
+            _affected.every((e) => e['continuing_assignment_revision'] != null),
         onChanged: (value) => _change(() => _continuing = value),
-        label: const Text('Apply these people changes to this and future stages')),
+        label: const Text(
+          'Apply these people changes to this and future stages',
+        ),
+      ),
       const SizedBox(height: 8),
-      Text(_continuing ? 'The explicit changes also update each selected project’s continuing assignment.'
-        : 'This defense only. Later stages retain the continuing panel and documenter.'),
+      Text(
+        _continuing
+            ? 'The explicit changes also update each selected project’s continuing assignment.'
+            : 'Leave off to keep later stages unchanged.',
+      ),
       const SizedBox(height: 16),
     ],
     if ((_action != 'delete' && _affected.isNotEmpty) ||
@@ -1171,6 +1394,192 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
           onChanged: (_) => _change(() {}),
           placeholder: const Text('Explain what changed and why.'),
         ),
+      ),
+    if (!_canReview && _affected.isNotEmpty)
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text(
+          _action == 'edit' && _pending == 0
+              ? 'Make a change above to continue.'
+              : _reason.text.trim().length < 5
+              ? 'Add a reason of at least 5 characters to continue.'
+              : 'Resolve the highlighted requirements to continue.',
+          style: TextStyle(
+            fontSize: 12,
+            color: DefensysTokens.textSecondaryOf(context),
+          ),
+        ),
+      ),
+  ];
+
+  String _readableDate(dynamic value) {
+    final date = DateTime.tryParse('$value');
+    return date == null
+        ? '${value ?? 'Date unavailable'}'
+        : DateFormat('d MMM y').format(date);
+  }
+
+  Widget _selectionSummary() => Container(
+    key: const ValueKey('manager-selection-summary'),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: DefensysTokens.surfaceHigherOf(context),
+      borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(LucideIcons.calendarDays, size: 18),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _scopeLabel,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${_scopeEntries.length} ${_scopeEntries.length == 1 ? 'defense' : 'defenses'} selected',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: DefensysTokens.textSecondaryOf(context),
+                ),
+              ),
+              if (_scope == 'session' && _scopeEntries.isNotEmpty)
+                Text(
+                  '${_readableDate(_scopeEntries.first['date'])} · ${_scopeEntries.map((e) => e['room']).toSet().join(', ')}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: DefensysTokens.textSecondaryOf(context),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        ShadButton.ghost(
+          key: const ValueKey('manager-change-selection'),
+          enabled: !_busy,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          onPressed: _chooseSchedules,
+          child: const Text('Change'),
+        ),
+      ],
+    ),
+  );
+
+  Widget _steps() => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Wrap(
+      spacing: 18,
+      runSpacing: 10,
+      children: [
+        for (final step in const {
+          0: 'Choose schedules',
+          1: 'Make changes',
+          2: 'Review',
+        }.entries)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color:
+                      (_choosing
+                              ? 0
+                              : _review
+                              ? 2
+                              : 1) ==
+                          step.key
+                      ? DefensysTokens.maroonOf(context)
+                      : DefensysTokens.surfaceHigherOf(context),
+                ),
+                child: Text(
+                  '${step.key + 1}',
+                  style: TextStyle(
+                    fontFamily: DefensysTokens.fontFamilyInter,
+                    fontSize: 11,
+                    color:
+                        (_choosing
+                                ? 0
+                                : _review
+                                ? 2
+                                : 1) ==
+                            step.key
+                        ? Colors.white
+                        : DefensysTokens.textSecondaryOf(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                step.value,
+                style: TextStyle(
+                  fontFamily: DefensysTokens.fontFamilyInter,
+                  fontSize: 12,
+                  fontWeight:
+                      (_choosing
+                              ? 0
+                              : _review
+                              ? 2
+                              : 1) ==
+                          step.key
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                  color: DefensysTokens.textPrimaryOf(context),
+                ),
+              ),
+            ],
+          ),
+      ],
+    ),
+  );
+
+  List<Widget> _selectionContent() => [
+    _scopeControls(),
+    if (_scope != 'selected') ...[
+      Text(
+        'Selected defenses',
+        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 8),
+      for (final e in _scopeEntries)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${e['team_name']}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '${e['stage_label']} · ${_readableDate(e['date'])} · ${_time(e['start_time'])} · ${e['room']}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: DefensysTokens.textSecondaryOf(context),
+                ),
+              ),
+            ],
+          ),
+        ),
+    ],
+    if (_scopeEntries.isEmpty)
+      const WorkflowNotice(
+        title: 'No defenses selected',
+        message: 'Choose another scope or select at least one defense.',
       ),
   ];
   List<Widget> _reviewContent() => [
@@ -1220,8 +1629,11 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
       ),
     const SizedBox(height: 12),
     if (_continuing && _action == 'edit' && _type == 'capstone') ...[
-      WorkflowNotice(title: 'This and future stages', message:
-        '${_maps(_reviewData?['continuing_assignments']).length} ongoing project assignments will receive these explicit people changes.'),
+      WorkflowNotice(
+        title: 'This and future stages',
+        message:
+            '${_maps(_reviewData?['continuing_assignments']).length} ongoing project assignments will receive these explicit people changes.',
+      ),
       const SizedBox(height: 12),
     ],
     Text('Reason: ${_reason.text.trim()}'),
@@ -1233,8 +1645,11 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
   ];
   @override
   Widget build(BuildContext context) => DefensysShadcnScope(
+    maroonActions: true,
+    neutralActionText: true,
     child: ShadDialog(
-      constraints: const BoxConstraints(maxWidth: 720),
+      scrollable: false,
+      constraints: const BoxConstraints(maxWidth: 800),
       title: Text(
         _success
             ? 'Changes saved'
@@ -1243,7 +1658,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
             : 'Manage schedules',
       ),
       description: Text(
-        '${_context?['active_semester']?['display_name'] ?? 'Active semester'} · ${_type == 'pit' ? 'PIT' : 'Capstone'}\n$_scopeLabel · ${_affected.length} defenses',
+        '${_context?['active_semester']?['display_name'] ?? 'Active semester'} · ${_type == 'pit' ? 'PIT' : 'Capstone'}',
       ),
       actions: [
         if (_success)
@@ -1265,13 +1680,26 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
                 : () {
                     if (_review) {
                       setState(() => _review = false);
+                      _resetScroll();
+                    } else if (!_choosing) {
+                      _chooseSchedules();
                     } else {
                       Navigator.pop(context);
                     }
                   },
-            child: Text(_review ? 'Back' : 'Close'),
+            child: Text(_review || !_choosing ? 'Back' : 'Close'),
           ),
-          if (_action != 'delete' || _eligible > 0)
+          if (_choosing)
+            ShadButton(
+              key: const ValueKey('manager-continue'),
+              enabled: !_busy && _scopeEntries.isNotEmpty,
+              onPressed: () {
+                _change(() => _choosing = false);
+                _resetScroll();
+              },
+              child: const Text('Continue'),
+            )
+          else if (_action != 'delete' || _eligible > 0)
             ShadButton(
               enabled:
                   !_busy &&
@@ -1300,7 +1728,7 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
         ],
       ],
       child: SizedBox(
-        width: 660,
+        width: 740,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxHeight: MediaQuery.sizeOf(context).height * .66,
@@ -1310,37 +1738,56 @@ class _ScheduleManagerDialogState extends ConsumerState<ScheduleManagerDialog> {
                   height: 140,
                   label: 'Loading schedule management…',
                 )
-              : SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (_error != null)
-                        WorkflowNotice(
-                          title: 'Check this change',
-                          message: _error!,
-                          error: true,
-                        ),
-                      if (_success) ...[
-                        const Icon(LucideIcons.circleCheck, size: 34),
-                        const SizedBox(height: 12),
-                        Text(
-                          _action == 'delete'
-                              ? '${_result?['deleted']} schedules deleted · ${_result?['protected'] ?? 0} protected schedules kept'
-                              : '${_result?['updated']} defenses updated · ${_result?['unchanged'] ?? 0} unchanged',
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'The audit history is saved. Updated sessions show a View changes shortcut.',
-                        ),
-                      ] else if (_context != null)
-                        ...(_review ? _reviewContent() : _form()),
-                      if (_context == null && !_busy)
-                        ShadButton.outline(
-                          onPressed: _load,
-                          child: const Text('Try again'),
-                        ),
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (!_success) _steps(),
+                    if (!_success && !_choosing && !_review) ...[
+                      _selectionSummary(),
+                      const SizedBox(height: 16),
                     ],
-                  ),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        controller: _scroll,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (_error != null)
+                              WorkflowNotice(
+                                title: 'Check this change',
+                                message: _error!,
+                                error: true,
+                              ),
+                            if (_success) ...[
+                              const Icon(LucideIcons.circleCheck, size: 34),
+                              const SizedBox(height: 12),
+                              Text(
+                                _action == 'delete'
+                                    ? '${_result?['deleted']} schedules deleted · ${_result?['protected'] ?? 0} protected schedules kept'
+                                    : '${_result?['updated']} defenses updated · ${_result?['unchanged'] ?? 0} unchanged',
+                              ),
+                              const SizedBox(height: 12),
+                              const Text(
+                                'The audit history is saved. Updated sessions show a View changes shortcut.',
+                              ),
+                            ] else if (_context != null) ...[
+                              ...(_choosing
+                                  ? _selectionContent()
+                                  : _review
+                                  ? _reviewContent()
+                                  : _form()),
+                            ],
+                            if (_context == null && !_busy)
+                              ShadButton.outline(
+                                onPressed: _load,
+                                child: const Text('Try again'),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
         ),
       ),

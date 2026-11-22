@@ -1,3 +1,4 @@
+import '../pickers/person_row.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -52,12 +53,14 @@ class WorkflowSelect extends StatefulWidget {
     this.placeholder = 'Choose an option',
     this.enabled = true,
     this.searchable = true,
+    this.people = const {},
   });
   final String label;
   final Map<String, String> options;
   final String? value;
   final String placeholder;
   final bool enabled, searchable;
+  final Map<String, Map<String, dynamic>> people;
   final ValueChanged<String> onChanged;
 
   @override
@@ -73,24 +76,43 @@ class _WorkflowSelectState extends State<WorkflowSelect> {
     child: LayoutBuilder(
       builder: (context, constraints) {
         final options = widget.options.entries
-            .where((option) => option.value.toLowerCase().contains(_search))
+            .where(
+              (option) =>
+                  '${option.value} ${personDetails(widget.people[option.key] ?? {}) ?? ''}'
+                      .toLowerCase()
+                      .contains(_search),
+            )
             .map(
               (option) => ShadOption<String>(
                 value: option.key,
-                child: Text(
-                  option.value,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
+                child: widget.people.containsKey(option.key)
+                    ? SizedBox(
+                        width: (constraints.maxWidth - 64)
+                            .clamp(40, double.infinity)
+                            .toDouble(),
+                        child: PersonRow(person: widget.people[option.key]!),
+                      )
+                    : Text(
+                        option.value,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
               ),
             )
             .toList();
         final width = constraints.maxWidth;
         final key = ValueKey('${widget.label}-${widget.value}');
-        Widget selected(BuildContext context, String value) => Text(
-          widget.options[value] ?? value,
-          overflow: TextOverflow.ellipsis,
-        );
+        Widget selected(BuildContext context, String value) =>
+            widget.people.containsKey(value)
+            ? SizedBox(
+                width: (width - 64).clamp(40, double.infinity).toDouble(),
+                child: PersonRow(person: widget.people[value]!, compact: true),
+              )
+            : Text(
+                widget.options[value] ?? value,
+                overflow: TextOverflow.ellipsis,
+              );
+
         void changed(String? value) {
           if (value != null && widget.options.containsKey(value)) {
             widget.onChanged(value);
@@ -110,7 +132,12 @@ class _WorkflowSelectState extends State<WorkflowSelect> {
                 clearSearchOnClose: true,
                 onSearchChanged: (value) =>
                     setState(() => _search = value.toLowerCase()),
-                options: options,
+                options: widget.people.isEmpty ? options : null,
+                optionsBuilder: widget.people.isEmpty
+                    ? null
+                    : (_, index) => options[index],
+                itemCount: options.length,
+                shrinkWrap: true,
                 selectedOptionBuilder: selected,
                 onChanged: changed,
               )
@@ -121,7 +148,12 @@ class _WorkflowSelectState extends State<WorkflowSelect> {
                 minWidth: width,
                 maxWidth: width,
                 placeholder: Text(widget.placeholder),
-                options: options,
+                options: widget.people.isEmpty ? options : null,
+                optionsBuilder: widget.people.isEmpty
+                    ? null
+                    : (_, index) => options[index],
+                itemCount: options.length,
+                shrinkWrap: true,
                 selectedOptionBuilder: selected,
                 onChanged: changed,
               );

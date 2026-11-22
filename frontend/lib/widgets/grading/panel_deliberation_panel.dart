@@ -10,7 +10,6 @@ import '../../services/authenticated_client.dart';
 import '../../theme/defensys_tokens.dart';
 import '../../toasts/feedback_toast.dart';
 import '../../utils/operation_request_id.dart';
-import '../defense/re_demo_workspace.dart';
 import '../shadcn/defensys_shadcn_scope.dart';
 
 class DefenseDecisionSummary extends StatelessWidget {
@@ -40,30 +39,67 @@ class DefenseDecisionSummary extends StatelessWidget {
         const SizedBox(height: 10),
         if ('${decision['selected_title'] ?? ''}'.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Text('Selected concept: ${decision['selected_title']}'),
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Selected concept',
+                  style: DefensysTokens.caption.copyWith(
+                    color: DefensysTokens.textSecondaryOf(context),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${decision['selected_title']}',
+                  style: DefensysTokens.body.copyWith(
+                    color: DefensysTokens.textPrimaryOf(context),
+                  ),
+                ),
+              ],
+            ),
           ),
         for (final area in areas)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(child: Text('${area['label']}')),
-                    Expanded(
-                      child: Text(
-                        severities[area['severity']] ?? 'Not recorded',
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                color: DefensysTokens.backgroundOf(context),
+                borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+                border: Border.all(color: DefensysTokens.borderOf(context)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 16,
+                    runSpacing: 6,
+                    children: [
+                      Text(
+                        '${area['label']}',
+                        style: DefensysTokens.body.copyWith(
+                          color: DefensysTokens.textPrimaryOf(context),
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
+                      Text(
+                        severities[area['severity']] ?? 'Not recorded',
+                        style: DefensysTokens.caption.copyWith(
+                          color: DefensysTokens.textSecondaryOf(context),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if ('${area['instructions'] ?? ''}'.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text('${area['instructions']}'),
                   ],
-                ),
-                if ('${area['instructions'] ?? ''}'.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text('${area['instructions']}'),
                 ],
-              ],
+              ),
             ),
           ),
         if ('${decision['reason'] ?? ''}'.isNotEmpty) ...[
@@ -466,17 +502,6 @@ class _PanelDeliberationPanelState
                   DefenseDecisionSummary(
                     decision: Map<String, dynamic>.from(official),
                   ),
-                  if (official['re_demo_required'] == true) ...[
-                    const SizedBox(height: 14),
-                    ShadButton.outline(
-                      onPressed: () => showReDemoWorkspace(
-                        context,
-                        sourceScheduleId: (_grade['schedule_id'] as num)
-                            .toInt(),
-                      ),
-                      child: const Text('Re-demo requirements & schedule'),
-                    ),
-                  ],
                 ],
               )
             : const Text('Awaiting the documenter’s recorded panel outcome.'),
@@ -540,16 +565,6 @@ class _PanelDeliberationPanelState
                   }
                 }),
                 child: const Text('Request decision amendment'),
-              ),
-            ],
-            if (official['re_demo_required'] == true) ...[
-              const SizedBox(height: 14),
-              ShadButton.outline(
-                onPressed: () => showReDemoWorkspace(
-                  context,
-                  sourceScheduleId: (_grade['schedule_id'] as num).toInt(),
-                ),
-                child: const Text('Re-demo requirements & schedule'),
               ),
             ],
           ] else ...[

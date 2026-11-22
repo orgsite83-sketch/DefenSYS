@@ -80,6 +80,7 @@ class PitLeadCohortState {
 }
 
 class PitLeadCohortNotifier extends Notifier<PitLeadCohortState> {
+  String? _rolloverPreviewToken;
   int _fetchRevision = 0;
   AuthenticatedHttpClient get _client =>
       ref.read(authenticatedHttpClientProvider);
@@ -178,6 +179,7 @@ class PitLeadCohortNotifier extends Notifier<PitLeadCohortState> {
   }
 
   Future<Map<String, dynamic>?> fetchRolloverPreview() async {
+    _rolloverPreviewToken = null;
     state = state.copyWith(isSaving: true, clearError: true);
 
     try {
@@ -188,8 +190,10 @@ class PitLeadCohortNotifier extends Notifier<PitLeadCohortState> {
       );
 
       if (response.statusCode == 200) {
+        final payload = Map<String, dynamic>.from(jsonDecode(response.body));
+        _rolloverPreviewToken = payload['preview_token']?.toString();
         state = state.copyWith(isSaving: false, clearError: true);
-        return Map<String, dynamic>.from(jsonDecode(response.body));
+        return payload;
       }
 
       state = state.copyWith(
@@ -209,7 +213,7 @@ class PitLeadCohortNotifier extends Notifier<PitLeadCohortState> {
     try {
       final response = await _client.post(
         Uri.parse('${ApiConfig.dashboardsUrl}/pit-lead/cohort/rollover/'),
-        body: jsonEncode(const {}),
+        body: jsonEncode({'preview_token': _rolloverPreviewToken}),
       );
 
       if (response.statusCode == 200 || response.statusCode == 201) {

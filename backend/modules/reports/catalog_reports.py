@@ -366,7 +366,7 @@ BUILDERS = {'concept-projects': concept_projects, 'academic-periods': academic_p
 
 
 def validate_filters(params):
-    for key in ('semester_id', 'rubric_id', 'team_id', 'student_id', 'stage_id', 'grade_id', 'pit_event_config_id'):
+    for key in ('semester_id', 'rubric_id', 'team_id', 'student_id', 'stage_id', 'grade_id', 'pit_event_config_id', 'session_anchor_id'):
         value = params.get(key)
         if value and (not value.isdigit() or int(value) < 1):
             raise ValidationError({key: 'Choose a valid record.'})

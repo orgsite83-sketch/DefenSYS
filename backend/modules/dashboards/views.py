@@ -16,7 +16,7 @@ from user_management.permissions import (
     IsStudentRole,
 )
 
-from academic_period_management.models import SchoolYear, Semester
+from academic_period_management.models import Semester
 from academic_period_management.calendar import schedule_time_payload
 from academic_period_management.serializers import SemesterSerializer
 from academic_period_management.services import active_semester
@@ -41,7 +41,6 @@ from repository.project_archive.services import (
 from grading.rubrics.models import Rubric
 from user_management.models import PanelistEligibilityRequest, SectionInstructorAssignment
 from user_management.academic_records.models import StudentAcademicRecord
-from user_management.academic_records.rollover import next_academic_step
 from user_management.academic_records.serializers import StudentAcademicRecordSerializer
 from student_teams.models import StudentTeam, TeamMembership
 from student_teams.services import is_stage_ready, stage_readiness_candidates
@@ -168,14 +167,6 @@ class SchedulePlannerView(APIView):
                     'can_open': True, 'time_blocks': blocks,
                     'venues': [{'room': demo.room, 'time_blocks': blocks}]})
         return Response({'sessions': result})
-
-
-def _next_school_year_label(label):
-    try:
-        start, end = [int(part) for part in (label or '').split('-')]
-    except (TypeError, ValueError):
-        return ''
-    return f'{start + 1}-{end + 1}'
 
 
 def _humanize_action(action):
@@ -648,107 +639,6 @@ def _pit_lead_cohort_payload(user, *, search='', team_status='all', limit=None, 
     }
 
 
-def _pit_rollover_source_semester(user, pit_year, active_semester):
-    if not pit_year:
-        return None
-
-    active_records = StudentAcademicRecord.objects.filter(
-        year_level=pit_year,
-        semester=active_semester,
-    ) if active_semester else StudentAcademicRecord.objects.none()
-    if active_semester and active_records.exists():
-        return active_semester
-
-    latest_record = (
-        StudentAcademicRecord.objects.select_related('semester', 'semester__school_year')
-        .filter(year_level=pit_year)
-        .exclude(semester=active_semester)
-        .order_by('-semester__school_year__label', '-semester_id', '-created_at', '-id')
-        .first()
-    )
-    return latest_record.semester if latest_record else None
-
-
-def _pit_rollover_target_semester(source_semester, pit_year):
-    if source_semester is None or not pit_year:
-        return pit_year, None, None
-
-    target_year_level, target_label = next_academic_step(pit_year, source_semester.label)
-    if source_semester.label == Semester.FIRST:
-        target_school_year = source_semester.school_year
-    else:
-        target_school_year = SchoolYear.objects.filter(
-            label=_next_school_year_label(source_semester.school_year.label),
-        ).first()
-
-    target_semester = (
-        Semester.objects.select_related('school_year')
-        .filter(school_year=target_school_year, label=target_label)
-        .first()
-        if target_school_year
-        else None
-    )
-    return target_year_level, target_label, target_semester
-
-
-def _pit_rollover_preview_payload(user):
-    pit_year, active_semester = _pit_lead_scope(user)
-    source_semester = _pit_rollover_source_semester(user, pit_year, active_semester)
-    target_year_level, target_label, target_semester = _pit_rollover_target_semester(
-        source_semester,
-        pit_year,
-    )
-
-    rows = []
-    records = StudentAcademicRecord.objects.none()
-    if source_semester and pit_year:
-        records = (
-            StudentAcademicRecord.objects.select_related('student', 'semester', 'semester__school_year')
-            .filter(semester=source_semester, year_level=pit_year)
-            .order_by('student__last_name', 'student__first_name', 'student__username')
-        )
-
-    for record in records:
-        status_value = 'create'
-        reason = ''
-        if target_semester is None:
-            status_value = 'blocked'
-            reason = f'{target_label or "Target semester"} is not configured.'
-        elif StudentAcademicRecord.objects.filter(student=record.student, semester=target_semester).exists():
-            status_value = 'exists'
-            reason = 'Student already has a target-period record.'
-
-        rows.append({
-            'record': StudentAcademicRecordSerializer(record).data,
-            'target_year_level': target_year_level,
-            'target_semester_id': target_semester.id if target_semester else None,
-            'target_semester': target_semester.label if target_semester else target_label,
-            'target_display_semester': target_semester.display_name if target_semester else None,
-            'status': status_value,
-            'reason': reason,
-        })
-
-    return {
-        'pit_lead_year': pit_year,
-        'active_semester': SemesterSerializer(active_semester).data if active_semester else None,
-        'source_semester': SemesterSerializer(source_semester).data if source_semester else None,
-        'target_semester': SemesterSerializer(target_semester).data if target_semester else None,
-        'target_semester_label': target_label,
-        'target_year_level': target_year_level,
-        'is_capstone_intake': bool(
-            target_semester
-            and target_semester.capstone_program_phase == Semester.PHASE_CAPSTONE_1
-        ),
-        'rows': rows,
-        'counts': {
-            'all': len(rows),
-            'will_create': sum(1 for row in rows if row['status'] == 'create'),
-            'already_exists': sum(1 for row in rows if row['status'] == 'exists'),
-            'blocked': sum(1 for row in rows if row['status'] == 'blocked'),
-        },
-    }
-
-
 def _pit_lead_overview_payload(user, active_sem=None):
     pit_year = (getattr(user, 'pit_lead_year', None) or '').strip()
     if not getattr(user, 'is_pit_lead', False) or not pit_year:
@@ -763,16 +653,18 @@ def _pit_lead_overview_payload(user, active_sem=None):
         student_count = StudentAcademicRecord.objects.filter(
             semester=active_sem,
             year_level=pit_year,
+            student__is_active=True,
         ).values('student_id').distinct().count()
 
     pit_team_ids = list(pit_teams.values_list('id', flat=True))
     scheduled_events = DefenseSchedule.objects.filter(
         scope=DefenseSchedule.SCOPE_PIT,
+        semester=active_sem,
         team_id__in=pit_team_ids,
         status=DefenseSchedule.STATUS_SCHEDULED,
     ).count() if pit_team_ids else 0
 
-    grade_qs = TeamGrade.objects.filter(team_id__in=pit_team_ids) if pit_team_ids else TeamGrade.objects.none()
+    grade_qs = TeamGrade.objects.filter(team_id__in=pit_team_ids, semester=active_sem, scope=TeamGrade.SCOPE_PIT) if pit_team_ids else TeamGrade.objects.none()
     pending_grades = grade_review_queryset(grade_qs).exclude(status=TeamGrade.STATUS_PUBLISHED).count() if pit_team_ids else 0
     published_grades = grade_qs.filter(status=TeamGrade.STATUS_PUBLISHED).count() if pit_team_ids else 0
     alerts = []
@@ -804,6 +696,7 @@ def _pit_lead_overview_payload(user, active_sem=None):
     upcoming_schedules = (
         DefenseSchedule.objects.filter(
             scope=DefenseSchedule.SCOPE_PIT,
+            semester=active_sem,
             team_id__in=pit_team_ids,
             status=DefenseSchedule.STATUS_SCHEDULED,
         )
@@ -829,7 +722,10 @@ def _pit_lead_overview_payload(user, active_sem=None):
     ]
 
     # Stage readiness & pipeline distribution
-    active_stages = list(DefenseStage.objects.filter(is_active=True).order_by('display_order', 'id'))
+    from defense.scheduler.models import PitEventGradingConfig
+    active_stages = list(PitEventGradingConfig.objects.filter(
+        semester=active_sem, year_level=pit_year,
+    ).order_by('event_name', 'id')) if active_sem else []
     stage_distribution = []
     for stage in active_stages:
         count = pit_teams.filter(
@@ -837,7 +733,7 @@ def _pit_lead_overview_payload(user, active_sem=None):
         ).count()
         stage_distribution.append({
             'label': stage.label,
-            'code': stage.code,
+            'code': stage.event_code,
             'count': count,
         })
 
@@ -878,21 +774,34 @@ def _pit_lead_overview_payload(user, active_sem=None):
 
     # Action items for PIT Lead
     action_items = []
+    can_manage_active_pit = bool(
+        active_sem and pit_lead_operating_mode(user, active=active_sem) == 'active'
+    )
+    if can_manage_active_pit and not active_stages:
+        action_items.append({
+            'id': 'missing_pit_events',
+            'title': 'Configure a PIT event',
+            'description': f'Set the event, grading rubrics and required deliverables for {pit_year}.',
+            'severity': 'warning',
+            'target_section': 'pit_events',
+            'button_label': 'Configure event',
+        })
     unassigned_sections = [s for s in pit_sections if s not in assigned_sections]
-    if unassigned_sections:
+    if can_manage_active_pit and unassigned_sections:
         sec_count = len(unassigned_sections)
         action_items.append({
             'id': 'unassigned_instructors',
             'title': f'{sec_count} PIT {"Section needs" if sec_count == 1 else "Sections need"} an Instructor',
-            'description': 'Assign section instructors in PIT Instructors.',
+            'description': 'Select an instructor for each unassigned section.',
             'severity': 'warning',
             'target_section': 'pit_instructors',
-            'button_label': 'Assign',
+            'button_label': 'Assign instructors',
         })
 
     scheduled_pit_team_ids = set(
         DefenseSchedule.objects.filter(
             scope=DefenseSchedule.SCOPE_PIT,
+            semester=active_sem,
             team_id__in=pit_team_ids,
             status=DefenseSchedule.STATUS_SCHEDULED,
         ).values_list('team_id', flat=True)
@@ -912,14 +821,14 @@ def _pit_lead_overview_payload(user, active_sem=None):
         })
 
     unassigned_students = cohort_counts.get('unassigned', 0) if isinstance(cohort_counts, dict) else 0
-    if unassigned_students > 0:
+    if can_manage_active_pit and unassigned_students > 0:
         action_items.append({
             'id': 'unassigned_students',
             'title': f'{unassigned_students} {"Student" if unassigned_students == 1 else "Students"} Unassigned to Teams',
-            'description': f'Form new PIT teams or assign students in {pit_year} cohort.',
+            'description': f'Upload the {pit_year} team roster, review the preview and confirm the import.',
             'severity': 'warning',
-            'target_section': 'cohort',
-            'button_label': 'Form Teams',
+            'target_section': 'student_teams',
+            'button_label': 'Form teams',
         })
 
     if pending_grades > 0:
@@ -932,9 +841,10 @@ def _pit_lead_overview_payload(user, active_sem=None):
             'button_label': 'Review',
         })
 
-    # Recent activity
+    # Use the same authorization boundary as the lead's audit workspace.
+    from authentication_access_control.audit import pit_audit_logs_for_year
     recent_logs = (
-        SystemAuditLog.objects.select_related('actor')
+        pit_audit_logs_for_year(SystemAuditLog.objects.all(), pit_year).select_related('actor')
         .order_by('-created_at', '-id')[:8]
     )
     recent_activity = [
@@ -952,7 +862,26 @@ def _pit_lead_overview_payload(user, active_sem=None):
         for log in recent_logs
     ]
 
+    team_count = len(pit_team_ids)
+    scheduled_team_count = len(scheduled_pit_team_ids)
+    # Counts describe distinct teams; schedule/grade records retain explicit units.
+    workflow = [
+        {'title': 'Users', 'section': 'userManagement', 'value': student_count,
+         'label': 'Enrolled students'},
+        {'title': 'Event setup', 'section': 'defenseStages', 'value': len(active_stages),
+         'label': 'Configured PIT events'},
+        {'title': 'Teams', 'section': 'studentTeams', 'value': team_count,
+         'label': 'Active PIT teams'},
+        {'title': 'Scheduling', 'section': 'defenseBoardSchedules', 'value': scheduled_team_count,
+         'label': 'Teams scheduled'},
+        {'title': 'Results', 'section': 'gradeCenter', 'value': pending_grades,
+         'label': 'Grades to review'},
+    ]
     return {
+        'workflow': workflow,
+        'totals': {'pit': {'teams': team_count, 'ready': unscheduled_ready_count,
+                           'scheduled_teams': scheduled_team_count}},
+        'missing_instructors': teams_without_instructor,
         'stats': {
             'students_in_cohort': student_count,
             'pit_teams': pit_teams.count(),
@@ -1121,10 +1050,13 @@ class AdminDashboardView(APIView):
                 'count': count,
             })
 
-        ready_capstone_count = sum(
-            any(is_stage_ready(team, stage) for stage in active_stages)
-            for team in stage_readiness_candidates(schedulable_teams)
-        )
+        from defense.redemo.planning import ready_team_ids as ready_redemo_team_ids
+        ready_capstone_ids = {
+            team.pk for team in stage_readiness_candidates(schedulable_teams)
+            if any(is_stage_ready(team, stage) for stage in active_stages)
+        }
+        ready_capstone_ids.update(ready_redemo_team_ids(schedulable_teams, active_stages))
+        ready_capstone_count = len(ready_capstone_ids)
         teams_with_adviser = capstone_teams.filter(adviser__isnull=False).count()
         teams_without_adviser = capstone_teams.filter(adviser__isnull=True).count()
         capstone_teams_count = capstone_teams.count()
@@ -1263,14 +1195,16 @@ class AdminDashboardView(APIView):
                 'button_label': 'Assign',
             })
 
-        # Match scheduler eligibility, including approved re-defense attempts.
+        # Match scheduler eligibility, including re-defense and unbooked re-demo.
         # A retained endorsement is not a request to schedule an assessed team.
         unscheduled_ready_count = ready_capstone_count
         if unscheduled_ready_count > 0:
             action_items.append({
                 'id': 'unscheduled_ready_teams',
-                'title': f'{unscheduled_ready_count} Capstone {"Team" if unscheduled_ready_count == 1 else "Teams"} Ready for Defense',
-                'description': 'Deliverables verified. Review readiness queue to schedule.',
+                'title': f'{unscheduled_ready_count} Capstone {"Team" if unscheduled_ready_count == 1 else "Teams"} Ready to Schedule',
+                'description': 'Review the current readiness queue.',
+                'affected_count': unscheduled_ready_count,
+                'affected_unit': 'teams',
                 'category_label': 'READY TO SCHEDULE',
                 'severity': 'action',
                 'target_section': 'defenseBoardReadiness',
@@ -1394,61 +1328,17 @@ class PitLeadCohortRolloverPreviewView(APIView):
     permission_classes = [IsAuthenticated, IsPitLead]
 
     def get(self, request):
-        return Response(_pit_rollover_preview_payload(request.user))
+        from user_management.pit_enrollment import pit_rollover_preview
+        return Response(pit_rollover_preview(request.user))
 
 
 class PitLeadCohortRolloverConfirmView(APIView):
     permission_classes = [IsAuthenticated, IsPitLead]
 
     def post(self, request):
-        payload = _pit_rollover_preview_payload(request.user)
-        if payload['source_semester'] is None:
-            return Response(
-                {'detail': 'No source PIT cohort records are available for rollover.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        if payload['target_semester'] is None:
-            return Response(
-                {'detail': 'No valid target academic period is configured.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        target_semester = Semester.objects.get(pk=payload['target_semester']['id'])
-        target_year_level = payload['target_year_level']
-        created = []
-        skipped = []
-
-        source_record_ids = [
-            row['record']['id']
-            for row in payload['rows']
-            if row['status'] in {'create', 'exists'}
-        ]
-        records = (
-            StudentAcademicRecord.objects.select_related('student', 'semester', 'semester__school_year')
-            .filter(pk__in=source_record_ids)
-            .order_by('student__last_name', 'student__first_name', 'student__username')
-        )
-
-        for record in records:
-            if StudentAcademicRecord.objects.filter(
-                student=record.student,
-                semester=target_semester,
-            ).exists():
-                skipped.append({
-                    'record_id': record.id,
-                    'reason': 'duplicate',
-                })
-                continue
-
-            created.append(StudentAcademicRecord.objects.create(
-                student=record.student,
-                semester=target_semester,
-                year_level=target_year_level,
-                section=record.section,
-                action=StudentAcademicRecord.ACTION_PROMOTE,
-                rolled_from=record,
-            ))
-
+        from user_management.pit_enrollment import confirm_pit_rollover, pit_destination
+        created, skipped, _ = confirm_pit_rollover(request.user, request.data.get('preview_token'))
+        target_year_level, target_semester = pit_destination(request.user)
         return Response({
             'created': StudentAcademicRecordSerializer(created, many=True).data,
             'created_count': len(created),
@@ -1456,7 +1346,7 @@ class PitLeadCohortRolloverConfirmView(APIView):
             'skipped_count': len(skipped),
             'target_semester': SemesterSerializer(target_semester).data,
             'target_year_level': target_year_level,
-            'is_capstone_intake': payload['is_capstone_intake'],
+            'is_capstone_intake': False,
         }, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 

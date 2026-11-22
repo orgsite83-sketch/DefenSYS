@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/person_row.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -13,12 +14,14 @@ class _AdviserCandidate {
   final String? id;
   final String subtitle;
   final bool canAssign;
+  final Map<String, dynamic>? person;
 
   const _AdviserCandidate({
     required this.name,
     this.id,
     this.subtitle = '',
     this.canAssign = true,
+    this.person,
   });
 }
 
@@ -26,8 +29,14 @@ class _StudentCandidate {
   final String name;
   final String? id;
   final String subtitle;
+  final Map<String, dynamic>? person;
 
-  const _StudentCandidate({required this.name, this.id, this.subtitle = ''});
+  const _StudentCandidate({
+    required this.name,
+    this.id,
+    this.subtitle = '',
+    this.person,
+  });
 }
 
 /// Elevated Preflight Review Table for Student Teams Bulk Import.
@@ -1595,6 +1604,7 @@ class TeamBulkImportReviewTableState extends State<TeamBulkImportReviewTable> {
                 : name.toLowerCase()] = _StudentCandidate(
               name: name,
               id: id.isNotEmpty ? id : null,
+              person: st,
               subtitle: sec.isNotEmpty ? 'Sec: $sec · $id' : id,
             );
           }
@@ -1790,19 +1800,9 @@ class TeamBulkImportReviewTableState extends State<TeamBulkImportReviewTable> {
                             ...filtered.map((st) {
                               return ListTile(
                                 dense: true,
-                                leading: CircleAvatar(
-                                  radius: 14,
-                                  backgroundColor: const Color(0xFFF1F5F9),
-                                  child: Text(
-                                    st.name.isNotEmpty
-                                        ? st.name[0].toUpperCase()
-                                        : '?',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: _muted,
-                                    ),
-                                  ),
+                                leading: PersonAvatar(
+                                  person: st.person ?? {'name': st.name},
+                                  size: 28,
                                 ),
                                 title: Text(
                                   st.name,
@@ -2007,6 +2007,7 @@ class TeamBulkImportReviewTableState extends State<TeamBulkImportReviewTable> {
             candidatesMap[id ?? name.toLowerCase()] = _AdviserCandidate(
               name: name,
               id: id,
+              person: adv,
               subtitle: [
                 if (username.isNotEmpty) '@$username',
                 if (capacity != null)
@@ -2203,18 +2204,9 @@ class TeamBulkImportReviewTableState extends State<TeamBulkImportReviewTable> {
                                   return ListTile(
                                     enabled: isSelected || adv.canAssign,
                                     dense: true,
-                                    leading: CircleAvatar(
-                                      radius: 14,
-                                      backgroundColor: isSelected
-                                          ? _maroon.withValues(alpha: 0.12)
-                                          : const Color(0xFFF1F5F9),
-                                      child: Icon(
-                                        Icons.person_outline_rounded,
-                                        size: 16,
-                                        color: isSelected
-                                            ? _maroon
-                                            : const Color(0xFF64748B),
-                                      ),
+                                    leading: PersonAvatar(
+                                      person: adv.person ?? {'name': adv.name},
+                                      size: 28,
                                     ),
                                     title: Text(
                                       adv.name,

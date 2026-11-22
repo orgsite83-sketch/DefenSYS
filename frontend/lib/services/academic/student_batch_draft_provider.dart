@@ -61,15 +61,17 @@ class StudentBatchDraftState {
 
 final studentBatchDraftProvider =
     NotifierProvider<StudentBatchDraftNotifier, StudentBatchDraftState>(
-  StudentBatchDraftNotifier.new,
-);
+      StudentBatchDraftNotifier.new,
+    );
 
 class StudentBatchDraftNotifier extends Notifier<StudentBatchDraftState> {
+  StudentBatchDraftNotifier({this.persist = true});
+  final bool persist;
   static const _draftKey = 'student_batch_enrollment_draft_v1';
 
   @override
   StudentBatchDraftState build() {
-    _loadFromStorage();
+    if (persist) _loadFromStorage();
     return const StudentBatchDraftState();
   }
 
@@ -104,20 +106,19 @@ class StudentBatchDraftNotifier extends Notifier<StudentBatchDraftState> {
         );
       }).toList();
 
-      final rolloverActionsRaw = (json['rollover_actions'] as Map? ?? {})
-          .map((k, v) => MapEntry(k.toString(), v.toString()));
+      final rolloverActionsRaw = (json['rollover_actions'] as Map? ?? {}).map(
+        (k, v) => MapEntry(k.toString(), v.toString()),
+      );
 
       state = StudentBatchDraftState(
         freshStagedFiles: freshFiles,
         freshParsedStudents: freshStudentsRaw,
-        freshSectionFilter:
-            json['fresh_section_filter']?.toString() ?? 'ALL',
+        freshSectionFilter: json['fresh_section_filter']?.toString() ?? 'ALL',
         rolloverStagedFiles: rolloverFiles,
         rolloverActions: rolloverActionsRaw,
         rolloverSectionFilter:
             json['rollover_section_filter']?.toString() ?? 'ALL',
-        rolloverYearFilter:
-            json['rollover_year_filter']?.toString() ?? 'ALL',
+        rolloverYearFilter: json['rollover_year_filter']?.toString() ?? 'ALL',
         hasRolloverCsv: json['has_rollover_csv'] as bool? ?? false,
       );
     } catch (_) {
@@ -126,24 +127,29 @@ class StudentBatchDraftNotifier extends Notifier<StudentBatchDraftState> {
   }
 
   Future<void> _saveToStorage() async {
+    if (!persist) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       final freshFilesJson = state.freshStagedFiles
-          .map((f) => {
-                'name': f.name,
-                'extension': f.extension,
-                'bytes_b64': base64Encode(f.bytes),
-                'text': f.text,
-              })
+          .map(
+            (f) => {
+              'name': f.name,
+              'extension': f.extension,
+              'bytes_b64': base64Encode(f.bytes),
+              'text': f.text,
+            },
+          )
           .toList();
 
       final rolloverFilesJson = state.rolloverStagedFiles
-          .map((f) => {
-                'name': f.name,
-                'extension': f.extension,
-                'bytes_b64': base64Encode(f.bytes),
-                'text': f.text,
-              })
+          .map(
+            (f) => {
+              'name': f.name,
+              'extension': f.extension,
+              'bytes_b64': base64Encode(f.bytes),
+              'text': f.text,
+            },
+          )
           .toList();
 
       final data = {

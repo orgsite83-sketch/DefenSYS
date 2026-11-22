@@ -132,7 +132,7 @@ def preview(team, stage, actor):
         return services.payload(project, actor)
     assignment, teams, rows, reviewer_ids, keys, blocker, token = imported_state(team, stage)
     from django.contrib.auth import get_user_model
-    reviewers = [{'id': u.pk, 'name': u.get_full_name() or u.username}
+    reviewers = [{'id': u.pk, 'name': u.get_full_name() or u.username, 'username': u.username, 'avatar': u.avatar.url if u.avatar else None}
         for u in get_user_model().objects.filter(pk__in=reviewer_ids).order_by('pk')]
     from repository.title_workflow import present
     return {'title_workflow_version': 2, 'editable': not blocker, 'id': None, 'imported': True, 'team_id': team.pk, 'section': assignment.section,

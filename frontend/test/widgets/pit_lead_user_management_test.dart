@@ -1,6 +1,10 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/screens/web/faculty/pit_lead/pit_lead_cohort_screen.dart';
+import 'package:defensys/screens/web/admin/user_management/bulk_import/student_batch_enrollment_hub_view.dart';
+import '../helpers/section_naming_test_overrides.dart';
 import 'package:defensys/screens/web/faculty/pit_instructor/pit_instructor_assignment_screen.dart';
 import 'package:defensys/services/academic/student_academic_records_provider.dart';
 import 'package:defensys/services/academic_period_provider.dart';
@@ -20,6 +24,36 @@ import 'package:defensys/theme/defensys_tokens.dart';
 import '../helpers/pump_app.dart';
 
 class FakePitLeadCohortNotifier extends PitLeadCohortNotifier {
+  int rolloverCommits = 0;
+
+  @override
+  Future<Map<String, dynamic>?> fetchRolloverPreview() async => {
+    'pit_lead_year': '1st Year',
+    'target_year_level': '1st Year',
+    'target_semester': {
+      'id': 10,
+      'display_name': '1st Semester, A.Y. 2026-2027',
+    },
+    'counts': {'all': 1, 'will_create': 1, 'already_exists': 0},
+    'rows': [
+      {
+        'status': 'create',
+        'record': {
+          'student_name': 'Incoming Student',
+          'student_username': 'S1',
+          'year_level': '1st Year',
+        },
+        'promote_result': {'section': ''},
+      },
+    ],
+  };
+
+  @override
+  Future<Map<String, dynamic>?> confirmRollover() async {
+    rolloverCommits++;
+    return {'created_count': 1, 'skipped_count': 0};
+  }
+
   int loads = 0;
   List<Map<String, dynamic>>? responseStudents;
   @override
@@ -175,8 +209,32 @@ class FakeAcademicPeriodNotifier extends AcademicPeriodNotifier {
 
 class FakeStudentAcademicRecordsNotifier
     extends StudentAcademicRecordsNotifier {
+  Map<String, dynamic>? submitted;
   @override
-  StudentAcademicRecordsState build() => const StudentAcademicRecordsState();
+  StudentAcademicRecordsState build() => const StudentAcademicRecordsState(
+    students: [
+      {'id': 101, 'username': 'S1', 'name': 'Scoped Student'},
+    ],
+    activeSemester: {
+      'id': 10,
+      'label': '1st Semester',
+      'school_year': '2026-2027',
+    },
+    schoolYears: [
+      {
+        'label': '2026-2027',
+        'semesters': [
+          {'id': 10, 'label': '1st Semester'},
+        ],
+      },
+    ],
+  );
+  @override
+  Future<bool> addRecord(Map<String, dynamic> payload) async {
+    submitted = payload;
+    return true;
+  }
+
   @override
   Future<void> fetchRecords({
     String? search,
@@ -187,6 +245,16 @@ class FakeStudentAcademicRecordsNotifier
 }
 
 class FakeUserManagementNotifier extends UserManagementNotifier {
+  List<Map<String, dynamic>>? imported;
+  @override
+  Future<bool> pitLeadStudentImport(
+    List<Map<String, dynamic>> rows, {
+    Map<String, dynamic>? studentContext,
+  }) async {
+    imported = rows;
+    return true;
+  }
+
   @override
   UserManagementState build() => const UserManagementState();
   @override
@@ -212,7 +280,7 @@ Future<void> pumpInstructorTab(
         pitLeadCohortProvider.overrideWith(FakePitLeadCohortNotifier.new),
         pitInstructorProvider.overrideWith(() => notifier),
         academicPeriodProvider.overrideWith(FakeAcademicPeriodNotifier.new),
-        studentAcademicRecordsProvider.overrideWith(
+        pitLeadStudentAcademicRecordsProvider.overrideWith(
           FakeStudentAcademicRecordsNotifier.new,
         ),
         userManagementProvider.overrideWith(FakeUserManagementNotifier.new),
@@ -247,6 +315,98 @@ void main() {
   setUp(dismissFeedbackToasts);
   tearDown(dismissFeedbackToasts);
   setUpAll(loadPreviewFonts);
+  testWidgets('all PIT student header actions use scoped workflows', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1400, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final records = FakeStudentAcademicRecordsNotifier();
+    final cohort = FakePitLeadCohortNotifier();
+    final users = FakeUserManagementNotifier();
+    await pumpDefensysWidget(
+      tester,
+      const PitLeadCohortScreen(),
+      overrides: [
+        sectionNamingTestOverride(),
+        pitLeadCohortProvider.overrideWith(() => cohort),
+        pitInstructorProvider.overrideWith(FakePitInstructorNotifier.new),
+        academicPeriodProvider.overrideWith(FakeAcademicPeriodNotifier.new),
+        pitLeadStudentAcademicRecordsProvider.overrideWith(() => records),
+        userManagementProvider.overrideWith(() => users),
+      ],
+    );
+    await tester.tap(find.text('Add Single Student'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Enroll Student'));
+    await tester.tap(find.text('Enroll Student'));
+    await tester.pumpAndSettle();
+    expect(records.submitted?['year_level'], '1st Year');
+    expect(records.submitted?['semester_id'], 10);
+    dismissFeedbackToasts();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rollover Preview'));
+    await tester.pumpAndSettle();
+    expect(find.text('Incoming Student'), findsOneWidget);
+    await capturePreview(
+      tester,
+      find.byType(Dialog),
+      'pit-rollover-scoped',
+      viewport: true,
+    );
+    await tester.tap(find.text('Confirm Rollover'));
+    await tester.pumpAndSettle();
+    expect(cohort.rolloverCommits, 1);
+    dismissFeedbackToasts();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Batch Enrollment'));
+    await tester.pumpAndSettle();
+    final hub = tester.widget<StudentBatchEnrollmentHubView>(
+      find.byType(StudentBatchEnrollmentHubView),
+    );
+    expect(hub.pitYearLevel, '1st Year');
+    await hub.onConfirmFreshImport(
+      [
+        {'id_number': 'S2', 'year_level': '1st Year'},
+      ],
+      {'semester_id': 10},
+    );
+    await tester.pumpAndSettle();
+    expect(users.imported?.single['id_number'], 'S2');
+    expect(find.byType(StudentBatchEnrollmentHubView), findsNothing);
+    dismissFeedbackToasts();
+    await tester.pumpAndSettle();
+  });
+
+  for (final dark in [false, true]) {
+    testWidgets('PIT rollover remains readable on a narrow screen dark=$dark', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(520, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await pumpDefensysWidget(
+        tester,
+        PitCohortRolloverPreviewDialog(
+          preview: (await FakePitLeadCohortNotifier().fetchRolloverPreview())!,
+          onCancel: () {},
+          onConfirm: () async {},
+        ),
+        theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
+      );
+      expect(find.text('Incoming Student'), findsOneWidget);
+      expect(find.text('1 student ready to enroll'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await capturePreview(
+        tester,
+        find.byType(Dialog),
+        'pit-rollover-narrow-$dark',
+        viewport: true,
+      );
+    });
+  }
   testWidgets(
     'PitLeadCohortScreen renders User Management layout with 3 tabs and metric cards',
     (tester) async {
@@ -266,7 +426,7 @@ void main() {
           academicPeriodProvider.overrideWith(
             () => FakeAcademicPeriodNotifier(),
           ),
-          studentAcademicRecordsProvider.overrideWith(
+          pitLeadStudentAcademicRecordsProvider.overrideWith(
             () => FakeStudentAcademicRecordsNotifier(),
           ),
           userManagementProvider.overrideWith(
@@ -481,25 +641,22 @@ void main() {
     await tester.tap(find.text('Change'));
     await tester.pumpAndSettle();
     expect(find.text('Change Section Instructor'), findsOneWidget);
-    expect(
-      tester
-          .widget<DropdownButtonFormField<int>>(
-            find.byType(DropdownButtonFormField<int>),
-          )
-          .initialValue,
+    expect(tester.widget<PeoplePicker>(find.byType(PeoplePicker)).selected, {
       10,
+    });
+    final section = tester.widget<SectionNameField>(
+      find.byType(SectionNameField),
     );
-    final section = tester.widget<TextField>(
+    expect(section.controller.text, 'BSIT-1A');
+    expect(section.fixed, isTrue);
+    await tester.tap(find.byType(ShadSelect<int>));
+    await tester.pumpAndSettle();
+    await tester.tap(
       find.descendant(
-        of: find.byType(Dialog),
-        matching: find.byType(TextField),
+        of: find.byType(ShadOption<int>),
+        matching: find.text('Eduardo Padilla'),
       ),
     );
-    expect(section.controller!.text, 'BSIT-1A');
-    expect(section.readOnly, isTrue);
-    await tester.tap(find.byType(DropdownButtonFormField<int>));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Eduardo Padilla (Faculty)').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Save change'));
     await tester.pumpAndSettle();

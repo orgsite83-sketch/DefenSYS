@@ -141,9 +141,10 @@ class DefensysPdfReportBuilder:
             self.story.append(Spacer(1, 0.04 * inch))
         return self
 
-    def add_metadata_grid(self, pairs: list[tuple[str, str]], width=None, col_ratio=(0.28, 0.72)):
+    def add_metadata_grid(self, pairs: list[tuple[str, str]], width=None, col_ratio=(0.28, 0.72), split_in_row=False):
         """
         Appends a 2-column key-value metadata block matching the university template layout.
+        Enable split_in_row for values, such as demonstration lists, that may span pages.
         """
         grid_width = width or self.usable_width
         col1_w = grid_width * col_ratio[0]
@@ -156,7 +157,7 @@ class DefensysPdfReportBuilder:
                 Paragraph(f": {val or 'N/A'}", self.styles['MetaVal']),
             ])
 
-        t = Table(table_data, colWidths=[col1_w, col2_w])
+        t = Table(table_data, colWidths=[col1_w, col2_w], splitInRow=int(split_in_row))
         t.setStyle(TableStyle([
             ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),

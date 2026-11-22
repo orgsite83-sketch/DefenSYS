@@ -28,6 +28,15 @@ class TeamRosterService {
       body: jsonEncode({'preview_token': token}),
     ),
   );
+  Future<Map<String, dynamic>> applyWithLeaders(
+    String token,
+    Map<String, int> leaders,
+  ) async => decode(
+    await client.post(
+      Uri.parse('$base/apply/'),
+      body: jsonEncode({'preview_token': token, 'leader_overrides': leaders}),
+    ),
+  );
   Future<Map<String, dynamic>> requestSetup(Map<String, dynamic> data) async =>
       decode(
         await client.post(

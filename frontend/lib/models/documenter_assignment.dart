@@ -8,22 +8,36 @@ class DocumenterAssignment {
   static DateTime get manilaNow =>
       DateTime.now().toUtc().add(const Duration(hours: 8));
   int get id => (data['id'] as num).toInt();
+  bool get isReDemo => data['activity_type'] == 're_demo';
   String get team => data['team_name']?.toString() ?? 'Team';
   String? get minutesStatus => data['minutes_status']?.toString();
   bool get cancelled => data['status'] == 'cancelled';
   bool get locked => cancelled || data['status'] == 'archived';
   bool get signed =>
+      (isReDemo && data['status'] == 'done') ||
       ['submitted', 'adviser_signed', 'completed'].contains(minutesStatus);
   bool get hasComments => data['minutes_has_comments'] == true;
   DateTime? get date =>
       DateTime.tryParse(data['scheduled_date']?.toString() ?? '');
-  String get statusLabel => switch (minutesStatus) {
-    'completed' => 'Finalized',
-    'adviser_signed' => 'Awaiting chairman signature',
-    'submitted' => 'Awaiting adviser signature',
-    _ => hasComments ? 'Minutes in progress' : 'Minutes not started',
-  };
-  String get actionLabel => locked || signed
+  String get statusLabel => isReDemo
+      ? data['status'] == 'done'
+            ? data['verification_result'] == 'verified'
+                  ? 'Demonstrations verified'
+                  : 'Another re-demo required'
+            : cancelled
+            ? 'Cancelled'
+            : 'Results to record'
+      : switch (minutesStatus) {
+          'completed' => 'Finalized',
+          'adviser_signed' => 'Awaiting chairman signature',
+          'submitted' => 'Awaiting adviser signature',
+          _ => hasComments ? 'Minutes in progress' : 'Minutes not started',
+        };
+  String get actionLabel => isReDemo
+      ? signed || locked
+            ? 'View re-demo record'
+            : 'Record panel results'
+      : locked || signed
       ? (minutesStatus == 'completed' ? 'View signed PDF' : 'View minutes')
       : hasComments
       ? 'Continue minutes'

@@ -11,10 +11,12 @@ class DocumenterAssignmentTile extends StatelessWidget {
     required this.wide,
     required this.onOpen,
     required this.onPreview,
+    this.onFollowUp,
   });
   final DocumenterAssignment assignment;
   final bool wide;
   final VoidCallback onOpen, onPreview;
+  final VoidCallback? onFollowUp;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +108,9 @@ class DocumenterAssignmentTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Defense session',
+                          assignment.isReDemo
+                              ? 'Re-demo session'
+                              : 'Defense session',
                           style: TextStyle(fontSize: 11, color: secondary),
                         ),
                       ],
@@ -161,8 +165,11 @@ class DocumenterAssignmentTile extends StatelessWidget {
 
   Widget _status(BuildContext context) {
     final dark = DefensysTokens.isDark(context);
-    final finalized = assignment.minutesStatus == 'completed';
-    final waiting = assignment.signed && !finalized;
+    final finalized =
+        assignment.minutesStatus == 'completed' ||
+        (assignment.isReDemo &&
+            assignment.data['verification_result'] == 'verified');
+    final waiting = !assignment.isReDemo && assignment.signed && !finalized;
     final color = assignment.locked
         ? DefensysTokens.textSecondaryOf(context)
         : finalized
@@ -207,7 +214,9 @@ class DocumenterAssignmentTile extends StatelessWidget {
   }
 
   Widget _actions(BuildContext context) {
-    final hasAction = !(assignment.locked && assignment.minutesStatus == null);
+    final hasAction =
+        assignment.isReDemo ||
+        !(assignment.locked && assignment.minutesStatus == null);
     final preview =
         assignment.minutesStatus != null &&
         assignment.minutesStatus != 'completed';
@@ -238,20 +247,33 @@ class DocumenterAssignmentTile extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14),
             child: label,
           );
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (hasAction) Expanded(child: button),
-        if (preview) ...[
-          if (hasAction) const SizedBox(width: 6),
-          Tooltip(
-            message: 'Preview saved minutes PDF',
-            child: ShadButton.outline(
-              width: 40,
-              height: 44 * MediaQuery.textScalerOf(context).scale(1),
-              padding: EdgeInsets.zero,
-              onPressed: onPreview,
-              child: const Icon(LucideIcons.fileText, size: 18),
-            ),
+        Row(
+          children: [
+            if (hasAction) Expanded(child: button),
+            if (preview) ...[
+              if (hasAction) const SizedBox(width: 6),
+              Tooltip(
+                message: 'Preview saved minutes PDF',
+                child: ShadButton.outline(
+                  width: 40,
+                  height: 44 * MediaQuery.textScalerOf(context).scale(1),
+                  padding: EdgeInsets.zero,
+                  onPressed: onPreview,
+                  child: const Icon(LucideIcons.fileText, size: 18),
+                ),
+              ),
+            ],
+          ],
+        ),
+        if (onFollowUp != null) ...[
+          const SizedBox(height: 8),
+          ShadButton.outline(
+            onPressed: onFollowUp,
+            child: const Text('Re-demo follow-up'),
           ),
         ],
       ],

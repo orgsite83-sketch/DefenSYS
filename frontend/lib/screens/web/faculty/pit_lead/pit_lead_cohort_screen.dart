@@ -1,3 +1,7 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,7 +14,7 @@ import '../../../../services/academic_period_provider.dart';
 import '../../../../services/pit_instructor_provider.dart';
 import '../../../../services/pit_lead_cohort_provider.dart';
 import '../../../../services/user_management_provider.dart';
-import '../../../../theme/defensys_button_styles.dart';
+import '../../../../services/academic/student_batch_draft_provider.dart';
 import '../../../../toasts/feedback_toast.dart';
 import '../../../../widgets/defensys_skeleton.dart';
 import '../../../../widgets/feedback/empty_state.dart';
@@ -39,7 +43,9 @@ class PitLeadCohortScreen extends ConsumerStatefulWidget {
   final ValueChanged<int?>? onPanelistRequestChanged;
 
   const PitLeadCohortScreen({
-    super.key, this.onCreateTeam, this.initialInstructors = false,
+    super.key,
+    this.onCreateTeam,
+    this.initialInstructors = false,
     this.onInstructorTabChanged,
     this.initialTab,
     this.initialPanelistSection = 'faculty',
@@ -134,19 +140,22 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
   }
 
   void _refreshAllData() {
-    ref.read(pitLeadCohortProvider.notifier).fetchCohort(
+    ref
+        .read(pitLeadCohortProvider.notifier)
+        .fetchCohort(
           search: _studentSearchCtrl.text,
           teamStatusFilter: _teamStatusFilter,
           scope: _cohortScope,
         );
     ref.read(pitInstructorProvider.notifier).fetchAssignments();
     ref.read(academicPeriodProvider.notifier).fetchPeriods();
-    ref.read(studentAcademicRecordsProvider.notifier).fetchRecords();
-    ref.read(userManagementProvider.notifier).fetchUsers();
+    ref.read(pitLeadStudentAcademicRecordsProvider.notifier).fetchRecords();
   }
 
   void _applyStudentFilters() {
-    ref.read(pitLeadCohortProvider.notifier).fetchCohort(
+    ref
+        .read(pitLeadCohortProvider.notifier)
+        .fetchCohort(
           search: _studentSearchCtrl.text,
           teamStatusFilter: _teamStatusFilter,
           scope: _cohortScope,
@@ -157,6 +166,7 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
   void _openStudentBatchHub([
     StudentHubMode mode = StudentHubMode.freshIntake,
   ]) {
+    if (ref.read(pitLeadCohortProvider).pitLeadYear == null) return;
     setState(() {
       _studentHubInitialMode = mode;
       _subView = _SubView.studentBatchHub;
@@ -170,28 +180,34 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
   }
 
   Future<void> _showAddStudentDialog() async {
-    final userState = ref.read(userManagementProvider);
-    final academicState = ref.read(academicPeriodProvider);
-    final studentState = ref.read(studentAcademicRecordsProvider);
+    final studentState = ref.read(pitLeadStudentAcademicRecordsProvider);
+    final pitYear = ref.read(pitLeadCohortProvider).pitLeadYear;
+    if (pitYear == null || studentState.activeSemester == null) {
+      showErrorToast(
+        context,
+        studentState.error ?? 'Refresh the active PIT enrollment term first.',
+      );
+      return;
+    }
 
     final payload = await AddStudentDialog.show(
       context,
-      students: userState.users
-          .where((u) => u['role']?.toString().toLowerCase() == 'student')
-          .toList(),
+      pitYearLevel: pitYear,
+      students: studentState.students,
       schoolYears: studentState.schoolYears,
-      activeSemester: academicState.activeSemester ?? studentState.activeSemester,
+      activeSemester: studentState.activeSemester,
     );
 
     if (payload != null && mounted) {
       final success = await ref
-          .read(studentAcademicRecordsProvider.notifier)
+          .read(pitLeadStudentAcademicRecordsProvider.notifier)
           .addRecord(payload);
       if (success && mounted) {
         showSuccessToast(context, 'Student enrolled successfully.');
         _refreshAllData();
       } else if (mounted) {
-        final err = ref.read(studentAcademicRecordsProvider).error ??
+        final err =
+            ref.read(pitLeadStudentAcademicRecordsProvider).error ??
             'Failed to enroll student.';
         showErrorToast(context, err);
       }
@@ -199,11 +215,12 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
   }
 
   Future<void> _showStudentHistory(Map<String, dynamic> student) async {
-    final studentState = ref.read(studentAcademicRecordsProvider);
+    final studentState = ref.read(pitLeadStudentAcademicRecordsProvider);
     final academicState = ref.read(academicPeriodProvider);
     final cohortState = ref.read(pitLeadCohortProvider);
 
-    final activeSem = academicState.activeSemester ??
+    final activeSem =
+        academicState.activeSemester ??
         studentState.activeSemester ??
         {'label': cohortState.activeSemester ?? 'Active Semester'};
 
@@ -214,12 +231,16 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
       'student_username': student['username'] ?? student['id']?.toString(),
       'first_name': student['first_name'] ?? '',
       'last_name': student['last_name'] ?? '',
-      'full_name': student['name'] ?? '${student['first_name'] ?? ''} ${student['last_name'] ?? ''}'.trim(),
+      'full_name':
+          student['name'] ??
+          '${student['first_name'] ?? ''} ${student['last_name'] ?? ''}'.trim(),
       'student_email': student['email'] ?? '',
       'email': student['email'] ?? '',
       'section': student['section'] ?? '',
-      'year_level': student['year_level'] ?? cohortState.pitLeadYear ?? '1st Year',
-      'academic_period': student['term_label'] ?? cohortState.activeSemester ?? 'Current Term',
+      'year_level':
+          student['year_level'] ?? cohortState.pitLeadYear ?? '1st Year',
+      'academic_period':
+          student['term_label'] ?? cohortState.activeSemester ?? 'Current Term',
       'team_status': student['team_status'] ?? 'unassigned',
       'team_name': student['team_name'],
       'team_id': student['team_id'],
@@ -230,23 +251,43 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
       record: record,
       schoolYears: studentState.schoolYears,
       activeSemester: activeSem,
+      readOnly: true,
+      initialHistory: studentState.records
+          .where((r) => r['student_id'] == student['id'])
+          .toList(),
     );
   }
 
   Future<void> _openRolloverPreview() async {
     final notifier = ref.read(pitLeadCohortProvider.notifier);
     final preview = await notifier.fetchRolloverPreview();
-    if (!mounted || preview == null) return;
+    if (!mounted) return;
+    if (preview == null) {
+      showErrorToast(
+        context,
+        ref.read(pitLeadCohortProvider).error ??
+            'Could not load rollover preview.',
+      );
+      return;
+    }
 
     final confirmed = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (dialogContext) => _PitRolloverPreviewDialog(
+      builder: (dialogContext) => PitCohortRolloverPreviewDialog(
         preview: preview,
         onCancel: () => Navigator.of(dialogContext).pop(false),
         onConfirm: () async {
           final result = await notifier.confirmRollover();
-          if (!dialogContext.mounted || result == null) return;
+          if (!dialogContext.mounted) return;
+          if (result == null) {
+            showErrorToast(
+              dialogContext,
+              ref.read(pitLeadCohortProvider).error ??
+                  'Could not confirm rollover.',
+            );
+            return;
+          }
           Navigator.of(dialogContext).pop(true);
           final created = result['created_count'] ?? 0;
           final skipped = result['skipped_count'] ?? 0;
@@ -275,25 +316,16 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     final instructorState = ref.read(pitInstructorProvider);
     final cohortState = ref.read(pitLeadCohortProvider);
 
-    // Extract distinct sections from students
-    final distinctSections = <String>{
-      ...cohortState.students
-          .map((s) => s['section']?.toString().trim() ?? '')
-          .where((s) => s.isNotEmpty),
-      ...instructorState.assignments
-          .map((a) => a['section']?.toString().trim() ?? '')
-          .where((s) => s.isNotEmpty),
-    }.toList()
-      ..sort();
-
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => _AssignSectionInstructorDialog(
         facultyList: instructorState.faculty,
-        availableSections: distinctSections,
         yearLevel: cohortState.pitLeadYear ?? '1st Year',
         defaultSection: assignment?['section']?.toString(),
-        defaultFacultyId: int.tryParse((assignment?['faculty_id'] ?? assignment?['faculty'])?.toString() ?? ''),
+        defaultFacultyId: int.tryParse(
+          (assignment?['faculty_id'] ?? assignment?['faculty'])?.toString() ??
+              '',
+        ),
         replacing: assignment != null,
       ),
     );
@@ -301,16 +333,26 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     if (result != null && mounted) {
       final notifier = ref.read(pitInstructorProvider.notifier);
       final success = assignment != null
-          ? await notifier.replaceInstructor(int.parse(assignment['id'].toString()), result['faculty_id'] as int)
+          ? await notifier.replaceInstructor(
+              int.parse(assignment['id'].toString()),
+              result['faculty_id'] as int,
+            )
           : await notifier.assignInstructor(
-            facultyId: result['faculty_id'] as int,
-            section: result['section'] as String,
-          );
+              facultyId: result['faculty_id'] as int,
+              section: result['section'] as String,
+              yearLevel: cohortState.pitLeadYear ?? '1st Year',
+            );
       if (success && mounted) {
-        showSuccessToast(context, assignment != null ? 'Section instructor changed.' : 'Section instructor assigned successfully.');
+        showSuccessToast(
+          context,
+          assignment != null
+              ? 'Section instructor changed.'
+              : 'Section instructor assigned successfully.',
+        );
         _refreshAllData();
       } else if (mounted) {
-        final err = ref.read(pitInstructorProvider).error ??
+        final err =
+            ref.read(pitInstructorProvider).error ??
             'Failed to assign instructor.';
         showErrorToast(context, err);
       }
@@ -322,29 +364,43 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     final cohortState = ref.watch(pitLeadCohortProvider);
     final instructorState = ref.watch(pitInstructorProvider);
     final userState = ref.watch(userManagementProvider);
+    final enrollmentState = ref.watch(pitLeadStudentAcademicRecordsProvider);
     final academicState = ref.watch(academicPeriodProvider);
 
     if (_subView == _SubView.studentBatchHub) {
-      return StudentBatchEnrollmentHubView(
-        initialMode: _studentHubInitialMode,
-        userState: userState,
-        academicState: academicState,
-        onBack: _closeSubView,
-        onDownloadSample: () => DownloadSampleCsvDialog.show(context),
-        onConfirmFreshImport: (users, studentContext) async {
-          final success = await ref
-              .read(userManagementProvider.notifier)
-              .bulkImport(users, studentContext: studentContext);
-          if (success && context.mounted) {
-            showSuccessToast(
-              context,
-              '${users.length} students imported successfully!',
-            );
-            _refreshAllData();
-            _closeSubView();
-          }
-          return success;
-        },
+      return ProviderScope(
+        overrides: [
+          studentBatchDraftProvider.overrideWith(
+            () => StudentBatchDraftNotifier(persist: false),
+          ),
+        ],
+        child: StudentBatchEnrollmentHubView(
+          initialMode: _studentHubInitialMode,
+          pitYearLevel: cohortState.pitLeadYear ?? '',
+          userState: userState.copyWith(
+            users: [
+              for (final student in enrollmentState.students)
+                {...student, 'role': 'student'},
+            ],
+          ),
+          academicState: academicState,
+          onBack: _closeSubView,
+          onDownloadSample: () => DownloadSampleCsvDialog.show(context),
+          onConfirmFreshImport: (users, studentContext) async {
+            final success = await ref
+                .read(userManagementProvider.notifier)
+                .pitLeadStudentImport(users, studentContext: studentContext);
+            if (success && context.mounted) {
+              showSuccessToast(
+                context,
+                '${users.length} students imported successfully!',
+              );
+              _refreshAllData();
+              _closeSubView();
+            }
+            return success;
+          },
+        ),
       );
     }
 
@@ -476,30 +532,33 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
       return const SizedBox.shrink();
     }
     if (_currentTab == _PitUserManagementTab.students) {
-      return Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        alignment: WrapAlignment.end,
-        children: [
-          OutlinedButton.icon(
-            onPressed: cohortState.isSaving ? null : _showAddStudentDialog,
-            icon: const Icon(Icons.person_add_rounded),
-            label: const Text('Add Single Student'),
-            style: DefensysButtonStyles.secondary(context),
-          ),
-          OutlinedButton.icon(
-            onPressed: cohortState.isSaving ? null : _openRolloverPreview,
-            icon: const Icon(Icons.update_rounded),
-            label: const Text('Rollover Preview'),
-            style: DefensysButtonStyles.secondary(context),
-          ),
-          ElevatedButton.icon(
-            onPressed: cohortState.isSaving ? null : () => _openStudentBatchHub(),
-            icon: const Icon(Icons.dynamic_feed_rounded),
-            label: const Text('Batch Enrollment'),
-            style: DefensysButtonStyles.primary(context),
-          ),
-        ],
+      final busy =
+          cohortState.isSaving ||
+          ref.watch(pitLeadStudentAcademicRecordsProvider).isSaving;
+      return DefensysShadcnScope(
+        maroonActions: true,
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.end,
+          children: [
+            ShadButton.outline(
+              onPressed: busy ? null : _showAddStudentDialog,
+              leading: const Icon(Icons.person_add_rounded, size: 18),
+              child: const Text('Add Single Student'),
+            ),
+            ShadButton.outline(
+              onPressed: busy ? null : _openRolloverPreview,
+              leading: const Icon(Icons.update_rounded, size: 18),
+              child: const Text('Rollover Preview'),
+            ),
+            ShadButton(
+              onPressed: busy ? null : () => _openStudentBatchHub(),
+              leading: const Icon(Icons.dynamic_feed_rounded, size: 18),
+              child: const Text('Batch Enrollment'),
+            ),
+          ],
+        ),
       );
     }
 
@@ -512,9 +571,7 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
       style: ElevatedButton.styleFrom(
         backgroundColor: _brandAccent,
         foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(8),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       ),
     );
@@ -532,10 +589,14 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     final query = _studentSearchCtrl.text.trim().toLowerCase();
 
     if (_selectedSection != 'ALL') {
-      list = list.where((s) => s['section']?.toString().trim() == _selectedSection).toList();
+      list = list
+          .where((s) => s['section']?.toString().trim() == _selectedSection)
+          .toList();
     }
     if (_teamStatusFilter != 'all') {
-      list = list.where((s) => s['team_status']?.toString() == _teamStatusFilter).toList();
+      list = list
+          .where((s) => s['team_status']?.toString() == _teamStatusFilter)
+          .toList();
     }
     if (query.isNotEmpty) {
       list = list.where((s) {
@@ -557,15 +618,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
       ...state.students
           .map((s) => s['section']?.toString().trim() ?? '')
           .where((s) => s.isNotEmpty),
-    }.toList()
-      ..sort();
+    }.toList()..sort();
 
     // Map active instructor by section
     final instructorBySection = <String, String>{};
-    for (final assignment in instructorState.assignments.where((a) => a['is_active'] == true)) {
+    for (final assignment in instructorState.assignments.where(
+      (a) => a['is_active'] == true,
+    )) {
       final sec = assignment['section']?.toString().trim() ?? '';
       if (sec.isNotEmpty) {
-        instructorBySection[_slug(sec)] = assignment['faculty_name']?.toString() ?? 'Faculty';
+        instructorBySection[_slug(sec)] =
+            assignment['faculty_name']?.toString() ?? 'Faculty';
       }
     }
 
@@ -578,7 +641,9 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
 
     final start = _studentPage * _studentRowsPerPage;
     final end = (start + _studentRowsPerPage).clamp(0, list.length);
-    final visibleRows = (start < list.length) ? list.sublist(start, end) : <Map<String, dynamic>>[];
+    final visibleRows = (start < list.length)
+        ? list.sublist(start, end)
+        : <Map<String, dynamic>>[];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -622,8 +687,12 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
             Expanded(
               child: _buildMetricCard(
                 title: 'Active Term',
-                value: activeTerm.contains(',') ? activeTerm.split(',').first.trim() : activeTerm,
-                subtitle: activeTerm.contains(',') ? activeTerm.split(',').last.trim() : (state.pitLeadYear ?? 'PIT Year'),
+                value: activeTerm.contains(',')
+                    ? activeTerm.split(',').first.trim()
+                    : activeTerm,
+                subtitle: activeTerm.contains(',')
+                    ? activeTerm.split(',').last.trim()
+                    : (state.pitLeadYear ?? 'PIT Year'),
                 icon: Icons.calendar_today_rounded,
                 iconColor: _gold,
                 iconBg: const Color(0xFFFEF3C7),
@@ -655,7 +724,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                             size: 18,
                           ),
                           hintText: 'Search by student name, ID, or email...',
-                          hintStyle: const TextStyle(color: _muted, fontSize: 13),
+                          hintStyle: const TextStyle(
+                            color: _muted,
+                            fontSize: 13,
+                          ),
                           filled: true,
                           fillColor: const Color(0xFFF9FAFB),
                           contentPadding: const EdgeInsets.symmetric(
@@ -684,8 +756,13 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                   _buildDropdownFilter(
                     value: _selectedSection,
                     items: [
-                      const DropdownMenuItem(value: 'ALL', child: Text('All Sections')),
-                      ...distinctSections.map((sec) => DropdownMenuItem(value: sec, child: Text(sec))),
+                      const DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text('All Sections'),
+                      ),
+                      ...distinctSections.map(
+                        (sec) => DropdownMenuItem(value: sec, child: Text(sec)),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -701,9 +778,18 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                   _buildDropdownFilter(
                     value: _teamStatusFilter,
                     items: const [
-                      DropdownMenuItem(value: 'all', child: Text('All Team Statuses')),
-                      DropdownMenuItem(value: 'on_team', child: Text('On Team')),
-                      DropdownMenuItem(value: 'unassigned', child: Text('Unassigned')),
+                      DropdownMenuItem(
+                        value: 'all',
+                        child: Text('All Team Statuses'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'on_team',
+                        child: Text('On Team'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'unassigned',
+                        child: Text('Unassigned'),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -719,8 +805,14 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                   _buildDropdownFilter(
                     value: _cohortScope,
                     items: const [
-                      DropdownMenuItem(value: 'active', child: Text('Current Term')),
-                      DropdownMenuItem(value: 'history', child: Text('Historical Roster')),
+                      DropdownMenuItem(
+                        value: 'active',
+                        child: Text('Current Term'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'history',
+                        child: Text('Historical Roster'),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -748,8 +840,13 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _muted,
                       side: const BorderSide(color: _line),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ],
@@ -766,13 +863,19 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                     child: DefensysEmptyState(
                       icon: Icons.school_outlined,
                       title: 'No student records found',
-                      description: 'No students match your search or filter criteria in this cohort.',
+                      description:
+                          'No students match your search or filter criteria in this cohort.',
                       size: DefensysEmptyStateSize.compact,
                     ),
                   ),
                 )
               else
-                _buildStudentsTable(visibleRows, instructorBySection, state.pitLeadYear ?? '1st Year', state.activeSemester ?? 'Active Term'),
+                _buildStudentsTable(
+                  visibleRows,
+                  instructorBySection,
+                  state.pitLeadYear ?? '1st Year',
+                  state.activeSemester ?? 'Active Term',
+                ),
 
               const SizedBox(height: 19),
               Container(height: 1, color: _line),
@@ -835,13 +938,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
             children: [
               // Student Name & ID
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       student['name']?.toString() ??
-                          '${student['first_name'] ?? ''} ${student['last_name'] ?? ''}'.trim(),
+                          '${student['first_name'] ?? ''} ${student['last_name'] ?? ''}'
+                              .trim(),
                       style: const TextStyle(
                         color: _ink,
                         fontSize: 13,
@@ -850,7 +957,9 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      student['username']?.toString() ?? student['id']?.toString() ?? '',
+                      student['username']?.toString() ??
+                          student['id']?.toString() ??
+                          '',
                       style: const TextStyle(
                         color: _muted,
                         fontSize: 11.5,
@@ -862,11 +971,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Year Level
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEFF6FF),
                       borderRadius: BorderRadius.circular(6),
@@ -885,11 +1000,16 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Section (with Instructor Name underneath)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Builder(
                   builder: (context) {
                     final section = student['section']?.toString().trim() ?? '';
-                    final displaySec = section.isNotEmpty ? section : 'Unassigned';
+                    final displaySec = section.isNotEmpty
+                        ? section
+                        : 'Unassigned';
                     final instructorName = instructorBySection[_slug(section)];
 
                     return Column(
@@ -910,17 +1030,25 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                             Icon(
                               Icons.person_pin_circle_outlined,
                               size: 13,
-                              color: instructorName != null ? const Color(0xFF059669) : _muted,
+                              color: instructorName != null
+                                  ? const Color(0xFF059669)
+                                  : _muted,
                             ),
                             const SizedBox(width: 4),
                             Flexible(
                               child: Text(
                                 instructorName ?? 'Instructor TBD',
                                 style: TextStyle(
-                                  color: instructorName != null ? const Color(0xFF059669) : _muted,
+                                  color: instructorName != null
+                                      ? const Color(0xFF059669)
+                                      : _muted,
                                   fontSize: 11,
-                                  fontWeight: instructorName != null ? FontWeight.w600 : FontWeight.w500,
-                                  fontStyle: instructorName == null ? FontStyle.italic : FontStyle.normal,
+                                  fontWeight: instructorName != null
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  fontStyle: instructorName == null
+                                      ? FontStyle.italic
+                                      : FontStyle.normal,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -935,27 +1063,45 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Team Status
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Builder(
                   builder: (context) {
-                    final onTeam = student['team_status'] == 'on_team' || student['team_name'] != null;
+                    final onTeam =
+                        student['team_status'] == 'on_team' ||
+                        student['team_name'] != null;
                     final teamName = student['team_name']?.toString() ?? '';
 
                     return Align(
                       alignment: Alignment.centerLeft,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
-                          color: onTeam ? const Color(0xFFECFDF5) : const Color(0xFFFEF3C7),
+                          color: onTeam
+                              ? const Color(0xFFECFDF5)
+                              : const Color(0xFFFEF3C7),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: onTeam ? const Color(0xFFA7F3D0) : const Color(0xFFFDE68A),
+                            color: onTeam
+                                ? const Color(0xFFA7F3D0)
+                                : const Color(0xFFFDE68A),
                           ),
                         ),
                         child: Text(
-                          onTeam ? (teamName.isNotEmpty ? 'On Team: $teamName' : 'On Team') : 'Unassigned',
+                          onTeam
+                              ? (teamName.isNotEmpty
+                                    ? 'On Team: $teamName'
+                                    : 'On Team')
+                              : 'Unassigned',
                           style: TextStyle(
-                            color: onTeam ? const Color(0xFF047857) : const Color(0xFFB45309),
+                            color: onTeam
+                                ? const Color(0xFF047857)
+                                : const Color(0xFFB45309),
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -969,7 +1115,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Academic Period
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Text(
                   student['term_label']?.toString() ?? activeSem,
                   style: const TextStyle(
@@ -981,7 +1130,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Action (i)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Center(
                   child: IconButton(
                     icon: const Icon(
@@ -1012,7 +1164,9 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
 
     if (_instructorStatusFilter != 'ALL') {
       final wantActive = _instructorStatusFilter == 'active';
-      assignments = assignments.where((a) => (a['is_active'] == true) == wantActive).toList();
+      assignments = assignments
+          .where((a) => (a['is_active'] == true) == wantActive)
+          .toList();
     }
     if (query.isNotEmpty) {
       assignments = assignments.where((a) {
@@ -1020,7 +1174,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
         final sec = a['section']?.toString().toLowerCase() ?? '';
         final sem = a['semester_label']?.toString().toLowerCase() ?? '';
         final id = a['faculty_username']?.toString().toLowerCase() ?? '';
-        return name.contains(query) || sec.contains(query) || sem.contains(query) || id.contains(query);
+        return name.contains(query) ||
+            sec.contains(query) ||
+            sem.contains(query) ||
+            id.contains(query);
       }).toList();
     }
 
@@ -1028,7 +1185,13 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     final distinctInstructors = <int>{
       ...instructorState.assignments
           .where((a) => a['is_active'] == true)
-          .map((a) => int.tryParse((a['faculty_id'] ?? a['faculty'])?.toString() ?? '') ?? 0)
+          .map(
+            (a) =>
+                int.tryParse(
+                  (a['faculty_id'] ?? a['faculty'])?.toString() ?? '',
+                ) ??
+                0,
+          )
           .where((id) => id > 0),
     }.length;
 
@@ -1049,11 +1212,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
     final totalSectionsCount = distinctSectionsInCohort.isNotEmpty
         ? distinctSectionsInCohort.length
         : assignedSections.length;
-    final needsAssignmentCount = (totalSectionsCount - sectionsCoveredCount).clamp(0, totalSectionsCount);
+    final needsAssignmentCount = (totalSectionsCount - sectionsCoveredCount)
+        .clamp(0, totalSectionsCount);
 
-    final activeTerm = instructorState.activeSemester ?? cohortState.activeSemester ?? 'Active Term';
+    final activeTerm =
+        instructorState.activeSemester ??
+        cohortState.activeSemester ??
+        'Active Term';
 
-    final lastPage = assignments.isEmpty ? 0 : (assignments.length - 1) ~/ _instructorRowsPerPage;
+    final lastPage = assignments.isEmpty
+        ? 0
+        : (assignments.length - 1) ~/ _instructorRowsPerPage;
     final currentPage = _instructorPage.clamp(0, lastPage);
     final start = currentPage * _instructorRowsPerPage;
     final end = (start + _instructorRowsPerPage).clamp(0, assignments.length);
@@ -1095,16 +1264,24 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                 value: '$needsAssignmentCount',
                 subtitle: 'Unassigned class sections',
                 icon: Icons.assignment_late_rounded,
-                iconColor: needsAssignmentCount > 0 ? const Color(0xFFEA580C) : _muted,
-                iconBg: needsAssignmentCount > 0 ? const Color(0xFFFFF7ED) : const Color(0xFFF3F4F6),
+                iconColor: needsAssignmentCount > 0
+                    ? const Color(0xFFEA580C)
+                    : _muted,
+                iconBg: needsAssignmentCount > 0
+                    ? const Color(0xFFFFF7ED)
+                    : const Color(0xFFF3F4F6),
               ),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: _buildMetricCard(
                 title: 'Active Term',
-                value: activeTerm.contains(',') ? activeTerm.split(',').first.trim() : activeTerm,
-                subtitle: activeTerm.contains(',') ? activeTerm.split(',').last.trim() : (cohortState.pitLeadYear ?? 'PIT Year'),
+                value: activeTerm.contains(',')
+                    ? activeTerm.split(',').first.trim()
+                    : activeTerm,
+                subtitle: activeTerm.contains(',')
+                    ? activeTerm.split(',').last.trim()
+                    : (cohortState.pitLeadYear ?? 'PIT Year'),
                 icon: Icons.calendar_today_rounded,
                 iconColor: _gold,
                 iconBg: const Color(0xFFFEF3C7),
@@ -1135,8 +1312,12 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                             color: _muted,
                             size: 18,
                           ),
-                          hintText: 'Search instructor by name, ID or section...',
-                          hintStyle: const TextStyle(color: _muted, fontSize: 13),
+                          hintText:
+                              'Search instructor by name, ID or section...',
+                          hintStyle: const TextStyle(
+                            color: _muted,
+                            fontSize: 13,
+                          ),
                           filled: true,
                           fillColor: const Color(0xFFF9FAFB),
                           contentPadding: const EdgeInsets.symmetric(
@@ -1164,9 +1345,18 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                   _buildDropdownFilter(
                     value: _instructorStatusFilter,
                     items: const [
-                      DropdownMenuItem(value: 'ALL', child: Text('All Statuses')),
-                      DropdownMenuItem(value: 'active', child: Text('Active Only')),
-                      DropdownMenuItem(value: 'inactive', child: Text('Inactive Only')),
+                      DropdownMenuItem(
+                        value: 'ALL',
+                        child: Text('All Statuses'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'active',
+                        child: Text('Active Only'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'inactive',
+                        child: Text('Inactive Only'),
+                      ),
                     ],
                     onChanged: (val) {
                       if (val != null) {
@@ -1191,15 +1381,21 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _muted,
                       side: const BorderSide(color: _line),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 20),
 
-              if (instructorState.isLoading && instructorState.assignments.isEmpty)
+              if (instructorState.isLoading &&
+                  instructorState.assignments.isEmpty)
                 DefensysSkeleton.list(count: 4, rowHeight: 56)
               else if (assignments.isEmpty)
                 Padding(
@@ -1208,7 +1404,8 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                     child: DefensysEmptyState(
                       icon: Icons.assignment_ind_outlined,
                       title: 'No Section Instructor Assignments',
-                      description: 'Assign faculty members to teach sections in your PIT year level.',
+                      description:
+                          'Assign faculty members to teach sections in your PIT year level.',
                       size: DefensysEmptyStateSize.compact,
                       primaryAction: DefensysEmptyAction(
                         label: 'Assign First Instructor',
@@ -1219,7 +1416,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
                   ),
                 )
               else
-                _buildInstructorsTable(visibleRows, cohortState.pitLeadYear ?? '1st Year'),
+                _buildInstructorsTable(
+                  visibleRows,
+                  cohortState.pitLeadYear ?? '1st Year',
+                ),
 
               const SizedBox(height: 19),
               Container(height: 1, color: _line),
@@ -1278,7 +1478,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
             children: [
               // Instructor Name & Email
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1304,11 +1507,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Assigned Section
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF3F4F6),
                       borderRadius: BorderRadius.circular(6),
@@ -1327,11 +1536,17 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Year Level
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEFF6FF),
                       borderRadius: BorderRadius.circular(6),
@@ -1350,7 +1565,10 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Semester
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Text(
                   assignment['semester_label']?.toString() ?? '-',
                   style: const TextStyle(
@@ -1362,19 +1580,29 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Status
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Builder(
                   builder: (context) {
                     final active = assignment['is_active'] == true;
                     return Align(
                       alignment: Alignment.centerLeft,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
                         decoration: BoxDecoration(
-                          color: active ? const Color(0xFFECFDF5) : const Color(0xFFF3F4F6),
+                          color: active
+                              ? const Color(0xFFECFDF5)
+                              : const Color(0xFFF3F4F6),
                           borderRadius: BorderRadius.circular(6),
                           border: Border.all(
-                            color: active ? const Color(0xFFA7F3D0) : const Color(0xFFE5E7EB),
+                            color: active
+                                ? const Color(0xFFA7F3D0)
+                                : const Color(0xFFE5E7EB),
                           ),
                         ),
                         child: Text(
@@ -1392,11 +1620,15 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
               ),
               // Action
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 child: Center(
                   child: InstructorAssignmentActions(
                     assignment: assignment,
-                    onChange: () => _showAssignInstructorDialog(assignment: assignment),
+                    onChange: () =>
+                        _showAssignInstructorDialog(assignment: assignment),
                     onUpdated: _refreshAllData,
                   ),
                 ),
@@ -1597,7 +1829,9 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
             ),
             IconButton(
               icon: const Icon(Icons.chevron_right_rounded),
-              onPressed: (page + 1) < maxPage ? () => onPageChanged(page + 1) : null,
+              onPressed: (page + 1) < maxPage
+                  ? () => onPageChanged(page + 1)
+                  : null,
             ),
           ],
         ),
@@ -1615,22 +1849,18 @@ class _PitLeadCohortScreenState extends ConsumerState<PitLeadCohortScreen> {
 // ASSIGN SECTION INSTRUCTOR MODAL DIALOG
 // ==========================================
 class _AssignSectionInstructorDialog extends StatefulWidget {
-  final List<Map<String, dynamic>> facultyList;
-  final List<String> availableSections;
-  final String yearLevel;
-  final String? defaultSection;
-  final int? defaultFacultyId;
-  final bool replacing;
-
   const _AssignSectionInstructorDialog({
     required this.facultyList,
-    required this.availableSections,
     required this.yearLevel,
     this.defaultSection,
     this.defaultFacultyId,
     this.replacing = false,
   });
-
+  final List<Map<String, dynamic>> facultyList;
+  final String yearLevel;
+  final String? defaultSection;
+  final int? defaultFacultyId;
+  final bool replacing;
   @override
   State<_AssignSectionInstructorDialog> createState() =>
       _AssignSectionInstructorDialogState();
@@ -1638,446 +1868,268 @@ class _AssignSectionInstructorDialog extends StatefulWidget {
 
 class _AssignSectionInstructorDialogState
     extends State<_AssignSectionInstructorDialog> {
-  int? _selectedFacultyId;
-  final _sectionCtrl = TextEditingController();
+  late final _section = TextEditingController(
+    text: widget.defaultSection ?? '',
+  );
+  late int? _facultyId = widget.defaultFacultyId;
   String? _error;
-
-  static const _brandAccent = DefensysTokens.maroon;
-  static const _ink = DefensysUi.textDark;
-  static const _muted = DefensysUi.steelGrey;
-  static const _line = Color(0xFFE5E7EB);
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedFacultyId = widget.facultyList.any((f) => int.tryParse(f['id']?.toString() ?? '') == widget.defaultFacultyId)
-        ? widget.defaultFacultyId : null;
-    if (widget.defaultSection != null && widget.defaultSection!.isNotEmpty) {
-      _sectionCtrl.text = widget.defaultSection!;
-    }
-  }
-
   @override
   void dispose() {
-    _sectionCtrl.dispose();
+    _section.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final facultyItems = widget.facultyList.map((user) {
-      final id = user['id'] is num ? (user['id'] as num).toInt() : int.tryParse(user['id']?.toString() ?? '');
-      final name = user['name']?.toString() ?? user['username']?.toString() ?? 'Faculty';
-      final role = user['displayRole'] is Map
-          ? (user['displayRole']['label']?.toString() ?? 'Faculty')
-          : 'Faculty';
-      return DropdownMenuItem<int>(
-        value: id,
-        child: Text('$name ($role)', maxLines: 1, overflow: TextOverflow.ellipsis),
+  void _confirm() {
+    if (_facultyId == null || _section.text.isEmpty) {
+      setState(
+        () => _error = _facultyId == null
+            ? 'Select a faculty member.'
+            : 'Select a section.',
       );
-    }).where((item) => item.value != null).toList();
+      return;
+    }
+    Navigator.pop(context, {
+      'faculty_id': _facultyId,
+      'section': _section.text,
+    });
+  }
 
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFDF2F2),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(Icons.assignment_ind_outlined, color: _brandAccent, size: 22),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.replacing ? 'Change Section Instructor' : 'Assign Section Instructor',
-                          style: const TextStyle(
-                            color: _ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          'Cohort: ${widget.yearLevel}',
-                          style: const TextStyle(
-                            color: _muted,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close_rounded, color: _muted),
-                  ),
-                ],
+  @override
+  Widget build(BuildContext context) => DefensysShadcnScope(
+    maroonActions: true,
+    child: ShadDialog(
+      constraints: const BoxConstraints(maxWidth: 480),
+      title: Text(
+        widget.replacing
+            ? 'Change Section Instructor'
+            : 'Assign Section Instructor',
+      ),
+      description: Text('Cohort: ${widget.yearLevel}'),
+      actions: [
+        ShadButton.outline(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        ShadButton(
+          onPressed: _confirm,
+          child: Text(widget.replacing ? 'Save change' : 'Confirm Assignment'),
+        ),
+      ],
+      child: SizedBox(
+        width: double.infinity,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 16),
+            const Text(
+              'Faculty Member',
+              style: TextStyle(
+                fontFamily: DefensysTokens.fontFamilyInter,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
               ),
-              const SizedBox(height: 20),
-              if (_error != null) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEE2E2),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFFECACA)),
-                  ),
-                  child: Text(
-                    _error!,
-                    style: const TextStyle(color: Color(0xFFDC2626), fontSize: 12),
-                  ),
-                ),
-                const SizedBox(height: 14),
-              ],
-              // Faculty Selector
-              const Text(
-                'Faculty Member',
-                style: TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 6),
+            PeoplePicker(
+              people: widget.facultyList,
+              selected: {if (_facultyId != null) _facultyId!},
+              showClearButton: false,
+              placeholder: 'Select faculty member',
+              onChanged: (ids) => setState(() => _facultyId = ids.firstOrNull),
+            ),
+            const SizedBox(height: 16),
+            SectionNameField(
+              controller: _section,
+              yearLevel: widget.yearLevel,
+              label: 'Class Section',
+              fixed: widget.replacing,
+              excludeAssigned: true,
+            ),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(_error!),
               ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int>(
-                initialValue: _selectedFacultyId,
-                isExpanded: true,
-                decoration: InputDecoration(
-                  hintText: 'Select faculty member...',
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                items: facultyItems,
-                onChanged: (val) => setState(() => _selectedFacultyId = val),
-              ),
-              const SizedBox(height: 16),
-              // Section Name
-              const Text(
-                'Class Section',
-                style: TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 6),
-              TextField(
-                controller: _sectionCtrl,
-                readOnly: widget.replacing,
-                decoration: InputDecoration(
-                  hintText: 'e.g. BSIT-1A',
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-                onChanged: (v) => setState(() {}),
-              ),
-              if (widget.availableSections.isNotEmpty && !widget.replacing) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  children: widget.availableSections.map((sec) {
-                    final selected = _sectionCtrl.text.trim() == sec;
-                    return ActionChip(
-                      label: Text(sec),
-                      backgroundColor: selected ? const Color(0xFFEFF6FF) : const Color(0xFFF3F4F6),
-                      side: BorderSide(color: selected ? const Color(0xFF3B82F6) : _line),
-                      onPressed: () {
-                        setState(() {
-                          _sectionCtrl.text = sec;
-                        });
-                      },
-                    );
-                  }).toList(),
-                ),
-              ],
-              const SizedBox(height: 24),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      side: const BorderSide(color: _line),
-                    ),
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: () {
-                      final facultyId = _selectedFacultyId;
-                      final section = _sectionCtrl.text.trim();
-                      if (facultyId == null) {
-                        setState(() => _error = 'Please select a faculty member.');
-                        return;
-                      }
-                      if (section.isEmpty) {
-                        setState(() => _error = 'Please enter or select a class section.');
-                        return;
-                      }
-                      Navigator.of(context).pop({
-                        'faculty_id': facultyId,
-                        'section': section,
-                      });
-                    },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _brandAccent,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                    ),
-                    child: Text(widget.replacing ? 'Save change' : 'Confirm Assignment'),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
       ),
-    );
-  }
+    ),
+  );
 }
 
 // ==========================================
 // PIT ROLLOVER PREVIEW DIALOG
 // ==========================================
-class _PitRolloverPreviewDialog extends StatefulWidget {
+class PitCohortRolloverPreviewDialog extends StatefulWidget {
   final Map<String, dynamic> preview;
   final VoidCallback onCancel;
   final Future<void> Function() onConfirm;
 
-  const _PitRolloverPreviewDialog({
+  const PitCohortRolloverPreviewDialog({
+    super.key,
     required this.preview,
     required this.onCancel,
     required this.onConfirm,
   });
 
   @override
-  State<_PitRolloverPreviewDialog> createState() =>
-      _PitRolloverPreviewDialogState();
+  State<PitCohortRolloverPreviewDialog> createState() =>
+      _PitCohortRolloverPreviewDialogState();
 }
 
-class _PitRolloverPreviewDialogState extends State<_PitRolloverPreviewDialog> {
+class _PitCohortRolloverPreviewDialogState
+    extends State<PitCohortRolloverPreviewDialog> {
   var _isConfirming = false;
-
-  static const _brandAccent = DefensysTokens.maroon;
-  static const _ink = DefensysUi.textDark;
-  static const _muted = Color(0xFF6B7280);
-  static const _line = Color(0xFFE5E7EB);
 
   @override
   Widget build(BuildContext context) {
-    final counts = _map(widget.preview['counts']);
-    final rows = _list(widget.preview['rows']);
-    final source = _map(widget.preview['source_semester']);
-    final target = _map(widget.preview['target_semester']);
-    final pitYear = widget.preview['pit_lead_year']?.toString() ?? 'PIT year';
-    final targetYear =
-        widget.preview['target_year_level']?.toString() ?? pitYear;
-    final sourceLabel =
-        source['display_name']?.toString() ?? 'No source term found';
-    final targetLabel =
-        target['display_name']?.toString() ?? 'No target active term found';
-
-    final total = counts['total_source_students'] ?? rows.length;
-    final promote = counts['promote_count'] ?? 0;
-    final existing = counts['already_enrolled_count'] ?? 0;
-    final canConfirm = target.isNotEmpty && promote > 0 && !_isConfirming;
-
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 820, maxHeight: 680),
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFFFF4F4),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.update_rounded,
-                      color: _brandAccent,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'PIT Cohort Rollover Preview',
-                          style: TextStyle(
-                            color: _ink,
-                            fontSize: 16,
-                            fontWeight: FontWeight.w800,
-                          ),
+    final rows = (widget.preview['rows'] as List? ?? [])
+        .whereType<Map>()
+        .toList();
+    final target = widget.preview['target_semester'] as Map? ?? {};
+    final year =
+        '${widget.preview['target_year_level'] ?? widget.preview['pit_lead_year'] ?? 'PIT year'}';
+    final term = '${target['display_name'] ?? 'Active semester required'}';
+    final count =
+        (widget.preview['counts'] as Map?)?['will_create'] as int? ?? 0;
+    final primary = DefensysTokens.textPrimaryOf(context);
+    final secondary = DefensysTokens.textSecondaryOf(context);
+    TextStyle textStyle(
+      Color color, {
+      double size = 13,
+      FontWeight weight = FontWeight.w400,
+    }) => TextStyle(
+      fontFamily: DefensysTokens.fontFamilyInter,
+      fontSize: size,
+      fontWeight: weight,
+      color: color,
+    );
+    return DefensysShadcnScope(
+      maroonActions: true,
+      child: Dialog(
+        backgroundColor: DefensysTokens.surfaceOf(context),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 760,
+            maxHeight: (MediaQuery.sizeOf(context).height - 96).clamp(
+              240.0,
+              640.0,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'PIT Cohort Rollover Preview',
+                        style: textStyle(
+                          primary,
+                          size: 18,
+                          weight: FontWeight.w700,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '$pitYear ($sourceLabel) -> $targetYear ($targetLabel)',
-                          style: const TextStyle(
-                            color: _muted,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: _isConfirming ? null : widget.onCancel,
-                    icon: const Icon(Icons.close_rounded, color: _muted),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  _statBox('Source Students', '$total', const Color(0xFFF3F4F6), _ink),
-                  const SizedBox(width: 10),
-                  _statBox('To Promote', '$promote', const Color(0xFFECFDF5), const Color(0xFF047857)),
-                  const SizedBox(width: 10),
-                  _statBox('Already Enrolled', '$existing', const Color(0xFFFFFBEB), const Color(0xFFB45309)),
-                ],
-              ),
-              const SizedBox(height: 16),
-              const Text(
-                'Candidate Roster',
-                style: TextStyle(color: _ink, fontSize: 13, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Expanded(
-                child: Container(
-                  decoration: BoxDecoration(
-                    border: Border.all(color: _line),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
+                    ShadButton.ghost(
+                      onPressed: _isConfirming ? null : widget.onCancel,
+                      child: const Icon(Icons.close_rounded, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text('$year · $term', style: textStyle(secondary)),
+                const SizedBox(height: 16),
+                Text(
+                  '$count ${count == 1 ? 'student' : 'students'} ready to enroll',
+                  style: textStyle(primary, weight: FontWeight.w600),
+                ),
+                const SizedBox(height: 12),
+                Flexible(
                   child: rows.isEmpty
-                      ? const Center(
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 24),
                           child: Text(
-                            'No eligible students found in source term.',
-                            style: TextStyle(color: _muted, fontSize: 13),
+                            'No students are ready to roll over into this PIT year in the active term.',
+                            style: textStyle(secondary),
                           ),
                         )
                       : ListView.separated(
+                          shrinkWrap: true,
                           itemCount: rows.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1, color: _line),
-                          itemBuilder: (context, index) {
-                            final row = rows[index];
-                            final rec = _map(row['record']);
-                            final res = _map(row['promote_result']);
-                            final willPromote = row['will_promote'] == true;
-                            final name = '${rec['first_name'] ?? ''} ${rec['last_name'] ?? ''}'.trim();
-                            final username = rec['student_username']?.toString() ?? '-';
-                            final fromSec = rec['section']?.toString() ?? '-';
-                            final toSec = res['section']?.toString() ?? fromSec;
-
-                            return ListTile(
-                              dense: true,
-                              title: Text(
-                                name.isEmpty ? username : name,
-                                style: const TextStyle(
-                                  color: _ink,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '$username · Current: $fromSec -> Target: $toSec ($targetYear)',
-                                style: const TextStyle(color: _muted, fontSize: 11.5),
-                              ),
-                              trailing: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: willPromote ? const Color(0xFFECFDF5) : const Color(0xFFF3F4F6),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  willPromote ? 'Promote' : 'Skip (Enrolled)',
-                                  style: TextStyle(
-                                    color: willPromote ? const Color(0xFF047857) : _muted,
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w700,
+                          separatorBuilder: (_, __) =>
+                              Divider(color: DefensysTokens.borderOf(context)),
+                          itemBuilder: (_, index) {
+                            final record = rows[index]['record'] as Map? ?? {};
+                            final section =
+                                '${(rows[index]['promote_result'] as Map?)?['section'] ?? ''}';
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${record['student_name'] ?? record['student_username'] ?? 'Student'}',
+                                    style: textStyle(
+                                      primary,
+                                      weight: FontWeight.w600,
+                                    ),
                                   ),
-                                ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    '${record['student_username'] ?? ''} · ${record['year_level'] ?? ''} · ${record['display_semester'] ?? ''}',
+                                    style: textStyle(secondary, size: 12),
+                                  ),
+                                  Text(
+                                    'Enrollment section: ${section.isEmpty ? 'Unassigned' : section}',
+                                    style: textStyle(secondary, size: 12),
+                                  ),
+                                ],
                               ),
                             );
                           },
                         ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  OutlinedButton(
-                    onPressed: _isConfirming ? null : widget.onCancel,
-                    child: const Text('Cancel'),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton(
-                    onPressed: canConfirm
-                        ? () async {
-                            setState(() => _isConfirming = true);
-                            await widget.onConfirm();
-                            if (mounted) setState(() => _isConfirming = false);
-                          }
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _brandAccent,
-                      foregroundColor: Colors.white,
+                const SizedBox(height: 20),
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    ShadButton.outline(
+                      onPressed: _isConfirming ? null : widget.onCancel,
+                      child: const Text('Cancel'),
                     ),
-                    child: Text(_isConfirming ? 'Processing...' : 'Confirm Rollover'),
-                  ),
-                ],
-              ),
-            ],
+                    ShadButton(
+                      onPressed:
+                          count > 0 && target.isNotEmpty && !_isConfirming
+                          ? () async {
+                              setState(() => _isConfirming = true);
+                              try {
+                                await widget.onConfirm();
+                              } finally {
+                                if (mounted) {
+                                  setState(() => _isConfirming = false);
+                                }
+                              }
+                            }
+                          : null,
+                      child: Text(
+                        _isConfirming ? 'Processing...' : 'Confirm Rollover',
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
-
-  Widget _statBox(String label, String value, Color bg, Color text) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(color: _line),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(value, style: TextStyle(color: text, fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 2),
-            Text(label, style: const TextStyle(color: _muted, fontSize: 11, fontWeight: FontWeight.w600)),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Map<String, dynamic> _map(dynamic v) =>
-      v is Map ? Map<String, dynamic>.from(v) : <String, dynamic>{};
-
-  List<Map<String, dynamic>> _list(dynamic v) =>
-      v is List ? v.map((item) => _map(item)).toList() : <Map<String, dynamic>>[];
 }

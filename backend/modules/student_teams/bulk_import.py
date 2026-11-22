@@ -1,6 +1,7 @@
 from contextlib import contextmanager
 from defensys_backend.person_names import name_encoding_issue
 from contextvars import ContextVar
+from academic_period_management.section_naming import section_resolution_context
 from django.contrib.auth import get_user_model
 
 from defensys_backend.person_matching import PersonNameIndex, DEFAULT_PERSON_NAMES, PREFIX_PATTERNS, SUFFIX_PATTERNS
@@ -23,12 +24,14 @@ def participation_preview(student_ids):
 def import_user_lookup():
     """One indexed account projection per review, including nested lookups."""
     if _import_names.get() is not None:
-        yield
+        with section_resolution_context():
+            yield
         return
     token = _import_names.set(PersonNameIndex(User.objects.only(
         'id', 'username', 'first_name', 'last_name', 'role', 'is_active'), _person_names))
     try:
-        yield
+        with section_resolution_context():
+            yield
     finally:
         _import_names.reset(token)
 
@@ -402,6 +405,15 @@ def validate_bulk_team_row(
     concept_assignment, concept_requirement = imported_concept_requirement(data)
     resolutions = team_reference_resolutions(data, pit=pit_row)
     warnings.extend(dict.fromkeys(r['name_warning'] for r in resolutions if r.get('name_warning')))
+    from academic_period_management.section_naming import get_section_resolver, section_pattern_warning
+    from .term_scope import get_active_semester
+    from .team_levels import normalize_year_level, level_year
+    semester = get_active_semester()
+    naming_warning = section_pattern_warning(data.get('section', ''),
+        normalize_year_level(data.get('year_level')) or level_year(data.get('level', '')),
+        get_section_resolver(semester.pk if semester else None).settings)
+    if naming_warning:
+        warnings.append(naming_warning)
     adviser_filter_ok = True if pit_row else row_passes_adviser_filter(adviser_status, adviser_filter)
     ready = (
         not issues

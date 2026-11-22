@@ -403,7 +403,7 @@ class _StudentEventsTabState extends ConsumerState<StudentEventsTab>
         (isCapstone ? 'Unassigned' : 'N/A');
 
     return Scaffold(
-      backgroundColor: Colors.grey.shade50,
+      backgroundColor: DefensysTokens.backgroundOf(context),
       body: RefreshIndicator(
         color: DefensysTokens.maroonOf(context),
         onRefresh: _refreshAll,
@@ -701,7 +701,7 @@ class _StudentEventsTabState extends ConsumerState<StudentEventsTab>
                   return Container(
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      color: const Color(0xFFE2E8F0),
+                      color: DefensysTokens.surfaceHigherOf(context),
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: TabBar(

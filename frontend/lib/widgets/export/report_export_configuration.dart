@@ -87,6 +87,9 @@ class _ReportConfigurationState extends ConsumerState<ReportExportWorkspace> {
   int _previewVersion = 0;
   Map<String, String> _recordParams = {};
   bool get _guided => widget.embedded || widget.simplified;
+  bool get _sessionExport =>
+      widget.report.id == 'defense-schedules' &&
+      (widget.params['session_anchor_id'] ?? '').isNotEmpty;
 
   bool get _individual =>
       const ['team-grade', 'individual-grade'].contains(widget.report.id);
@@ -94,7 +97,11 @@ class _ReportConfigurationState extends ConsumerState<ReportExportWorkspace> {
   @override
   void initState() {
     super.initState();
-    _loadOptions();
+    if (_sessionExport) {
+      _loadingOptions = false;
+    } else {
+      _loadOptions();
+    }
   }
 
   Future<void> _loadOptions() async {
@@ -222,6 +229,15 @@ class _ReportConfigurationState extends ConsumerState<ReportExportWorkspace> {
   }
 
   Map<String, String> _scoped(Map<String, String> values) {
+    if (_sessionExport) {
+      return {
+        ...values,
+        'session_anchor_id': widget.params['session_anchor_id']!,
+        if (widget.params['semester_id'] != null)
+          'semester_id': widget.params['semester_id']!,
+        if (widget.params['scope'] != null) 'scope': widget.params['scope']!,
+      };
+    }
     final params = Map<String, String>.from(values)
       ..removeWhere(
         (key, value) =>
@@ -344,18 +360,22 @@ class _ReportConfigurationState extends ConsumerState<ReportExportWorkspace> {
         simplified: widget.simplified,
         onParamsChanged: _recordsChanged,
         config: DefensysExportConfig(
-          title: assignedRubrics
+          title: _sessionExport
+              ? 'Export session'
+              : assignedRubrics
               ? 'Export rubrics'
               : _guided
               ? ReportNavigation.title(report)
               : report.title,
-          subtitle: assignedRubrics
+          subtitle: _sessionExport
+              ? 'Schedule and panel assignments for this session.'
+              : assignedRubrics
               ? 'Saved rubric criteria for the selected stages and evaluation types.'
               : report.description,
           tag: report.category,
           icon: report.icon,
           defaultFilename:
-              'DefenSYS_${report.id}_${DateTime.now().toIso8601String().substring(0, 10)}',
+              'DefenSYS_${_sessionExport ? 'Session_${widget.params['session_anchor_id']}' : report.id}_${DateTime.now().toIso8601String().substring(0, 10)}',
           initialFormat: widget.initialFormat,
           initialSignatories: _guided
               ? [
@@ -389,9 +409,10 @@ class _ReportConfigurationState extends ConsumerState<ReportExportWorkspace> {
           selectionHint: _missingSelection,
           previewError: () => ref.read(reportsProvider).error,
           leftPaneWidth: 380,
-          leftPaneBuilder: (_, params, update, refresh) =>
-              report.id == 'rubrics' &&
-                  params['assignment_scope'] == 'configured'
+          leftPaneBuilder: (_, params, update, refresh) => _sessionExport
+              ? const Text('All defenses in the selected session are included.')
+              : report.id == 'rubrics' &&
+                    params['assignment_scope'] == 'configured'
               ? RubricExportFilters(
                   params: params,
                   options: _options,

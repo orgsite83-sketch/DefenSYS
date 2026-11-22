@@ -176,7 +176,10 @@ class _DocumenterDecisionFieldsState extends State<DocumenterDecisionFields> {
               child: Text(
                 '${_rule['reason'] ?? ''}'.isNotEmpty
                     ? '${_rule['reason']}'
-                    : 'Complete the required panel evaluations before recording the outcome.',
+                    : 'Awaiting panel evaluations',
+                style: DefensysTokens.caption.copyWith(
+                  color: DefensysTokens.textSecondaryOf(context),
+                ),
               ),
             ),
           if (_rule['per_concept'] == true &&

@@ -1376,6 +1376,47 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+  testWidgets('documenter-led submission stays in evaluation without Outcome', (
+    tester,
+  ) async {
+    final team = _team(
+      concepts: [
+        {'key': 'c1', 'title': 'Alumni Career Tracker'},
+      ],
+    );
+    team.workflowGrade = {
+      'workflow': {
+        'deliberation': {'revision_mode': 'documenter'},
+      },
+    };
+    final client = await _showSheet(tester, [team]);
+    when(() => client.post(any(), body: any(named: 'body'))).thenAnswer(
+      (call) async =>
+          (call.positionalArguments.first as Uri).path.contains('submit-grades')
+          ? _submitted(
+              team,
+              (jsonDecode(call.namedArguments[#body] as String)['submissions']
+                      as List)
+                  .cast<Map<String, dynamic>>(),
+            )
+          : _saved(),
+    );
+    await _tapScore(tester, 'Clarity', '9');
+    await _tapVisible(tester, find.byKey(const ValueKey('review-evaluation')));
+    await _tapVisible(
+      tester,
+      find.byKey(const ValueKey('submit-reviewed-grades')),
+    );
+    expect(team.isPosted, isTrue);
+    expect(team.submittedSubmissions.single['concept_key'], 'c1');
+    expect(find.text('Evaluation submitted · Outcome pending'), findsOneWidget);
+    expect(find.byKey(const ValueKey('grading-outcome-tab')), findsNothing);
+    expect(find.byKey(const ValueKey('outcome-footer')), findsNothing);
+    expect(find.byKey(const ValueKey('evaluation-scroll')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Submitted team has a compact green chooser indicator', (
     tester,
   ) async {

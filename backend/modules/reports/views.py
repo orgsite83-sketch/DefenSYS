@@ -279,6 +279,15 @@ class DefenseScheduleReportView(ReportAPIView):
     def get(self, request):
         semester_id = request.query_params.get('semester_id')
         export_format = request.query_params.get('export_format') or request.query_params.get('format')
+        session_anchor = None
+        if request.query_params.get('session_anchor_id'):
+            # Resolve from authorized records, including historical semesters.
+            # Never use the filtered board rows as the session membership list.
+            session_anchor = get_object_or_404(
+                visible_schedules_for(request.user),
+                pk=request.query_params['session_anchor_id'],
+            )
+            semester_id = session_anchor.semester_id
         
         if semester_id:
             semester = get_object_or_404(Semester.objects.select_related('school_year'), pk=semester_id)
@@ -330,6 +339,16 @@ class DefenseScheduleReportView(ReportAPIView):
             queryset = queryset.filter(scheduled_date__gte=request.query_params['start_date'])
         if request.query_params.get('end_date'):
             queryset = queryset.filter(scheduled_date__lte=request.query_params['end_date'])
+
+        if session_anchor:
+            # Match the canonical session selection used by schedule operations.
+            # Page-level search/status filters must not silently omit its teams.
+            queryset = base_queryset.filter(
+                session_id=session_anchor.session_id,
+                scope=session_anchor.scope,
+                defense_stage_id=session_anchor.defense_stage_id,
+                event_name__iexact=session_anchor.event_name,
+            )
             
         schedules = list(
             queryset.select_related('team', 'defense_stage', 'team__adviser', 'documenter')
@@ -402,6 +421,8 @@ class DefenseScheduleReportView(ReportAPIView):
 
         sem_label_safe = "".join(c for c in semester.school_year.label if c.isalnum() or c in (' ', '_', '-')).strip().replace(' ', '_')
         filename = f"DefenSYS_Defense_Schedules_{sem_label_safe}_{semester.label.replace(' ', '_')}"
+        if session_anchor:
+            filename += f"_Session_{session_anchor.session_id}"
 
         include_signatures, signatories = _parse_signature_params(request)
 

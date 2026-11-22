@@ -184,7 +184,7 @@ class ChairRevisionTests(APITestCase):
             apply_workflow_action(self.grade, actor=self.panelist, action='clear_revisions', reason='Reviewed changes.')
         appointment = self.booking(source)
         self.assertEqual(appointment.requirements, source.demo_requirements)
-        verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+        verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
             'review_token': token(appointment), 'results': [
                 {'requirement_id': item['id'], 'status': 'satisfied'} for item in appointment.requirements], 'remarks': ''})
         self.assertEqual(outstanding(source), [])

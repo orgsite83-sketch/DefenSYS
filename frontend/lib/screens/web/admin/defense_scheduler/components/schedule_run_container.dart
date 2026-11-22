@@ -1777,34 +1777,15 @@ class _ScheduleRunContainerState extends ConsumerState<ScheduleRunContainer> {
           const SizedBox(height: 16),
           _labeledField(
             'Presiding panel chair',
-            LayoutBuilder(
-              builder: (context, constraints) => ShadSelect<int>(
-                key: const ValueKey('presiding-panel-chair'),
-                initialValue: _effectiveChairId,
-                enabled: !busy,
-                minWidth: constraints.maxWidth,
-                maxWidth: constraints.maxWidth,
-                maxHeight: 240,
-                options: [
-                  for (final person in selectedPanelists)
-                    ShadOption<int>(
-                      value: asInt(person['id'])!,
-                      child: Text(schedulerPersonName(person)),
-                    ),
-                ],
-                selectedOptionBuilder: (_, id) => Text(
-                  schedulerPersonName(
-                    selectedPanelists.firstWhere(
-                      (person) => asInt(person['id']) == id,
-                    ),
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                onChanged: (id) => setState(() {
-                  _selectedChairId = id;
-                  widget.onChairChanged?.call(id);
-                }),
-              ),
+            SchedulerPeoplePicker(
+              key: const ValueKey('presiding-panel-chair'),
+              people: selectedPanelists, selected: {if (_effectiveChairId != null) _effectiveChairId!},
+              multiple: false, enabled: !busy, showClearButton: false,
+              placeholder: 'Choose panel chair',
+              onChanged: (ids) => setState(() {
+                _selectedChairId = ids.firstOrNull;
+                widget.onChairChanged?.call(ids.firstOrNull);
+              }),
             ),
           ),
           const SizedBox(height: 6),

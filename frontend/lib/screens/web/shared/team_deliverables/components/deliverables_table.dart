@@ -15,6 +15,7 @@ import 'package:defensys/widgets/repository/concept_revision_dialog.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:defensys/models/team_workflow_status.dart';
 import 'package:defensys/widgets/repository/workflow_status_style.dart';
+import 'package:defensys/widgets/repository/workflow_tab_label.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:defensys/services/adviser_grading_provider.dart';
 import 'package:defensys/services/reports_provider.dart';
@@ -109,6 +110,7 @@ class DeliverablesTablePane extends ConsumerStatefulWidget {
   final String? initialConceptRequirementId;
   final String? initialConceptFileKey;
   final int fileReviewRequestId;
+  final int titleReviewRequestId;
 
   const DeliverablesTablePane({
     super.key,
@@ -131,6 +133,7 @@ class DeliverablesTablePane extends ConsumerStatefulWidget {
     this.initialConceptRequirementId,
     this.initialConceptFileKey,
     this.fileReviewRequestId = 0,
+    this.titleReviewRequestId = 0,
   });
 
   @override
@@ -1658,7 +1661,8 @@ class _DeliverablesTablePaneState extends ConsumerState<DeliverablesTablePane> {
       enabled: gradingState.adviserGradingEnabled,
       loading: gradingState.isLoading,
       error: gradingState.error,
-      officiallyComplete: stage['is_officially_complete'] == true,
+      officiallyComplete:
+          stage['is_officially_complete'] == true || stage['read_only'] == true,
     );
     final minutesToSign = adviserMinutesToSign(
       team,
@@ -1699,6 +1703,26 @@ class _DeliverablesTablePaneState extends ConsumerState<DeliverablesTablePane> {
     final activeTab = savedTab == 2 ? 0 : savedTab;
     final reqUploaded = parseAsInt(stage['required_uploaded']);
     final reqTotal = parseAsInt(stage['required_total']);
+    final reviewable = stage['read_only'] != true;
+    final pendingFiles = reviewable
+        ? _facultyChecklistItems(stage)
+              .where((item) => item['can_faculty_review'] == true)
+              .fold(
+                0,
+                (sum, item) =>
+                    sum + TeamWorkflowStatus.pendingFileReviewCount(item),
+              )
+        : 0;
+    final needsGrade =
+        reviewable &&
+        widget.isAdviser &&
+        widget.state.scope == 'capstone' &&
+        gradingStatus.needsGrade;
+    final needsSignature =
+        reviewable &&
+        widget.isAdviser &&
+        widget.state.scope == 'capstone' &&
+        minutesToSign.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1713,15 +1737,39 @@ class _DeliverablesTablePaneState extends ConsumerState<DeliverablesTablePane> {
               gap: 0,
               onChanged: (tab) => setState(() => _cardActiveTabs[teamId] = tab),
               tabs: [
-                const ShadTab(value: 0, child: Text('Deliverables')),
+                ShadTab(
+                  value: 0,
+                  child: WorkflowTabLabel(
+                    key: const ValueKey('deliverables-tab-status'),
+                    label: 'Deliverables',
+                    state: pendingFiles > 0 || reviewable && canEndorse
+                        ? 'submitted'
+                        : null,
+                    statusLabel: pendingFiles > 0
+                        ? '$pendingFiles ${pendingFiles == 1 ? 'file awaits' : 'files await'} review'
+                        : 'Ready to endorse',
+                  ),
+                ),
                 const ShadTab(value: 4, child: Text('Team details')),
-                const ShadTab(value: 1, child: Text('Grades & rubric')),
+                ShadTab(
+                  value: 1,
+                  child: WorkflowTabLabel(
+                    key: const ValueKey('grades-tab-status'),
+                    label: 'Grades & rubric',
+                    state: needsGrade ? 'submitted' : null,
+                    statusLabel: 'Adviser grade needed',
+                  ),
+                ),
                 if (widget.isPitInstructor ||
                     widget.isAdviser && widget.state.scope == 'capstone')
                   ShadTab(
                     value: 3,
-                    child: Text(
-                      widget.isPitInstructor ? 'Schedule' : 'Defense',
+                    child: WorkflowTabLabel(
+                      key: const ValueKey('defense-tab-status'),
+                      label: widget.isPitInstructor ? 'Schedule' : 'Defense',
+                      state: needsSignature ? 'submitted' : null,
+                      statusLabel:
+                          '${minutesToSign.length} ${minutesToSign.length == 1 ? 'record awaits' : 'records await'} your adviser signature',
                     ),
                   ),
               ],
@@ -3649,6 +3697,9 @@ class _DeliverablesTablePaneState extends ConsumerState<DeliverablesTablePane> {
               stage: stage,
               onOpenSharedReview: widget.onOpenSharedReview,
               initialConceptKey: widget.initialConceptFileKey?.split(':').first,
+              reviewRequestId: widget.initialTeamId == parseAsInt(team['id'])
+                  ? widget.titleReviewRequestId
+                  : 0,
               onReviewFiles: widget.onOpenFiles == null ? null : reviewFiles,
               paperBuilder: (key) => concepts.isEmpty
                   ? papers

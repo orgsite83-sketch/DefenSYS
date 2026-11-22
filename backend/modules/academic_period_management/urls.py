@@ -1,4 +1,5 @@
 from django.urls import path
+from .section_naming_views import SectionNamingView
 
 from .views import (
     AcademicPeriodListCreateView,
@@ -12,6 +13,7 @@ from .views import (
 
 
 urlpatterns = [
+    path('section-naming/', SectionNamingView.as_view(), name='section_naming'),
     path('', AcademicPeriodListCreateView.as_view(), name='academic_periods'),
     path('<int:school_year_id>/', SchoolYearDetailView.as_view(), name='academic_period_detail'),
     path('<int:school_year_id>/semesters/', SemesterCreateView.as_view(), name='academic_period_semesters'),

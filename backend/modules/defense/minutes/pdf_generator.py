@@ -75,7 +75,7 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
     official = for_minutes(minutes)
     if official or deliberation_policy(minutes.schedule):
         documented = documenter_policy(minutes.schedule)
-        builder.add_section_header(('PANEL DECISION - DRAFT' if not source_for(minutes.schedule)
+        builder.add_section_header(('PANEL DECISION' if not source_for(minutes.schedule)
             else 'RECORDED PANEL DECISION') if documented else 'OFFICIAL PANEL DECISION')
         if not official:
             builder.add_metadata_grid([('Outcome', 'Awaiting documenter recording' if documenter_policy(minutes.schedule) else 'Awaiting chair confirmation')])
@@ -86,7 +86,14 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
             if official.get('selected_title'):
                 decision_rows.append(('Selected concept', escape(official['selected_title'])))
             decision_rows.extend((escape(row['label']), labels[row['severity']]) for row in official['revision_entries'])
-            builder.add_metadata_grid(decision_rows)
+            demonstrations = official.get('demo_requirements') or []
+            if demonstrations:
+                decision_rows.append(('Required demonstrations', '<br/>'.join(
+                    (f'{index}. ' if len(demonstrations) > 1 else '')
+                    + escape(row['text']).replace('\n', '<br/>')
+                    for index, row in enumerate(demonstrations, start=1)
+                )))
+            builder.add_metadata_grid(decision_rows, split_in_row=True)
             for row in official['revision_entries']:
                 if row.get('instructions'):
                     builder.add_subsection_header(escape(row['label']))
@@ -95,10 +102,6 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
                 if text:
                     builder.add_subsection_header(label)
                     builder.add_paragraph(escape(text).replace('\n', '<br/>'))
-            if official.get('demo_requirements'):
-                builder.add_subsection_header('Required demonstrations')
-                for row in official['demo_requirements']:
-                    builder.add_paragraph(escape(row['text']))
 
     # 3. Panelist Comments / Suggestions Table
     builder.add_section_header("PANELIST COMMENTS & SUGGESTIONS")

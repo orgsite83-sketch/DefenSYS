@@ -1,6 +1,11 @@
 import 'package:defensys/screens/web/admin/defense_board/components/schedule_manager_dialog.dart';
+import 'dart:convert';
+import 'package:defensys/services/authenticated_client.dart';
+import 'package:http/http.dart' as http;
+import 'package:mocktail/mocktail.dart';
 import 'package:defensys/screens/web/admin/defense_board/components/schedule_group_actions.dart';
 import 'package:defensys/services/defense_board_provider.dart';
+import 'package:defensys/services/app/data_refresh_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
 import 'package:defensys/widgets/shadcn/defensys_workflow_widgets.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../helpers/capture_preview.dart';
+
+class _Client extends Mock implements AuthenticatedHttpClient {}
 
 Map<String, dynamic> entry(
   int id, {
@@ -132,14 +139,21 @@ Future<void> pump(
   Board board, {
   double width = 1100,
   bool dark = false,
+  bool choose = true,
+  double height = 1050,
+  AuthenticatedHttpClient? client,
 }) async {
-  tester.view.physicalSize = Size(width, 1050);
+  tester.view.physicalSize = Size(width, height);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [defenseBoardProvider.overrideWith(() => board)],
+      overrides: [
+        defenseBoardProvider.overrideWith(() => board),
+        if (client != null)
+          authenticatedHttpClientProvider.overrideWithValue(client),
+      ],
       child: RepaintBoundary(
         key: const ValueKey('manager-preview'),
         child: MaterialApp(
@@ -159,11 +173,17 @@ Future<void> pump(
   );
   await tester.tap(find.text('Open'));
   await tester.pumpAndSettle();
+  if (choose &&
+      find.byKey(const ValueKey('manager-continue')).evaluate().isNotEmpty) {
+    await tester.tap(find.byKey(const ValueKey('manager-continue')));
+    await tester.pumpAndSettle();
+  }
 }
 
 Future<void> tap(WidgetTester t, String text) async {
   final f = find.text(text).last;
   await t.ensureVisible(f);
+  await t.pumpAndSettle();
   await t.tap(f);
   await t.pumpAndSettle();
 }
@@ -174,6 +194,7 @@ Future<void> input(WidgetTester t, String key, String value) async {
     matching: find.byType(EditableText),
   );
   await t.ensureVisible(f);
+  await t.pumpAndSettle();
   await t.enterText(f, value);
   await t.pumpAndSettle();
 }
@@ -187,6 +208,7 @@ Future<void> select(WidgetTester t, String label, String option) async {
     matching: find.byType(ShadSelect<String>),
   );
   await t.ensureVisible(f);
+  await t.pumpAndSettle();
   await t.tap(f);
   await t.pumpAndSettle();
   await t.tap(find.widgetWithText(ShadOption<String>, option).last);
@@ -194,7 +216,192 @@ Future<void> select(WidgetTester t, String label, String option) async {
 }
 
 void main() {
-  setUpAll(loadPreviewFonts);
+  setUpAll(() => registerFallbackValue(Uri()));
+  setUpAll(() => loadPreviewFonts(force: true));
+  testWidgets(
+    'the shared schedule manager updates a re-demo through its typed operation',
+    (t) async {
+      final board = Board();
+      final client = _Client();
+      final item = {
+        'id': 7,
+        're_demo_id': 7,
+        'activity_type': 're_demo',
+        'team_name': 'Team EcoSort',
+        'scope': 'capstone',
+        'scheduled_date': '2026-11-20',
+        'start_time': '10:00',
+        'slot_duration': 20,
+        'room': 'Room 301',
+        'chair_id': 101,
+        'documenter_id': 103,
+        'panelists': [
+          {'id': 101, 'name': 'Maricel Suarez'},
+          {'id': 102, 'name': 'Jonathan Beltran'},
+        ],
+        'status': 'scheduled',
+        'revision': 3,
+        'semester_starts_on': '2026-11-01',
+        'semester_ends_on': '2027-03-31',
+      };
+      when(() => client.get(any())).thenAnswer(
+        (_) async => http.Response(jsonEncode({'appointment': item}), 200),
+      );
+      Map? sent;
+      when(
+        () => client.post(
+          any(),
+          headers: any(named: 'headers'),
+          body: any(named: 'body'),
+        ),
+      ).thenAnswer((call) async {
+        sent = jsonDecode(call.namedArguments[#body] as String) as Map;
+        return http.Response(jsonEncode({'appointment': item}), 200);
+      });
+      await pump(
+        t,
+        ScheduleManagerDialog(
+          schedule: {...entry(1), ...item, 'id': 'redemo:7'},
+          initialScope: 'schedule',
+          initialTab: 'room',
+        ),
+        board,
+        client: client,
+      );
+      await input(t, 'manager-room', 'Room 302');
+      await input(
+        t,
+        'manager-reason',
+        'Room reassigned for the demonstration.',
+      );
+      await tap(t, 'Review changes');
+      expect(find.text('Room 302'), findsWidgets);
+      await tap(t, 'Save changes');
+      expect(sent?['action'], 'reschedule');
+      expect(sent?['room'], 'Room 302');
+      expect(sent?['revision'], 3);
+      expect(sent?['panelist_ids'], [101, 102]);
+      expect(sent?['documenter_id'], 103);
+      expect(board.calls, isEmpty);
+      expect(find.text('Changes saved'), findsOneWidget);
+      final container = ProviderScope.containerOf(
+        t.element(find.byType(ScheduleManagerDialog)),
+      );
+      expect(container.read(dataRefreshProvider)[DataArea.dashboard], 1);
+      expect(container.read(dataRefreshProvider)[DataArea.scheduler], 1);
+      expect(t.takeException(), isNull);
+    },
+  );
+  for (final size in const [Size(320, 760), Size(390, 844), Size(1100, 768)]) {
+    for (final dark in [false, true]) {
+      testWidgets(
+        'guided manager fits $size dark=$dark and starts with one session',
+        (t) async {
+          final board = Board();
+          await pump(
+            t,
+            const ScheduleManagerDialog(),
+            board,
+            choose: false,
+            width: size.width,
+            height: size.height,
+            dark: dark,
+          );
+          expect(find.text('A session'), findsOneWidget);
+          expect(find.text('Team SkyLedger'), findsOneWidget);
+          expect(find.text('Team BioPulse'), findsNothing);
+          expect(find.text('What would you like to do?'), findsNothing);
+          expect(board.calls, isEmpty);
+          await capturePreview(
+            t,
+            find.byKey(const ValueKey('manager-preview')),
+            'manager-guided-selection-${size.width.toInt()}-$dark',
+          );
+          await tap(t, 'Continue');
+          expect(
+            find.byKey(const ValueKey('manager-selection-summary')),
+            findsOneWidget,
+          );
+          expect(find.text('1 defense selected'), findsOneWidget);
+          expect(find.text('What would you like to do?'), findsOneWidget);
+          expect(find.text('Make a change above to continue.'), findsOneWidget);
+          expect(
+            find.text('Apply these people changes to this and future stages'),
+            findsNothing,
+          );
+          await capturePreview(
+            t,
+            find.byKey(const ValueKey('manager-preview')),
+            'manager-guided-edit-${size.width.toInt()}-$dark',
+          );
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets(
+    'custom selection starts empty and searches without changing unselected defenses',
+    (t) async {
+      final board = Board();
+      await pump(t, const ScheduleManagerDialog(), board, choose: false);
+      await select(t, 'Apply to', 'Selected defenses');
+      expect(
+        t
+            .widget<ShadButton>(find.byKey(const ValueKey('manager-continue')))
+            .enabled,
+        false,
+      );
+      await input(t, 'manager-selection-search', 'No matching team');
+      expect(find.text('No teams match your search.'), findsOneWidget);
+      await input(t, 'manager-selection-search', 'BioPulse');
+      expect(find.textContaining('Team SkyLedger'), findsNothing);
+      await tap(t, 'Team BioPulse · Concept Proposal · 2026-10-20 09:00');
+      expect(board.calls, isEmpty);
+      await tap(t, 'Continue');
+      await select(t, 'Add panelist', 'Elena Reyes');
+      await input(
+        t,
+        'manager-reason',
+        'Additional evaluator for the selected team.',
+      );
+      await tap(t, 'Review changes');
+      expect(board.calls.single['schedule_ids'], [2]);
+      expect(board.calls.single['action'], 'preview_update');
+      await tap(t, 'Back');
+      expect(find.text('Added'), findsOneWidget);
+      expect(board.calls.length, 1);
+    },
+  );
+
+  testWidgets(
+    'changing the session preserves drafts and reviews the new selection only',
+    (t) async {
+      final board = Board();
+      await pump(t, const ScheduleManagerDialog(), board);
+      await select(t, 'Add panelist', 'Elena Reyes');
+      await input(
+        t,
+        'manager-reason',
+        'Extra panelist for the selected session.',
+      );
+      await t.tap(find.byKey(const ValueKey('manager-change-selection')));
+      await t.pumpAndSettle();
+      await select(
+        t,
+        'Session',
+        'Concept Proposal · 20 Oct 2026 · 09:00 · Room 301',
+      );
+      await tap(t, 'Continue');
+      expect(find.text('Added'), findsOneWidget);
+      await tap(t, 'Review changes');
+      expect(board.calls.single['schedule_ids'], [2]);
+      expect(
+        board.calls.single['reason'],
+        'Extra panelist for the selected session.',
+      );
+    },
+  );
   testWidgets(
     'stage status uses the central workflow and can return to edit tabs',
     (t) async {
@@ -209,14 +416,14 @@ void main() {
         b,
       );
       await select(t, 'New status', 'Postponed');
-      await tap(t, 'Edit schedules');
+      await select(t, 'What would you like to do?', 'Edit schedules');
       expect(
         find.byWidgetPredicate(
           (w) => w is WorkflowSelect && w.label == 'Add panelist',
         ),
         findsOneWidget,
       );
-      await tap(t, 'Change status');
+      await select(t, 'What would you like to do?', 'Change status');
       await input(
         t,
         'manager-reason',
@@ -231,7 +438,7 @@ void main() {
     'central manager preserves panel drafts across tabs and reviews all changes',
     (t) async {
       final b = Board();
-      await pump(t, const ScheduleManagerDialog(), b);
+      await pump(t, const ScheduleManagerDialog(initialScope: 'semester'), b);
       expect(find.text('Manage schedules'), findsOneWidget);
       await select(t, 'Add panelist', 'Elena Reyes');
       expect(find.text('Added'), findsOneWidget);
@@ -273,9 +480,10 @@ void main() {
   );
   testWidgets('section scope selects only that year and section', (t) async {
     final b = Board();
-    await pump(t, const ScheduleManagerDialog(), b);
+    await pump(t, const ScheduleManagerDialog(), b, choose: false);
     await select(t, 'Apply to', 'An academic section');
     await select(t, 'Section', '4th Year · B');
+    await tap(t, 'Continue');
     await select(t, 'Add panelist', 'Elena Reyes');
     await input(t, 'manager-reason', 'Panelist added for this section.');
     await tap(t, 'Review changes');
@@ -286,7 +494,7 @@ void main() {
     'room changes require explicit exclusion and do not drop other tab drafts',
     (t) async {
       final b = Board(recorded: true);
-      await pump(t, const ScheduleManagerDialog(), b);
+      await pump(t, const ScheduleManagerDialog(initialScope: 'semester'), b);
       await select(t, 'Add panelist', 'Elena Reyes');
       await tap(t, 'Room');
       await input(t, 'manager-room', 'Room 302');
@@ -316,7 +524,7 @@ void main() {
     'removal has an undo indicator and protects submitted evaluators',
     (t) async {
       final b = Board(recorded: true);
-      await pump(t, const ScheduleManagerDialog(), b);
+      await pump(t, const ScheduleManagerDialog(initialScope: 'semester'), b);
       await select(t, 'Panel change', 'Remove panelist');
       await select(t, 'Panelist to remove', 'Jonathan Beltran');
       expect(find.text('Will be removed'), findsOneWidget);
@@ -332,8 +540,8 @@ void main() {
     'deletion explains recorded activity and requires eligible-only acknowledgement',
     (t) async {
       final b = Board();
-      await pump(t, const ScheduleManagerDialog(), b);
-      await tap(t, 'Delete schedules');
+      await pump(t, const ScheduleManagerDialog(initialScope: 'semester'), b);
+      await select(t, 'What would you like to do?', 'Delete schedules');
       expect(find.text('1 can be deleted'), findsOneWidget);
       expect(find.text('1 will be kept'), findsOneWidget);
       await tap(t, 'What counts as recorded activity?');
@@ -394,7 +602,7 @@ void main() {
       await t.pumpAndSettle();
       await tap(t, 'Edit session');
       expect(find.text('Manage schedules'), findsOneWidget);
-      expect(find.text('A session'), findsOneWidget);
+      expect(find.text('Session · Concept Proposal'), findsOneWidget);
       await select(t, 'Add panelist', 'Elena Reyes');
       await input(
         t,
@@ -430,6 +638,12 @@ void main() {
       'manager-pending-mobile-dark',
     );
     expect(t.takeException(), isNull);
+    await t.ensureVisible(
+      find.byKey(const ValueKey('manager-change-selection')),
+    );
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const ValueKey('manager-change-selection')));
+    await t.pumpAndSettle();
     await select(t, 'Defense type', 'PIT');
     expect(find.text('Documenter'), findsNothing);
     expect(t.takeException(), isNull);

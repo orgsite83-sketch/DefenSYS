@@ -107,6 +107,7 @@ class _TitleReviewCardState extends State<TitleReviewCard> {
             statusLabel:
                 '${review['status_label'] ?? 'Awaiting student submission'}',
             accepted: state == 'accepted',
+            state: state,
           ),
           const SizedBox(height: 12),
           if (review['can_edit'] == true && !widget.readOnly)

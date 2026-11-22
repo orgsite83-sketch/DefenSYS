@@ -147,9 +147,14 @@ class _AdminShellState extends ConsumerState<AdminShell> {
     // is visible as well as on navigation, without rebuilding its forms.
     ref.listen(dataRefreshProvider, (previous, next) {
       if (activeSection != DefensysAdminSection.overview &&
-          (previous?[DataArea.dashboard] ?? 0) != (next[DataArea.dashboard] ?? 0)) {
+          (previous?[DataArea.dashboard] ?? 0) !=
+              (next[DataArea.dashboard] ?? 0)) {
         Future.microtask(() {
-          if (mounted) ref.read(dashboardProvider('admin').notifier).fetchDashboardData(silent: true);
+          if (mounted) {
+            ref
+                .read(dashboardProvider('admin').notifier)
+                .fetchDashboardData(silent: true);
+          }
         });
       }
       if (activeSection == null) return;
@@ -157,7 +162,8 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       final revision = next[area] ?? 0;
       if ((previous?[area] ?? 0) == revision) return;
       if (_refreshGate.activate(
-        AdminRoutes.pathForSection(activeSection), revision: revision,
+        AdminRoutes.pathForSection(activeSection),
+        revision: revision,
       )) {
         _queueSectionRefresh(activeSection);
       }
@@ -292,11 +298,22 @@ class _AdminShellState extends ConsumerState<AdminShell> {
         return UserManagementScreen(
           initialEnrollment: userQuery['view'] == 'enrollment',
           attentionContext: AdminAttentionContext.fromQuery(userQuery),
-          initialUserTab: userQuery['tab'] == 'faculty' ? UserManagementTab.faculty : UserManagementTab.students,
+          initialUserTab: userQuery['tab'] == 'faculty'
+              ? UserManagementTab.faculty
+              : UserManagementTab.students,
           initialPanelistAccess: userQuery['view'] == 'panelists',
-          initialPanelistTab: const ['faculty', 'requests', 'history'].contains(userQuery['section']) ? userQuery['section']! : 'faculty',
+          initialPanelistTab:
+              const [
+                'faculty',
+                'requests',
+                'history',
+              ].contains(userQuery['section'])
+              ? userQuery['section']!
+              : 'faculty',
           initialPanelistRequestId: int.tryParse(userQuery['request'] ?? ''),
-          initialAccessUserId: userQuery['view'] == 'roles' ? int.tryParse(userQuery['user'] ?? '') : null,
+          initialAccessUserId: userQuery['view'] == 'roles'
+              ? int.tryParse(userQuery['user'] ?? '')
+              : null,
         );
       case DefensysAdminSection.studentTeams:
         return const StudentTeamsScreen(mode: TeamListMode.capstoneAdmin);
@@ -321,6 +338,8 @@ class _AdminShellState extends ConsumerState<AdminShell> {
       case DefensysAdminSection.scheduling:
         return DefenseSchedulerScreen(
           onBack: () => _goToSection(DefensysAdminSection.defenseBoard),
+          initialScope: userQuery['scope'],
+          initialStageId: int.tryParse(userQuery['stage'] ?? ''),
         );
       case DefensysAdminSection.defenseBoard:
         return DefenseBoardScreen(initialBulkImport: isImport);

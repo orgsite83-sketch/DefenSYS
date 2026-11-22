@@ -14,6 +14,7 @@ import '../../../../toasts/feedback_toast.dart';
 import '../../../../widgets/minutes/minutes_review_dialog.dart';
 import '../../../../widgets/minutes/documenter_decision_fields.dart';
 import '../../../../widgets/minutes/documenter_outcome_correction.dart';
+import '../../../../widgets/defense/re_demo_follow_up.dart';
 
 class MinutesFormScreen extends ConsumerStatefulWidget {
   final int scheduleId;
@@ -715,78 +716,103 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
               final editor = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (minutes['decision_context'] is Map) ...[
-                    if (minutes['official_outcome'] is Map)
-                      DefenseDecisionSummary(
-                        decision: Map<String, dynamic>.from(
-                          minutes['official_outcome'] as Map,
-                        ),
-                      )
-                    else if (isDocumenter && status == 'draft')
-                      DocumenterDecisionFields(
-                        key: ValueKey(
-                          'documenter-decision-${widget.scheduleId}',
-                        ),
-                        value: _decisionDraft,
-                        contextData: Map<String, dynamic>.from(
-                          minutes['decision_context'] as Map,
-                        ),
-                        enabled:
-                            !isCancelled &&
-                            !_isSavingDraft &&
-                            !_isSubmitting &&
-                            !_isReviewing,
-                        onChanged: (value) {
-                          _decisionDraft = value;
-                          ref
-                              .read(documenterProvider.notifier)
-                              .updateDecisionDraft(widget.scheduleId, value);
-                          _queueAutoSave();
-                        },
-                      )
-                    else
-                      const Text(
-                        'Awaiting the documenter’s recorded panel outcome.',
-                      ),
-                    if (isDocumenter &&
-                        (minutes['decision_context']
-                                as Map)['can_request_correction'] ==
-                            true &&
-                        minutes['official_outcome'] is Map) ...[
-                      const SizedBox(height: 12),
-                      ShadButton.outline(
-                        onPressed: () async {
-                          final requested = await showDialog<bool>(
-                            context: context,
-                            builder: (_) => DocumenterOutcomeCorrection(
-                              scheduleId: widget.scheduleId,
-                              decision: Map<String, dynamic>.from(
-                                minutes['official_outcome'] as Map,
-                              ),
-                              contextData: Map<String, dynamic>.from(
-                                minutes['decision_context'] as Map,
-                              ),
-                            ),
-                          );
-                          if (requested == true && mounted && context.mounted) {
-                            showSuccessToast(
-                              context,
-                              'Outcome correction requested for administrator review.',
-                            );
-                            await _fetchDetail();
-                          }
-                        },
-                        child: const Text('Request outcome correction'),
-                      ),
-                    ],
-                    const SizedBox(height: 24),
-                  ],
                   DefensysShadcnScope(
-                    child: _buildCommentsSection(
-                      minutes,
-                      status,
-                      isDocumenter,
-                      isCancelled,
+                    child: ShadCard(
+                      key: const ValueKey('minutes-panel-record'),
+                      width: double.infinity,
+                      padding: EdgeInsets.all(
+                        constraints.maxWidth < 800 ? 12 : 20,
+                      ),
+                      backgroundColor: DefensysTokens.surfaceOf(context),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (minutes['decision_context'] is Map) ...[
+                            if (minutes['official_outcome'] is Map)
+                              DefenseDecisionSummary(
+                                decision: Map<String, dynamic>.from(
+                                  minutes['official_outcome'] as Map,
+                                ),
+                              )
+                            else if (isDocumenter && status == 'draft')
+                              DocumenterDecisionFields(
+                                key: ValueKey(
+                                  'documenter-decision-${widget.scheduleId}',
+                                ),
+                                value: _decisionDraft,
+                                contextData: Map<String, dynamic>.from(
+                                  minutes['decision_context'] as Map,
+                                ),
+                                enabled:
+                                    !isCancelled &&
+                                    !_isSavingDraft &&
+                                    !_isSubmitting &&
+                                    !_isReviewing,
+                                onChanged: (value) {
+                                  _decisionDraft = value;
+                                  ref
+                                      .read(documenterProvider.notifier)
+                                      .updateDecisionDraft(
+                                        widget.scheduleId,
+                                        value,
+                                      );
+                                  _queueAutoSave();
+                                },
+                              )
+                            else
+                              const Text(
+                                'Awaiting the documenter’s recorded panel outcome.',
+                              ),
+                            if (isDocumenter &&
+                                (minutes['decision_context']
+                                        as Map)['can_request_correction'] ==
+                                    true &&
+                                minutes['official_outcome'] is Map) ...[
+                              const SizedBox(height: 12),
+                              ShadButton.outline(
+                                onPressed: () async {
+                                  final requested = await showDialog<bool>(
+                                    context: context,
+                                    builder: (_) => DocumenterOutcomeCorrection(
+                                      scheduleId: widget.scheduleId,
+                                      decision: Map<String, dynamic>.from(
+                                        minutes['official_outcome'] as Map,
+                                      ),
+                                      contextData: Map<String, dynamic>.from(
+                                        minutes['decision_context'] as Map,
+                                      ),
+                                    ),
+                                  );
+                                  if (requested == true &&
+                                      mounted &&
+                                      context.mounted) {
+                                    showSuccessToast(
+                                      context,
+                                      'Outcome correction requested for administrator review.',
+                                    );
+                                    await _fetchDetail();
+                                  }
+                                },
+                                child: const Text('Request outcome correction'),
+                              ),
+                            ],
+                            if (minutes['official_outcome'] is Map &&
+                                ((minutes['official_outcome']
+                                                as Map)['demo_requirements']
+                                            as List? ??
+                                        [])
+                                    .isNotEmpty)
+                              ReDemoFollowUp(scheduleId: widget.scheduleId),
+                            const SizedBox(height: 24),
+                          ],
+                          _buildCommentsSection(
+                            minutes,
+                            status,
+                            isDocumenter,
+                            isCancelled,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 24),
@@ -831,24 +857,23 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         appBar: AppBar(
           backgroundColor: DefensysTokens.surfaceOf(context),
           foregroundColor: DefensysTokens.textPrimaryOf(context),
+          surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
           elevation: 0,
           title: Text(
             'Minutes of defense',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              color: DefensysTokens.isDark(context)
-                  ? DefensysTokens.textPrimaryOf(context)
-                  : DefensysTokens.maroon,
+              fontFamily: DefensysTokens.fontFamilyInter,
+              color: DefensysTokens.textPrimaryOf(context),
               fontWeight: FontWeight.bold,
             ),
           ),
           leading: IconButton(
             icon: Icon(
               Icons.arrow_back,
-              color: DefensysTokens.isDark(context)
-                  ? DefensysTokens.textPrimaryOf(context)
-                  : DefensysTokens.maroon,
+              color: DefensysTokens.textPrimaryOf(context),
             ),
             onPressed: _isSavingDraft || _isSubmitting || _isReviewing
                 ? null
@@ -923,30 +948,44 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     margin: const EdgeInsets.only(bottom: 20),
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.secondaryContainer,
+      color: DefensysTokens.surfaceOf(context),
+      border: Border.all(color: DefensysTokens.borderOf(context)),
       borderRadius: BorderRadius.circular(12),
     ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'E-signature required',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        const Text(
-          'Upload your signature before signing these minutes. You can continue recording comments.',
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: () => showDialog(
-            context: context,
-            builder: (_) => const ESignatureUploadDialog(),
+    child: DefensysShadcnScope(
+      neutralActionText: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'E-signature required',
+            style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
+              fontWeight: FontWeight.w700,
+              color: DefensysTokens.textPrimaryOf(context),
+            ),
           ),
-          icon: const Icon(Icons.draw_outlined),
-          label: const Text('Upload signature'),
-        ),
-      ],
+          const SizedBox(height: 6),
+          Text(
+            'Upload your signature before signing these minutes. You can continue recording comments.',
+            style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
+              color: DefensysTokens.textSecondaryOf(context),
+            ),
+          ),
+          const SizedBox(height: 10),
+          ShadButton.outline(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            onPressed: () => showDialog(
+              context: context,
+              builder: (_) => const ESignatureUploadDialog(),
+            ),
+            leading: const Icon(Icons.draw_outlined, size: 16),
+            child: const Text('Upload signature'),
+          ),
+        ],
+      ),
     ),
   );
 
@@ -1139,69 +1178,63 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         : _lastSavedAt != null
         ? 'Saved at ${TimeOfDay.fromDateTime(_lastSavedAt!).format(context)}'
         : 'Changes save automatically';
-    return Card(
-      elevation: 0,
-      color: DefensysTokens.surfaceOf(context),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: DefensysTokens.borderOf(context)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Panelist comments',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+    return ShadCard(
+      key: const ValueKey('minutes-panel-comments'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      backgroundColor: DefensysTokens.surfaceOf(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Panelist comments',
+            style: DefensysTokens.sectionTitle.copyWith(
+              color: DefensysTokens.textPrimaryOf(context),
             ),
-            if (editable) ...[
-              const SizedBox(height: 8),
-              Text(
-                saveLabel,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: _saveFailed
-                      ? Theme.of(context).colorScheme.error
-                      : DefensysTokens.textSecondaryOf(context),
-                ),
+          ),
+          if (editable) ...[
+            const SizedBox(height: 8),
+            Text(
+              saveLabel,
+              style: TextStyle(
+                fontSize: 12,
+                color: _saveFailed
+                    ? Theme.of(context).colorScheme.error
+                    : DefensysTokens.textSecondaryOf(context),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '$completed of ${comments.length} panelist sections recorded',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: DefensysTokens.textSecondaryOf(context),
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '$completed of ${comments.length} panelist sections recorded',
+              style: TextStyle(
+                fontSize: 12,
+                color: DefensysTokens.textSecondaryOf(context),
               ),
-            ],
-            const Divider(height: 28),
-            for (final comment in comments) ...[
-              Text(
-                '${comment['panelist_role_snapshot'] == 'Chair' ? 'Presiding panel chair' : comment['panelist_role_snapshot']}: ${comment['panelist_name_snapshot']}',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 10),
-              if (editable && _controllers[comment['id']] != null)
-                _MinutesCommentInput(
-                  key: ValueKey('minutes-comment-${comment['id']}'),
-                  controller: _controllers[comment['id']]!,
-                  enabled: !_isSubmitting && !_isSavingDraft && !_isReviewing,
-                )
-              else
-                Text(
-                  comment['comments']?.toString().isNotEmpty == true
-                      ? comment['comments'].toString()
-                      : 'No comments recorded.',
-                  style: const TextStyle(fontSize: 14, height: 1.5),
-                ),
-              const SizedBox(height: 20),
-            ],
+            ),
           ],
-        ),
+          const Divider(height: 28),
+          for (final comment in comments) ...[
+            Text(
+              '${comment['panelist_role_snapshot'] == 'Chair' ? 'Presiding panel chair' : comment['panelist_role_snapshot']}: ${comment['panelist_name_snapshot']}',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 10),
+            if (editable && _controllers[comment['id']] != null)
+              _MinutesCommentInput(
+                key: ValueKey('minutes-comment-${comment['id']}'),
+                controller: _controllers[comment['id']]!,
+                enabled: !_isSubmitting && !_isSavingDraft && !_isReviewing,
+              )
+            else
+              Text(
+                comment['comments']?.toString().isNotEmpty == true
+                    ? comment['comments'].toString()
+                    : 'No comments recorded.',
+                style: const TextStyle(fontSize: 14, height: 1.5),
+              ),
+            const SizedBox(height: 20),
+          ],
+        ],
       ),
     );
   }

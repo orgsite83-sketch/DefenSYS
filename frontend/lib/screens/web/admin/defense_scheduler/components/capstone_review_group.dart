@@ -208,6 +208,15 @@ class _CapstoneReviewGroupState extends State<CapstoneReviewGroup> {
                     ),
                     const SizedBox(height: 4),
                     Text(_range(), style: _muted),
+                    if (widget.slots.any(
+                      (s) => s['activity_type'] == 're_demo',
+                    )) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '${widget.slots.where((s) => s['activity_type'] == 're_demo').length} re-demo',
+                        style: _muted,
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -271,7 +280,7 @@ class _CapstoneReviewGroupState extends State<CapstoneReviewGroup> {
           ))
             _team(
               capstoneId(slot['team_id'])!,
-              '${slot['team_name']}',
+              '${slot['team_name']}${slot['activity_type'] == 're_demo' ? ' · Re-demo' : ''}',
               '${_clock(slot['start_time'])} – ${_clock(slot['end_time'])}',
               shared ? null : widget.rosters[capstoneId(slot['team_id'])],
             ),
@@ -340,6 +349,22 @@ class _CapstoneReviewGroupState extends State<CapstoneReviewGroup> {
             ],
           ),
         ),
+        for (final slot in widget.slots.where(
+          (s) =>
+              capstoneId(s['team_id']) == teamId &&
+              s['activity_type'] == 're_demo',
+        )) ...[
+          const SizedBox(height: 8),
+          const Text(
+            'Required demonstrations',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          for (final requirement in capstoneMaps(slot['requirements']))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('${requirement['text']}', style: _muted),
+            ),
+        ],
         if (roster != null) ...[const SizedBox(height: 12), _people(roster)],
       ],
     ),
@@ -393,7 +418,9 @@ class _CapstoneReviewGroupState extends State<CapstoneReviewGroup> {
       ),
       if (external.isNotEmpty)
         ('External panelists', external.map(widget.externalName).join(', ')),
-      ('Documenter', faculty(roster['documenter_id'])),
+      if (roster['documenter_id'] != null ||
+          widget.slots.any((s) => s['activity_type'] != 're_demo'))
+        ('Documenter', faculty(roster['documenter_id'])),
     ];
     return LayoutBuilder(
       builder: (context, constraints) {

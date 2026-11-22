@@ -1,3 +1,4 @@
+import '../components/scheduler_people_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:defensys/utils/semester_calendar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,7 +34,8 @@ class ManualSlotEditorDialog {
     required String initialRoom,
     required String initialPanelWeight,
     required String initialPeerWeight,
-    required bool Function(DefenseSchedulerState state, String scope) canScheduleScope,
+    required bool Function(DefenseSchedulerState state, String scope)
+    canScheduleScope,
     required String Function(DefenseSchedulerState state) scheduleNoticeMessage,
   }) async {
     if (!canScheduleScope(state, initialScope)) {
@@ -83,9 +85,14 @@ class ManualSlotEditorDialog {
               (item) => item['event_name'] == event.text.trim(),
               orElse: () => <String, dynamic>{},
             );
-            final teams = teamsForScope(state, scope).where((team) =>
-                scope != 'pit' || (selectedEvent['year_level'] != null &&
-                    team['year_level'] == selectedEvent['year_level'])).toList();
+            final teams = teamsForScope(state, scope)
+                .where(
+                  (team) =>
+                      scope != 'pit' ||
+                      (selectedEvent['year_level'] != null &&
+                          team['year_level'] == selectedEvent['year_level']),
+                )
+                .toList();
 
             final validTeam = teams.any((item) => asInt(item['id']) == teamId)
                 ? teamId
@@ -125,8 +132,9 @@ class ManualSlotEditorDialog {
                             child: scopeValues.length > 1
                                 ? DropdownButtonFormField<String>(
                                     initialValue: scope,
-                                    decoration:
-                                        const InputDecoration(labelText: 'Scope'),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Scope',
+                                    ),
                                     items: allowedScopeItems,
                                     onChanged: (value) {
                                       setDialogState(() {
@@ -141,8 +149,9 @@ class ManualSlotEditorDialog {
                                   )
                                 : TextFormField(
                                     key: ValueKey('scope_$scope'),
-                                    initialValue:
-                                        scope == 'pit' ? 'PIT' : 'Capstone',
+                                    initialValue: scope == 'pit'
+                                        ? 'PIT'
+                                        : 'Capstone',
                                     readOnly: true,
                                     decoration: const InputDecoration(
                                       labelText: 'Scope',
@@ -160,12 +169,16 @@ class ManualSlotEditorDialog {
                           Expanded(
                             child: DropdownButtonFormField<int?>(
                               initialValue: validTeam,
-                              decoration: const InputDecoration(labelText: 'Team'),
+                              decoration: const InputDecoration(
+                                labelText: 'Team',
+                              ),
                               items: teams
                                   .map(
                                     (team) => DropdownMenuItem<int?>(
                                       value: asInt(team['id']),
-                                      child: Text(team['name']?.toString() ?? ''),
+                                      child: Text(
+                                        team['name']?.toString() ?? '',
+                                      ),
                                     ),
                                   )
                                   .toList(),
@@ -190,16 +203,23 @@ class ManualSlotEditorDialog {
                                 stageItems.add(
                                   DropdownMenuItem<int?>(
                                     value: id,
-                                    child: Text(stage['label']?.toString() ?? ''),
+                                    child: Text(
+                                      stage['label']?.toString() ?? '',
+                                    ),
                                   ),
                                 );
                               }
                             }
-                            final validStage = stageItems.any((item) => item.value == stageId) ? stageId : null;
+                            final validStage =
+                                stageItems.any((item) => item.value == stageId)
+                                ? stageId
+                                : null;
                             return DropdownButtonFormField<int?>(
                               key: ValueKey('manual_stage_$validStage'),
                               initialValue: validStage,
-                              decoration: const InputDecoration(labelText: 'Defense Stage'),
+                              decoration: const InputDecoration(
+                                labelText: 'Defense Stage',
+                              ),
                               items: stageItems,
                               onChanged: (value) async {
                                 setDialogState(() {
@@ -207,14 +227,21 @@ class ManualSlotEditorDialog {
                                   rubricId = null;
                                 });
                                 if (value != null) {
-                                  final semesterId = asInt(state.activeSemester?['id']);
+                                  final semesterId = asInt(
+                                    state.activeSemester?['id'],
+                                  );
                                   final detail = await ref
                                       .read(defenseStagesProvider.notifier)
-                                      .fetchStageDetail(value, semesterId: semesterId);
+                                      .fetchStageDetail(
+                                        value,
+                                        semesterId: semesterId,
+                                      );
                                   final grading = detail?['grading_config'];
                                   if (grading is Map && dialogContext.mounted) {
                                     setDialogState(() {
-                                      rubricId = asInt(grading['panel_rubric_id']);
+                                      rubricId = asInt(
+                                        grading['panel_rubric_id'],
+                                      );
                                     });
                                   }
                                 }
@@ -224,12 +251,15 @@ class ManualSlotEditorDialog {
                         ),
                       ] else ...[
                         DropdownButtonFormField<String>(
-                          initialValue: state.pitEvents
-                                  .any((e) => e['event_name'] == event.text)
+                          initialValue:
+                              state.pitEvents.any(
+                                (e) => e['event_name'] == event.text,
+                              )
                               ? event.text
                               : null,
-                          decoration:
-                              const InputDecoration(labelText: 'PIT Event Name'),
+                          decoration: const InputDecoration(
+                            labelText: 'PIT Event Name',
+                          ),
                           items: state.pitEvents.map((e) {
                             final name = e['event_name']?.toString() ?? '';
                             return DropdownMenuItem<String>(
@@ -241,7 +271,9 @@ class ManualSlotEditorDialog {
                             if (val != null) {
                               event.text = val;
                               final eventName = val.trim();
-                              final semesterId = asInt(state.activeSemester?['id']);
+                              final semesterId = asInt(
+                                state.activeSemester?['id'],
+                              );
                               final config = await ref
                                   .read(defenseSchedulerProvider.notifier)
                                   .fetchPitEventConfig(
@@ -250,12 +282,20 @@ class ManualSlotEditorDialog {
                                   );
                               if (config != null) {
                                 setDialogState(() {
-                                  rubricId = asInt(config['panel_rubric_id']) ?? rubricId;
-                                  peerRubricId = asInt(config['peer_rubric_id']) ?? peerRubricId;
-                                  panelWeight.text = config['panel_weight']?.toString() ?? '80';
-                                  peerWeight.text = config['peer_weight']?.toString() ?? '20';
+                                  rubricId =
+                                      asInt(config['panel_rubric_id']) ??
+                                      rubricId;
+                                  peerRubricId =
+                                      asInt(config['peer_rubric_id']) ??
+                                      peerRubricId;
+                                  panelWeight.text =
+                                      config['panel_weight']?.toString() ??
+                                      '80';
+                                  peerWeight.text =
+                                      config['peer_weight']?.toString() ?? '20';
                                   vaultFileTemplate.text =
-                                      (config['archive_file_template'] ?? config['vault_file_template'])
+                                      (config['archive_file_template'] ??
+                                              config['vault_file_template'])
                                           ?.toString() ??
                                       '';
                                 });
@@ -274,16 +314,27 @@ class ManualSlotEditorDialog {
                               controller: date,
                               readOnly: true,
                               onTap: () async {
-                                final calendar = SemesterCalendarWindow.fromMap(state.activeSemester);
+                                final calendar = SemesterCalendarWindow.fromMap(
+                                  state.activeSemester,
+                                );
                                 if (calendar == null) {
-                                  showValidationToast(context, 'Set semester dates in Academic Periods before scheduling.');
+                                  showValidationToast(
+                                    context,
+                                    'Set semester dates in Academic Periods before scheduling.',
+                                  );
                                   return;
                                 }
                                 final now = DateTime.now();
-                                final today = DateTime(now.year, now.month, now.day);
+                                final today = DateTime(
+                                  now.year,
+                                  now.month,
+                                  now.day,
+                                );
                                 final picked = await showDatePicker(
                                   context: context,
-                                  initialDate: calendar.clamp(DateTime.tryParse(date.text) ?? today),
+                                  initialDate: calendar.clamp(
+                                    DateTime.tryParse(date.text) ?? today,
+                                  ),
                                   firstDate: calendar.start,
                                   lastDate: calendar.end,
                                 );
@@ -294,7 +345,10 @@ class ManualSlotEditorDialog {
                               },
                               decoration: const InputDecoration(
                                 labelText: 'Date',
-                                suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                                suffixIcon: Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 18,
+                                ),
                               ),
                             ),
                           ),
@@ -305,20 +359,35 @@ class ManualSlotEditorDialog {
                               readOnly: true,
                               onTap: () async {
                                 final parts = time.text.split(':');
-                                final hour = int.tryParse(parts.isNotEmpty ? parts[0] : '') ?? 8;
-                                final minute = int.tryParse(parts.length > 1 ? parts[1] : '') ?? 0;
+                                final hour =
+                                    int.tryParse(
+                                      parts.isNotEmpty ? parts[0] : '',
+                                    ) ??
+                                    8;
+                                final minute =
+                                    int.tryParse(
+                                      parts.length > 1 ? parts[1] : '',
+                                    ) ??
+                                    0;
                                 final picked = await showTimePicker(
                                   context: context,
-                                  initialTime: TimeOfDay(hour: hour.clamp(0, 23), minute: minute.clamp(0, 59)),
+                                  initialTime: TimeOfDay(
+                                    hour: hour.clamp(0, 23),
+                                    minute: minute.clamp(0, 59),
+                                  ),
                                 );
                                 if (picked != null) {
-                                  time.text = '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
+                                  time.text =
+                                      '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
                                   setDialogState(() {});
                                 }
                               },
                               decoration: const InputDecoration(
                                 labelText: 'Start Time',
-                                suffixIcon: Icon(Icons.access_time_outlined, size: 18),
+                                suffixIcon: Icon(
+                                  Icons.access_time_outlined,
+                                  size: 18,
+                                ),
                               ),
                             ),
                           ),
@@ -330,7 +399,9 @@ class ManualSlotEditorDialog {
                           Expanded(
                             child: TextField(
                               controller: room,
-                              decoration: const InputDecoration(labelText: 'Room'),
+                              decoration: const InputDecoration(
+                                labelText: 'Room',
+                              ),
                             ),
                           ),
                           const SizedBox(width: 12),
@@ -355,42 +426,31 @@ class ManualSlotEditorDialog {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: state.selectablePanelists.map((panelist) {
-                          final id = asInt(panelist['id']);
-                          final selected = id != null && panelIds.contains(id);
-
-                          return FilterChip(
-                            selected: selected,
-                            label: Text('${panelist['name'] ?? ''}${state.canApprovePanelists && id != null && !state.isEligiblePanelist(id) ? ' ? approve on save' : ''}'),
-                            onSelected: id == null
-                                ? null
-                                : (value) {
-                                    setDialogState(() {
-                                      if (value) {
-                                        panelIds.add(id);
-                                        if (chairId == null) {
-                                          chairId = id;
-                                        }
-                                        if (documenterId == id) {
-                                          documenterId = null;
-                                        }
-                                      } else {
-                                        panelIds.remove(id);
-                                        if (chairId == id) {
-                                          chairId = panelIds.isNotEmpty
-                                              ? panelIds.first
-                                              : null;
-                                        }
-                                      }
-                                    });
-                                  },
-                          );
-                        }).toList(),
+                      SchedulerPeoplePicker(
+                        people: state.selectablePanelists,
+                        selected: panelIds,
+                        placeholder: 'Choose panelists',
+                        detailBuilder: (p) =>
+                            state.canApprovePanelists &&
+                                !state.isEligiblePanelist(asInt(p['id'])!)
+                            ? 'Approval included on save'
+                            : null,
+                        onChanged: (ids) => setDialogState(() {
+                          panelIds
+                            ..clear()
+                            ..addAll(ids);
+                          if (!ids.contains(chairId)) chairId = ids.firstOrNull;
+                          if (ids.contains(documenterId)) documenterId = null;
+                        }),
                       ),
-                      ExternalEvaluatorSelector(selected: externalIds, onChanged: (ids) => setDialogState(() => externalIds = ids), expiry: guestExpiry, onExpiryChanged: (expiry) => setDialogState(() => guestExpiry = expiry)),
+                      ExternalEvaluatorSelector(
+                        selected: externalIds,
+                        onChanged: (ids) =>
+                            setDialogState(() => externalIds = ids),
+                        expiry: guestExpiry,
+                        onExpiryChanged: (expiry) =>
+                            setDialogState(() => guestExpiry = expiry),
+                      ),
                       if (panelIds.isNotEmpty) ...[
                         const SizedBox(height: 14),
                         const Align(
@@ -405,52 +465,20 @@ class ManualSlotEditorDialog {
                           ),
                         ),
                         const SizedBox(height: 6),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: panelIds.map((id) {
-                            final panelist = state.selectablePanelists.firstWhere(
-                              (p) => asInt(p['id']) == id,
-                              orElse: () => {'id': id, 'name': 'Panelist #$id'},
-                            );
-                            final name =
-                                panelist['name']?.toString() ?? 'Panelist #$id';
-                            final isChair = (chairId ?? panelIds.first) == id;
-                            return ChoiceChip(
-                              avatar: isChair
-                                  ? const Text(
-                                      '👑',
-                                      style: TextStyle(fontSize: 13),
-                                    )
-                                  : null,
-                              label: Text(
-                                isChair ? '$name (Chair)' : name,
-                                style: TextStyle(
-                                  fontWeight: isChair
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: isChair
-                                      ? AppColors.maroon
-                                      : const Color(0xFF334155),
-                                ),
-                              ),
-                              selected: isChair,
-                              selectedColor: const Color(0xFFFEECEC),
-                              backgroundColor: const Color(0xFFF8FAFC),
-                              side: BorderSide(
-                                color: isChair
-                                    ? AppColors.maroon
-                                    : const Color(0xFFE2E8F0),
-                              ),
-                              onSelected: (selected) {
-                                if (selected) {
-                                  setDialogState(() {
-                                    chairId = id;
-                                  });
-                                }
-                              },
-                            );
-                          }).toList(),
+                        SchedulerPeoplePicker(
+                          people: state.selectablePanelists
+                              .where((p) => panelIds.contains(asInt(p['id'])))
+                              .toList(),
+                          selected: {
+                            if (chairId ?? panelIds.firstOrNull
+                                case final int id)
+                              id,
+                          },
+                          multiple: false,
+                          showClearButton: false,
+                          placeholder: 'Choose panel chair',
+                          onChanged: (ids) =>
+                              setDialogState(() => chairId = ids.firstOrNull),
                         ),
                       ],
                       if (scope == 'capstone') ...[
@@ -460,13 +488,16 @@ class ManualSlotEditorDialog {
                           children: [
                             Text(
                               'Documenter${documenterId != null ? ' (1 selected)' : ''}',
-                              style:
-                                  const TextStyle(fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                             DocumenterPoolButton(onChanged: () => setDialogState(() {
-                               state = ref.read(defenseSchedulerProvider);
-                             })),
-                             if (documenterId != null)
+                            DocumenterPoolButton(
+                              onChanged: () => setDialogState(() {
+                                state = ref.read(defenseSchedulerProvider);
+                              }),
+                            ),
+                            if (documenterId != null)
                               TextButton(
                                 onPressed: () {
                                   setDialogState(() {
@@ -491,67 +522,16 @@ class ManualSlotEditorDialog {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: state.documenters.map((doc) {
-                            final id = asInt(doc['id']);
-                            final name =
-                                doc['name']?.toString() ?? 'Documenter';
-                            final isPanelist =
-                                id != null && panelIds.contains(id);
-                            final selected = id != null && documenterId == id;
-
-                            return FilterChip(
-                              avatar: Icon(
-                                selected
-                                    ? Icons.assignment_turned_in_rounded
-                                    : Icons.edit_note_rounded,
-                                size: 16,
-                                color: selected
-                                    ? AppColors.maroon
-                                    : (isPanelist
-                                        ? const Color(0xFF94A3B8)
-                                        : const Color(0xFF64748B)),
-                              ),
-                              label: Text(
-                                isPanelist ? '$name (Panelist)' : name,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? AppColors.maroon
-                                      : (isPanelist
-                                          ? const Color(0xFF94A3B8)
-                                          : const Color(0xFF344054)),
-                                  decoration: isPanelist
-                                      ? TextDecoration.lineThrough
-                                      : null,
-                                ),
-                              ),
-                              selected: selected,
-                              onSelected: (id == null || isPanelist)
-                                  ? null
-                                  : (value) {
-                                      setDialogState(() {
-                                        documenterId = value ? id : null;
-                                      });
-                                    },
-                              backgroundColor: const Color(0xFFF8FAFC),
-                              selectedColor: const Color(0xFFFEECEC),
-                              checkmarkColor: AppColors.maroon,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                side: BorderSide(
-                                  color: selected
-                                      ? AppColors.maroon
-                                      : const Color(0xFFE2E8F0),
-                                ),
-                              ),
-                            );
-                          }).toList(),
+                        SchedulerPeoplePicker(
+                          people: state.documenters
+                              .where((p) => !panelIds.contains(asInt(p['id'])))
+                              .toList(),
+                          selected: {if (documenterId != null) documenterId!},
+                          multiple: false,
+                          placeholder: 'Choose documenter',
+                          onChanged: (ids) => setDialogState(
+                            () => documenterId = ids.firstOrNull,
+                          ),
                         ),
                       ],
                     ],
@@ -640,7 +620,8 @@ class ManualSlotEditorDialog {
       'room': roomText,
       'panelist_ids': panelIds.toList(),
       'external_evaluator_ids': externalIds.toList(),
-      if (guestExpiry != null) 'guest_access_expires_at': guestExpiry!.toUtc().toIso8601String(),
+      if (guestExpiry != null)
+        'guest_access_expires_at': guestExpiry!.toUtc().toIso8601String(),
       if (effectiveChairId != null) 'chair_panelist_id': effectiveChairId,
       if (scope == 'capstone') 'documenter_id': documenterId,
     };
@@ -653,6 +634,11 @@ class ManualSlotEditorDialog {
     final ok = await ref
         .read(defenseSchedulerProvider.notifier)
         .createSchedule(schedulePayload);
-    if (ok && context.mounted) await GuestInvitationDialog.show(context, ref.read(defenseSchedulerProvider).createdInvitations);
+    if (ok && context.mounted) {
+      await GuestInvitationDialog.show(
+        context,
+        ref.read(defenseSchedulerProvider).createdInvitations,
+      );
+    }
   }
 }

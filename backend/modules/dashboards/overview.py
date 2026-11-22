@@ -44,19 +44,6 @@ def admin_overview(semester, stages, legacy_items, ready_count):
             'target_section': 'userManagement', 'target_route': '/admin/users?' + urlencode({
                 'tab': 'students', 'view': 'enrollment', 'semester_id': semester.pk, 'fromOverview': 1}),
             'button_label': 'Start enrollment'})
-    for row in year_summary:
-        if row['can_assign']:
-            year, count = row['year_level'], row['without_team']
-            items.append({'id': f'team_assignment:{semester.pk}:capstone:{year}',
-                'kind': 'team_assignment', 'scope': 'capstone', 'year_level': year,
-                'semester_id': semester.pk, 'affected_count': count, 'affected_unit': 'students',
-                'title': f'{year} students without a team',
-                'description': f'{count} enrolled {"student needs" if count == 1 else "students need"} a Capstone team.',
-                'severity': 'warning', 'target_section': 'studentTeams',
-                'target_route': '/admin/student-teams/creation?' + urlencode({
-                    'tab': 'import', 'level': f'{year} Capstone', 'attention': 'team_assignment',
-                    'year_level': year, 'semester_id': semester.pk, 'fromOverview': 1}),
-                'button_label': 'Assign teams'})
     if semester and not stages:
         items.append({'id': 'stage_setup_empty', 'title': 'Set up defense stages',
             'description': 'Add a defense stage for the current semester.',
@@ -89,6 +76,19 @@ def admin_overview(semester, stages, legacy_items, ready_count):
         pit_count=Count('pk', filter=Q(level__icontains='pit')),
         missing_advisers=Count('pk', filter=Q(level__icontains='Capstone', adviser__isnull=True)))
     missing_advisers = team_counts['missing_advisers']
+    # The admin's team import establishes Capstone participation. Year enrollment
+    # cannot establish subject enrollment or prove that any students need teams.
+    from academic_period_management.capstone_mode import capstone_operating_mode
+    if not team_counts['capstone_count'] and capstone_operating_mode(semester)['can_create_capstone_teams']:
+        items.append({'id': f'capstone_team_import:{semester.pk}',
+            'kind': 'team_import', 'scope': 'capstone', 'semester_id': semester.pk,
+            'title': 'Import Capstone teams',
+            'description': 'No Capstone teams have been added for this semester.',
+            'severity': 'warning', 'target_section': 'studentTeams',
+            'target_route': '/admin/student-teams/creation?' + urlencode({
+                'tab': 'import', 'level': '3rd Year Capstone',
+                'semester_id': semester.pk, 'fromOverview': 1}),
+            'button_label': 'Import teams'})
     if missing_advisers:
         items.append({'id': 'unassigned_advisers', 'title': f'{missing_advisers} Capstone teams need an adviser',
             'description': 'Assign advisers to the affected current-semester teams.', 'scope': 'capstone',
@@ -96,6 +96,7 @@ def admin_overview(semester, stages, legacy_items, ready_count):
     if ready_count:
         items.append({'id': 'unscheduled_ready_teams', 'title': f'{ready_count} Capstone teams ready to schedule',
             'description': 'Review the current readiness queue.', 'scope': 'capstone',
+            'affected_count': ready_count, 'affected_unit': 'teams',
             'target_section': 'defenseBoardReadiness', 'button_label': 'Review readiness', 'severity': 'action'})
     pending = grade_review_queryset(grades).exclude(status=TeamGrade.STATUS_PUBLISHED)
     for scope in ('capstone', 'pit'):

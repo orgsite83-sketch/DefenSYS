@@ -1,3 +1,4 @@
+import '../section_name.dart';
 import 'team_import_headers.dart';
 
 const teamBulkImportHeader =
@@ -450,7 +451,18 @@ ParsedBulkCsvResult _parseMultiColumnTeamMatrix(
   );
 }
 
-ParsedBulkCsvResult parseTeamBulkCsv(
+ParsedBulkCsvResult parseTeamBulkCsv(String csv, {bool isSubBlock = false, String sourceKey = 'file'}) {
+  final parsed = _parseTeamBulkCsv(csv, isSubBlock: isSubBlock, sourceKey: sourceKey);
+  return ParsedBulkCsvResult(
+    rows: [for (final row in parsed.rows) {...row,
+      if (row['section'] != null) 'section': normalizeSectionLabel('${row['section']}')}],
+    csvColumns: parsed.csvColumns,
+    section: parsed.section?.split(',').map(normalizeSectionLabel).join(', '),
+    systemName: parsed.systemName, projectManager: parsed.projectManager,
+  );
+}
+
+ParsedBulkCsvResult _parseTeamBulkCsv(
   String csv, {
   bool isSubBlock = false,
   String sourceKey = 'file',

@@ -1,3 +1,4 @@
+import '../helpers/section_naming_test_overrides.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +56,7 @@ Future<void> openForm(
         child: const Text('Open form'),
       ),
     ),
+    overrides: [sectionNamingTestOverride()],
     theme: theme,
   );
   await tester.tap(find.text('Open form'));
@@ -65,7 +67,7 @@ Future<void> selectStudent(WidgetTester tester, String name) async {
   await tester.ensureVisible(find.text('Add a student').first);
   await tester.tap(find.text('Add a student').first);
   await tester.pumpAndSettle();
-  await tester.tap(find.text(name).last);
+  await tester.tap(find.text(name.split(' (').first).last);
   await tester.pumpAndSettle();
 }
 

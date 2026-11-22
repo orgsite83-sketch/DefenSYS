@@ -155,6 +155,16 @@ def team_stage_readiness(team, stage):
 
     endorsed = was_stage_endorsed(team, stage)
     grade = latest_stage_assessment(team, stage.pk)
+    from defense.redemo.planning import source_for_grade
+    demo_source = source_for_grade(grade)
+    if demo_source:
+        active = next((a for a in demo_source.re_demos.all() if a.status == 'scheduled'), None)
+        return {'status': 're_demo_scheduled' if active else 're_demo_required',
+            'label': 'Re-demo scheduled' if active else 'Re-demo required',
+            'activity_type': 're_demo', 'endorsed': endorsed,
+            'can_schedule': not active, 'include_in_scheduler': not active,
+            'source_outcome_id': demo_source.pk, 'source_revision': demo_source.revision,
+            'requirements': demo_source.demo_requirements}
     progress = get_stage_progress(team, stage)
     approved = bool(grade and not grade.closed_as_failed and (
         grade.verdict in TeamGrade.PASSING_VERDICTS or legacy_finalized_pass(grade)))
@@ -212,6 +222,14 @@ def workspace(actor, term_id=None):
         assignment = current_assignment(team)
         readiness = {str(item['id']): team_stage_readiness(team, stage_map[item['id']])
             for item in requirements[team.pk] if item['id'] in stage_map}
+        from defense.redemo.planning import source_for_grade, source_roster
+        from student_teams.capstone_lifecycle import latest_stage_assessment
+        demo_rosters = {}
+        for stage_id, state in readiness.items():
+            if state.get('activity_type') == 're_demo':
+                source = source_for_grade(latest_stage_assessment(team, int(stage_id)))
+                if source:
+                    demo_rosters[stage_id] = source_roster(source)
         rows.append({'id': team.pk, 'name': team.name, 'project_version': team.project_version,
             'intake_semester_id': batch_id(team), 'batch_kind': 'registration' if team.capstone_registration_semester_id else 'intake',
             'intake_label': batch_term(team).display_name + (' (verified registration)' if team.capstone_registration_semester_id else '') if batch_id(team) else 'Roster confirmation required',
@@ -222,6 +240,7 @@ def workspace(actor, term_id=None):
                 [item['id'] for item in requirements[team.pk]]), None),
             'ready_stage_ids': [int(pk) for pk, state in readiness.items() if state['can_schedule']],
             'stage_readiness': readiness,
+            're_demo_rosters': demo_rosters,
             'assignment_revision': assignment.revision if assignment else 0,
             'assignment': roster_payload(assignment),
             'adoption_candidate': adoption_candidate(team, requirements[team.pk], actor) if assignment is None else None})
@@ -483,6 +502,29 @@ def build_plan(actor, payload):
             raise ValidationError({'team_ids': f'This stage does not apply to {team.name}.'})
         assignment = current_assignment(team)
         assignments_by_team[pk] = assignment
+        from student_teams.capstone_lifecycle import latest_stage_assessment
+        from defense.redemo.planning import source_for_grade, source_roster
+        from defense.redemo import services as demo_services
+        demo_source = source_for_grade(latest_stage_assessment(team, stage.pk))
+        if demo_source:
+            if any(a.status == 'scheduled' for a in demo_source.re_demos.all()):
+                raise ValidationError({'team_ids': f'{team.name} already has a scheduled re-demo.'})
+            roster = data['overrides'].get(str(pk)) or source_roster(demo_source)
+            roster, people, externals, doc = validate_roster(team, roster, actor)
+            if doc is None:
+                raise ValidationError({'documenter_id': 'Assign a documenter to record the re-demo results.'})
+            if any(not p.is_panelist for p in people):
+                raise ValidationError({'panelist_ids': 'Choose eligible re-demo panelists.'})
+            from types import SimpleNamespace
+            serializers_by_team[pk] = SimpleNamespace(validated_data={**roster,
+                're_demo_source': demo_source, 'panelists': people, 'external_evaluators': externals,
+                'documenter': doc})
+            queue.append({'team_id': pk, 'room': data['room'], 'people': {p.pk for p in people} | {doc.pk},
+                'externals': {p.pk for p in externals}})
+            revisions.append([pk, team.project_version, batch_id(team), team.adviser_id,
+                team.updated_at, applicable, demo_source.pk, demo_source.revision,
+                demo_services.outstanding(demo_source), roster])
+            continue
         if assignment is None:
             raise ValidationError({'team_ids': f'Save the continuing panel and documenter for {team.name} first.'})
         roster = roster_payload(assignment)
@@ -516,11 +558,13 @@ def build_plan(actor, payload):
         if team.adviser_id:
             item['people'].add(team.adviser_id)
     for schedule in DefenseSchedule.objects.filter(scheduled_date__gte=data['start_date'] - timedelta(days=1),
-            scheduled_date__lte=term.ends_on, status__in=['scheduled', 'done']).prefetch_related('panel_assignments', 'guest_invitations'):
+            scheduled_date__lte=term.ends_on, status__in=['scheduled', 'done']).select_related('team').prefetch_related(
+                'panel_assignments', 'guest_invitations', 'team__memberships'):
         start = datetime.combine(schedule.scheduled_date, schedule.start_time)
         reservations.append({'start': start, 'end': start + timedelta(minutes=schedule.slot_duration),
             'room': schedule.room.strip().casefold(),
-            'people': {p.panelist_id for p in schedule.panel_assignments.all()} | ({schedule.documenter_id} if schedule.documenter_id else set()),
+            'people': {p.panelist_id for p in schedule.panel_assignments.all()} | ({schedule.documenter_id} if schedule.documenter_id else set())
+                | {m.student_id for m in schedule.team.memberships.all()} | ({schedule.team.adviser_id} if schedule.team.adviser_id else set()),
             'externals': {i.evaluator_id for i in schedule.guest_invitations.all() if i.is_active and i.evaluator_id}})
     slots, remaining = allocate(queue, start_date=data['start_date'], ends_on=term.ends_on, windows=data['windows'],
         duration=data['slot_duration'], gap=data['gap_minutes'], excluded=data['excluded_dates'],
@@ -529,7 +573,10 @@ def build_plan(actor, payload):
         team = teams[slot['team_id']]
         assignment = assignments_by_team[team.pk]
         slot.update({'team_name': team.name, 'adviser_id': team.adviser_id,
-            'intake_semester_id': batch_id(team), 'batch_kind': 'registration' if team.capstone_registration_semester_id else 'intake', 'assignment_id': assignment.pk,
+            'intake_semester_id': batch_id(team), 'batch_kind': 'registration' if team.capstone_registration_semester_id else 'intake', 'assignment_id': assignment.pk if assignment else None,
+            'activity_type': 're_demo' if 're_demo_source' in serializers_by_team[team.pk].validated_data else 'defense',
+            'requirements': demo_services.outstanding(serializers_by_team[team.pk].validated_data['re_demo_source'])
+                if 're_demo_source' in serializers_by_team[team.pk].validated_data else [],
             'roster': {k: serializers_by_team[team.pk].validated_data.get(k) for k in
                 ('chair_panelist_id', 'panelist_ids', 'external_evaluator_ids', 'documenter_id')}})
     config = config_for(stage, term)
@@ -586,6 +633,16 @@ def confirm_plan(actor, payload):
     for slot in result['slots']:
         writer = writers[slot['team_id']]
         attrs = dict(writer.validated_data)
+        if 're_demo_source' in attrs:
+            from defense.redemo.services import book
+            source = attrs['re_demo_source']
+            book(source, actor=actor, data={'request_id': str(uuid.uuid5(batch.pk, f"re_demo:{slot['team_id']}")),
+                'outcome_id': source.pk, 'source_revision': source.revision,
+                'scheduled_date': slot['scheduled_date'], 'start_time': slot['start_time'],
+                'slot_duration': slot['slot_duration'], 'room': slot['room'],
+                'chair_id': attrs['chair_panelist_id'], 'panelist_ids': attrs['panelist_ids'],
+                'external_ids': attrs['external_evaluator_ids'], 'documenter_id': attrs['documenter_id']})
+            continue
         attrs['scheduled_date'] = date.fromisoformat(slot['scheduled_date'])
         attrs['start_time'] = time.fromisoformat(slot['start_time'])
         chair = attrs['chair_panelist_id']

@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,7 +48,9 @@ class _PitLeadCohortSectionDetailScreenState
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(pitLeadCohortProvider.notifier).fetchCohort();
       ref.read(pitInstructorProvider.notifier).fetchAssignments();
-      ref.read(studentTeamsProvider.notifier).fetchTeams(scope: 'active', workspace: 'operations');
+      ref
+          .read(studentTeamsProvider.notifier)
+          .fetchTeams(scope: 'active', workspace: 'operations');
     });
   }
 
@@ -103,10 +106,7 @@ class _PitLeadCohortSectionDetailScreenState
           final role = user['displayRole'] is Map
               ? (user['displayRole']['label']?.toString() ?? 'Faculty')
               : 'Faculty';
-          return DropdownMenuItem<int>(
-            value: id,
-            child: Text('$name ($role)'),
-          );
+          return DropdownMenuItem<int>(value: id, child: Text('$name ($role)'));
         })
         .whereType<DropdownMenuItem<int>>()
         .toList();
@@ -310,10 +310,7 @@ class _PitLeadCohortSectionDetailScreenState
         children: [
           Row(
             children: [
-              Text(
-                'Student Roster',
-                style: DefensysUi.sectionTitle,
-              ),
+              Text('Student Roster', style: DefensysUi.sectionTitle),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -422,10 +419,7 @@ class _PitLeadCohortSectionDetailScreenState
         children: [
           Row(
             children: [
-              Text(
-                'Section Teams',
-                style: DefensysUi.sectionTitle,
-              ),
+              Text('Section Teams', style: DefensysUi.sectionTitle),
               const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -465,8 +459,11 @@ class _PitLeadCohortSectionDetailScreenState
               final team = teams[index];
               final teamId = _asInt(team['id']);
               final leaderName = team['leader_name']?.toString() ?? '-';
-              final projectTitle = team['project_title']?.toString() ?? team['name']?.toString() ?? '-';
-              
+              final projectTitle =
+                  team['project_title']?.toString() ??
+                  team['name']?.toString() ??
+                  '-';
+
               // extract members list
               final membersList = team['members'] as List? ?? const [];
               final memberNames = membersList
@@ -529,7 +526,9 @@ class _PitLeadCohortSectionDetailScreenState
                           onTap: teamId == null
                               ? null
                               : () {
-                                  final route = FacultyRoutes.teamDetail(teamId);
+                                  final route = FacultyRoutes.teamDetail(
+                                    teamId,
+                                  );
                                   context.push(route);
                                 },
                           borderRadius: BorderRadius.circular(6),
@@ -683,9 +682,16 @@ class _PitLeadCohortSectionDetailScreenState
                   value: 'remove',
                   child: Row(
                     children: [
-                      Icon(Icons.delete_outline_rounded, color: Colors.red, size: 18),
+                      Icon(
+                        Icons.delete_outline_rounded,
+                        color: Colors.red,
+                        size: 18,
+                      ),
                       SizedBox(width: 8),
-                      Text('Remove Assignment', style: TextStyle(color: Colors.red)),
+                      Text(
+                        'Remove Assignment',
+                        style: TextStyle(color: Colors.red),
+                      ),
                     ],
                   ),
                 ),
@@ -712,17 +718,14 @@ class _PitLeadCohortSectionDetailScreenState
               ],
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: _selectedFacultyId,
-              hint: const Text('Select replacement faculty'),
-              decoration: InputDecoration(
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-              items: facultyItems,
-              onChanged: instructorState.isSaving
-                  ? null
-                  : (val) => setState(() => _selectedFacultyId = val),
+            PeoplePicker(
+              people: instructorState.faculty,
+              selected: {if (_selectedFacultyId != null) _selectedFacultyId!},
+              placeholder: 'Select replacement faculty',
+              enabled: !instructorState.isSaving,
+              showClearButton: false,
+              onChanged: (ids) =>
+                  setState(() => _selectedFacultyId = ids.firstOrNull),
             ),
             const SizedBox(height: 14),
             Row(
@@ -732,24 +735,27 @@ class _PitLeadCohortSectionDetailScreenState
                   onPressed: instructorState.isSaving
                       ? null
                       : () => setState(() {
-                            _isReplacing = false;
-                            _selectedFacultyId = null;
-                          }),
+                          _isReplacing = false;
+                          _selectedFacultyId = null;
+                        }),
                   child: const Text('Cancel'),
                 ),
                 const SizedBox(width: 8),
                 ElevatedButton(
-                  onPressed: _selectedFacultyId == null || instructorState.isSaving
+                  onPressed:
+                      _selectedFacultyId == null || instructorState.isSaving
                       ? null
                       : () => _replaceInstructor(
-                            activeAssignment['id'],
-                            _selectedFacultyId!,
-                          ),
+                          activeAssignment['id'],
+                          _selectedFacultyId!,
+                        ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _maroon,
                     foregroundColor: Colors.white,
                     elevation: 0,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
                   ),
                   child: instructorState.isSaving
                       ? const SizedBox(
@@ -773,7 +779,11 @@ class _PitLeadCohortSectionDetailScreenState
         children: [
           Row(
             children: [
-              Icon(Icons.warning_amber_rounded, color: DefensysUi.warningText, size: 20),
+              Icon(
+                Icons.warning_amber_rounded,
+                color: DefensysUi.warningText,
+                size: 20,
+              ),
               const SizedBox(width: 10),
               const Expanded(
                 child: Text(
@@ -794,17 +804,14 @@ class _PitLeadCohortSectionDetailScreenState
             ],
           ),
           const SizedBox(height: 14),
-          DropdownButtonFormField<int>(
-            initialValue: _selectedFacultyId,
-            hint: const Text('Select instructor faculty'),
-            decoration: InputDecoration(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            items: facultyItems,
-            onChanged: instructorState.isSaving
-                ? null
-                : (val) => setState(() => _selectedFacultyId = val),
+          PeoplePicker(
+            people: instructorState.faculty,
+            selected: {if (_selectedFacultyId != null) _selectedFacultyId!},
+            placeholder: 'Select instructor faculty',
+            enabled: !instructorState.isSaving,
+            showClearButton: false,
+            onChanged: (ids) =>
+                setState(() => _selectedFacultyId = ids.firstOrNull),
           ),
           const SizedBox(height: 14),
           Row(
@@ -822,15 +829,21 @@ class _PitLeadCohortSectionDetailScreenState
                       )
                     : const Icon(Icons.person_add_alt_1_outlined, size: 18),
                 label: const Text('Assign Instructor'),
-                onPressed: _selectedFacultyId == null || instructorState.isSaving
+                onPressed:
+                    _selectedFacultyId == null || instructorState.isSaving
                     ? null
                     : () => _assignInstructor(_selectedFacultyId!),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _maroon,
                   foregroundColor: Colors.white,
                   elevation: 0,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
                 ),
               ),
             ],
@@ -916,7 +929,9 @@ class _PitLeadCohortSectionDetailScreenState
   Widget _notice(String message, {bool warning = false}) {
     final color = warning ? DefensysUi.warningText : DefensysUi.successText;
     final background = warning ? DefensysUi.warningBg : DefensysUi.successBg;
-    final border = warning ? DefensysUi.warningBorder : DefensysUi.successBorder;
+    final border = warning
+        ? DefensysUi.warningBorder
+        : DefensysUi.successBorder;
 
     return Container(
       width: double.infinity,
@@ -977,7 +992,10 @@ class _PitLeadCohortSectionDetailScreenState
     }
   }
 
-  Future<void> _replaceInstructor(int currentAssignmentId, int newFacultyId) async {
+  Future<void> _replaceInstructor(
+    int currentAssignmentId,
+    int newFacultyId,
+  ) async {
     final assigned = await ref
         .read(pitInstructorProvider.notifier)
         .replaceInstructor(currentAssignmentId, newFacultyId);

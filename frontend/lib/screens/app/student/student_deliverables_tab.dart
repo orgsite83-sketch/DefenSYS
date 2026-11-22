@@ -520,6 +520,10 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
     final double progressPercent = total > 0 ? (done / total).clamp(0.0, 1.0) : 0.0;
     final int percentInt = (progressPercent * 100).round();
     final remaining = total - done;
+    final statusStyle = WorkflowStatusStyle.of(
+      context,
+      isAllDone ? WorkflowStatusTone.success : WorkflowStatusTone.active,
+    );
 
     return Container(
       width: double.infinity,
@@ -555,14 +559,10 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
                 decoration: BoxDecoration(
-                  color: isAllDone
-                      ? const Color(0xFFDCFCE7)
-                      : const Color(0xFFEFF6FF),
+                  color: statusStyle.background,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: isAllDone
-                        ? const Color(0xFF86EFAC)
-                        : const Color(0xFFBFDBFE),
+                    color: statusStyle.border,
                   ),
                 ),
                 child: Row(
@@ -572,9 +572,7 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
                       width: 5.5,
                       height: 5.5,
                       decoration: BoxDecoration(
-                        color: isAllDone
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFF2563EB),
+                        color: statusStyle.foreground,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -586,9 +584,7 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w800,
-                        color: isAllDone
-                            ? const Color(0xFF15803D)
-                            : const Color(0xFF1D4ED8),
+                        color: statusStyle.foreground,
                       ),
                     ),
                   ],
@@ -618,9 +614,9 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
               width: double.infinity,
               child: LinearProgressIndicator(
                 value: progressPercent,
-                backgroundColor: const Color(0xFFF1F5F9),
+                backgroundColor: DefensysTokens.surfaceHigherOf(context),
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  isAllDone ? const Color(0xFF16A34A) : DefensysTokens.maroonOf(context),
+                  isAllDone ? statusStyle.foreground : DefensysTokens.maroonOf(context),
                 ),
               ),
             ),
@@ -636,7 +632,7 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.bold,
-                  color: isAllDone ? const Color(0xFF16A34A) : DefensysTokens.maroonTextOf(context),
+                  color: isAllDone ? statusStyle.foreground : DefensysTokens.maroonTextOf(context),
                 ),
               ),
               const SizedBox(width: 12),
@@ -668,30 +664,35 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
     final verdict = grade?['verdict']?.toString();
     final isForRedefense = verdict == 'for_redefense';
     final attempt = grade?['attempt_count'] ?? 1;
+    final warningStyle = WorkflowStatusStyle.of(
+      context,
+      WorkflowStatusTone.destructive,
+    );
 
     if (isForRedefense) {
       return Card(
         elevation: 0,
-        color: const Color(0xFFFEF2F2),
+        color: warningStyle.background,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: const BorderSide(color: Color(0xFFFECACA)),
+          side: BorderSide(color: warningStyle.border),
         ),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(Icons.lock_clock_rounded, color: Color(0xFFDC2626), size: 20),
+              Icon(Icons.lock_clock_rounded, color: warningStyle.foreground, size: 20),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       'Post-Defense Submissions Locked (For Re-defense)',
                       style: TextStyle(
-                        color: Color(0xFF991B1B),
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        color: warningStyle.foreground,
                         fontSize: 13,
                         fontWeight: FontWeight.bold,
                       ),
@@ -699,7 +700,7 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
                     const SizedBox(height: 4),
                     Text(
                       'The panel has issued a For Re-defense decision for $stage (Attempt #$attempt). Post-defense submissions remain locked until oral defense is re-scheduled and passed.',
-                      style: const TextStyle(color: Color(0xFFB91C1C), fontSize: 12, height: 1.3),
+                      style: TextStyle(fontFamily: DefensysTokens.fontFamilyInter, color: warningStyle.foreground, fontSize: 12, height: 1.3),
                     ),
                   ],
                 ),
@@ -712,21 +713,21 @@ class _StudentDeliverablesTabState extends ConsumerState<StudentDeliverablesTab>
 
     return Card(
       elevation: 0,
-      color: Colors.grey.shade100,
+      color: DefensysTokens.surfaceHigherOf(context),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: Colors.grey.shade300),
+        side: BorderSide(color: DefensysTokens.borderOf(context)),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
           children: [
-            const Icon(Icons.lock_outline, color: Colors.grey, size: 20),
+            Icon(Icons.lock_outline, color: DefensysTokens.textSecondaryOf(context), size: 20),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
                 'Post-Defense submissions are locked. They will open once your defense for $stage is complete.',
-                style: const TextStyle(color: Colors.grey, fontSize: 13),
+                style: TextStyle(fontFamily: DefensysTokens.fontFamilyInter, color: DefensysTokens.textSecondaryOf(context), fontSize: 13),
               ),
             ),
           ],

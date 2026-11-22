@@ -1,4 +1,5 @@
 import 'package:defensys/widgets/tabular_encoding_review.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -52,6 +53,7 @@ class StudentBatchEnrollmentHubView extends ConsumerStatefulWidget {
     required this.onBack,
     this.initialMode = StudentHubMode.freshIntake,
     this.unifiedEnrollment = false,
+    this.pitYearLevel,
     this.attentionContext,
     required this.onDownloadSample,
     required this.onConfirmFreshImport,
@@ -64,6 +66,7 @@ class StudentBatchEnrollmentHubView extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   final StudentHubMode initialMode;
   final bool unifiedEnrollment;
+  final String? pitYearLevel;
   final AdminAttentionContext? attentionContext;
   final VoidCallback? onDownloadSample;
   // Platform picker overrides keep file actions testable without changing staging.
@@ -121,6 +124,13 @@ class _StudentBatchEnrollmentHubViewState
   bool get _freshControlsBusy =>
       _freshImportPending || _freshFilesPending || widget.userState.isSaving;
 
+  get _recordsProvider => widget.pitYearLevel == null
+      ? studentAcademicRecordsProvider
+      : pitLeadStudentAcademicRecordsProvider;
+
+  bool get _requiresActiveReview =>
+      widget.unifiedEnrollment || widget.pitYearLevel != null;
+
   String _freshSection(Map<String, dynamic> student) =>
       ((student['_section_resolution'] as Map?)?['section'] ??
               student['section'] ??
@@ -133,12 +143,12 @@ class _StudentBatchEnrollmentHubViewState
         ? ref.watch(academicPeriodProvider)
         : ref.read(academicPeriodProvider);
     // Once periods have loaded, an absent active semester is authoritative.
-    if (widget.unifiedEnrollment && periods.schoolYears.isNotEmpty) {
+    if (_requiresActiveReview && periods.schoolYears.isNotEmpty) {
       return periods.activeSemester;
     }
     final records = watch
-        ? ref.watch(studentAcademicRecordsProvider)
-        : ref.read(studentAcademicRecordsProvider);
+        ? ref.watch(_recordsProvider)
+        : ref.read(_recordsProvider);
     return periods.activeSemester ??
         widget.academicState.activeSemester ??
         records.activeSemester;
@@ -155,9 +165,10 @@ class _StudentBatchEnrollmentHubViewState
           students,
           active['id'] as int,
           unifiedEnrollment: widget.unifiedEnrollment,
+          pitLead: widget.pitYearLevel != null,
         );
     final current = _activeEnrollmentSemester();
-    if (widget.unifiedEnrollment && current?['id'] != active['id']) {
+    if (_requiresActiveReview && current?['id'] != active['id']) {
       throw StateError(
         'The active semester changed. Review the enrollment preview again.',
       );
@@ -168,7 +179,7 @@ class _StudentBatchEnrollmentHubViewState
     };
     for (var i = 0; i < students.length; i++) {
       final student = students[i];
-      if (widget.unifiedEnrollment) {
+      if (_requiresActiveReview) {
         student['_enrollment_semester_id'] = active['id'];
       }
       final trimmedId = (student['id_number'] ?? '').toString().trim();
@@ -187,14 +198,17 @@ class _StudentBatchEnrollmentHubViewState
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Enrollment section'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          maxLength: 80,
-          decoration: const InputDecoration(
-            labelText: 'Official section',
-            hintText: 'BSIT-4A',
-            helperText: 'Leave blank to use an available continuation default.',
+        content: SizedBox(
+          width: 400,
+          child: SectionNameField(
+            controller: controller,
+            yearLevel: _freshYear(student),
+            semesterId: int.tryParse(
+              '${ref.read(academicPeriodProvider).activeSemester?['id']}',
+            ),
+            autoSelect: false,
+            allowBlank: true,
+            label: 'Official section',
           ),
         ),
         actions: [
@@ -291,7 +305,7 @@ class _StudentBatchEnrollmentHubViewState
   @override
   void initState() {
     super.initState();
-    _currentMode = widget.unifiedEnrollment
+    _currentMode = widget.unifiedEnrollment || widget.pitYearLevel != null
         ? StudentHubMode.freshIntake
         : widget.initialMode;
 
@@ -608,7 +622,7 @@ class _StudentBatchEnrollmentHubViewState
           ],
 
           // Legacy callers retain their modes; admin enrollment is one flow.
-          if (!widget.unifiedEnrollment)
+          if (!widget.unifiedEnrollment && widget.pitYearLevel == null)
             LayoutBuilder(
               builder: (context, constraints) {
                 if (constraints.maxWidth < 420) {
@@ -658,7 +672,8 @@ class _StudentBatchEnrollmentHubViewState
               },
             ),
 
-          if (!widget.unifiedEnrollment) const SizedBox(height: 24),
+          if (!widget.unifiedEnrollment && widget.pitYearLevel == null)
+            const SizedBox(height: 24),
 
           if (activeSem == null) ...[
             DefensysActionBanner(
@@ -2221,6 +2236,9 @@ class _StudentBatchEnrollmentHubViewState
     Map<String, dynamic> s, [
     Map<String, dynamic>? activeSem,
   ]) {
+    if (widget.pitYearLevel != null && _freshYear(s) != widget.pitYearLevel) {
+      return 'PIT enrollment is limited to ${widget.pitYearLevel}.';
+    }
     final meta = s['_fileMetadata'];
     if (meta is Map) {
       return _validateParsedFileTerm(
@@ -2691,6 +2709,15 @@ class _StudentBatchEnrollmentHubViewState
                     fontSize: 11.5,
                     color: secondary,
                   ),
+                ),
+              ),
+            if ((resolution?['section_warning'] ?? '').toString().isNotEmpty)
+              Text(
+                '${resolution!['section_warning']}',
+                style: TextStyle(
+                  fontFamily: DefensysTokens.fontFamilyInter,
+                  fontSize: 11.5,
+                  color: secondary,
                 ),
               ),
           ],
@@ -3329,7 +3356,7 @@ class _StudentBatchEnrollmentHubViewState
           .map((s) => Map<String, dynamic>.from(s))
           .toList();
       final termChanged =
-          widget.unifiedEnrollment &&
+          _requiresActiveReview &&
           reviewed.any(
             (s) =>
                 s['_enrollment_semester_id'] != null &&

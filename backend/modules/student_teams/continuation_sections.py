@@ -25,10 +25,20 @@ def progressed_section(section, source_year, target_year='4th Year'):
     """Preserve the class suffix, including fourth-year repeat intakes."""
     match = SECTION_PATTERN.fullmatch(clean(section))
     source_years = {'3': '3rd Year', '4': '4th Year'}
-    if (not match or target_year != '4th Year'
-            or source_year != source_years[match[1]]):
+    if target_year != '4th Year' or source_year not in source_years.values():
         return ''
-    return f'BSIT-4{match[2].upper()}'
+    from academic_period_management.section_naming import effective_pattern, pattern_parts, patterns, render_section, YEARS
+    settings = patterns()
+    if match:
+        if source_year != source_years[match[1]]:
+            return ''
+        suffix = match[2].upper()
+    else:
+        parts = pattern_parts(section, effective_pattern(source_year, settings))
+        if not parts or parts['year'] != YEARS[source_year]:
+            return ''
+        suffix = parts['section'].upper()
+    return render_section(effective_pattern(target_year, settings), target_year, suffix)
 
 
 def transition_section_plan(team, source, target):
@@ -102,6 +112,10 @@ def continued_contexts(term, student_ids):
 def section_decisions(term, years, explicit=None, *, _expanded=False):
     """Resolve a batch for preview/commit. Inferred preview values are never input."""
     explicit = explicit or {}
+    from academic_period_management.section_naming import SectionResolver
+    resolver = SectionResolver(term.pk if term else None)
+    explicit = {student_id: resolver.resolve(value, years.get(student_id, ''))
+        for student_id, value in explicit.items()}
     contexts = continued_contexts(term, set(years))
     if contexts and not _expanded:
         from .participation import roster_ids

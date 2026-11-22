@@ -1,3 +1,5 @@
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'dart:convert';
 
 import 'package:defensys/screens/web/admin/student_teams/dialogs/generate_teams_dialog.dart';
@@ -31,7 +33,6 @@ void main() {
       await pumpDefensysWidget(
         tester,
         StudentTeamsHeaderActions(
-          isPitInstructor: false,
           canTapActions: true,
           onCreateTeam: () {},
           onDownloadTemplate: () {},
@@ -193,9 +194,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Review generated teams'), findsOneWidget);
       expect(requests.where((r) => r.url.path.endsWith('/create/')), isEmpty);
-      await tester.tap(find.byType(DropdownButtonFormField<int>));
+      await tester.tap(find.byType(PeoplePicker));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Ben Santos').last);
+      final ben = find.descendant(
+        of: find.byType(ShadOption<int>),
+        matching: find.text('Ben Santos'),
+      );
+      await tester.ensureVisible(ben);
+      await tester.tap(ben);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Create 1 team'));
       await tester.pumpAndSettle();

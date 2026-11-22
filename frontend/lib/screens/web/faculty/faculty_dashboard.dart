@@ -50,6 +50,7 @@ import '../admin/grade_center_screen.dart';
 import '../admin/curriculum_analytics/curriculum_analytics_screen.dart';
 import '../admin/rubric_engine_screen.dart';
 import '../admin/student_teams_screen.dart';
+import '../admin/student_teams/team_creation_page.dart';
 import '../uploader/uploader_dashboard.dart';
 import 'pit_lead_dashboard_content.dart';
 import 'pit_lead_cohort_screen.dart';
@@ -1816,7 +1817,10 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
       case 'pit_events':
         return Container(
           color: DefensysTokens.surfaceOf(context),
-          child: const PitEventsManagementScreen(),
+          child: PitEventsManagementScreen(
+            initialCreate:
+                routerState.uri.queryParameters['action'] == 'create',
+          ),
         );
       case 'curriculum_analytics':
         if (workspaceOption.type != FacultyWorkspace.pitLead) {
@@ -1962,8 +1966,23 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
       case FacultyWorkspace.pitLead:
         return PitLeadDashboardContent(
           data: dashState.data,
+          error: dashState.error,
+          refreshing: dashState.isRefreshing,
           facultyName: facultyName,
           onOpenStudentTeams: () => _goToSection('student_teams'),
+          onFormTeams: () async {
+            await openTeamCreation(
+              context, importTab: true, level: '$yearLevel PIT',
+            );
+            if (!mounted) return;
+            ref
+                .read(dashboardProvider('faculty').notifier)
+                .fetchDashboardData(silent: true);
+          },
+          onAssignInstructors: () =>
+              _goToSection('cohort', queryParameters: {'tab': 'instructors'}),
+          onCreatePitEvent: () =>
+              _goToSection('pit_events', queryParameters: {'action': 'create'}),
           onOpenScheduler: () => _goToSection('defense_scheduler'),
           onOpenDefenseBoard: () => _goToSection('defense_board'),
           onOpenGradeCenter: () => _goToSection('grade_center'),

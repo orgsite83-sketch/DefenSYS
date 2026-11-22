@@ -1,12 +1,17 @@
 import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:file_picker/file_picker.dart';
-import '../../../../theme/defensys_tokens.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+
 import '../../../../services/auth_provider.dart';
 import '../../../../services/authenticated_client.dart';
 import '../../../../services/e_signature_provider.dart';
+import '../../../../theme/defensys_tokens.dart';
 import '../../../../widgets/confirm_dialog.dart';
+import '../../../../widgets/shadcn/defensys_shadcn_scope.dart';
+import '../../../../widgets/signature_crop_dialog.dart';
 import '../../../../widgets/signature_draw_dialog.dart';
 
 class ESignatureUploadDialog extends ConsumerStatefulWidget {
@@ -19,11 +24,10 @@ class ESignatureUploadDialog extends ConsumerStatefulWidget {
 
 class _ESignatureUploadDialogState
     extends ConsumerState<ESignatureUploadDialog> {
-  bool _isLoading = false;
-  bool _isFetchingSignature = false;
+  bool _isLoading = false, _isFetchingSignature = false;
+  bool _isUploading = false;
   Uint8List? _existingSignatureBytes;
-  String? _errorMessage;
-  String? _successMessage;
+  String? _errorMessage, _successMessage;
 
   @override
   void initState() {
@@ -32,45 +36,34 @@ class _ESignatureUploadDialogState
   }
 
   Future<void> _fetchExistingSignature() async {
-    final user = ref.read(authProvider).user;
-    final signaturePath = user?['e_signature']?.toString();
-    if (signaturePath == null || signaturePath.isEmpty) return;
-
-    setState(() {
-      _isFetchingSignature = true;
-      _errorMessage = null;
-    });
-
+    final path = ref.read(authProvider).user?['e_signature']?.toString();
+    if (path == null || path.isEmpty) return;
+    setState(() => _isFetchingSignature = true);
     try {
-      final client = ref.read(authenticatedHttpClientProvider);
-      final bytes = await client.fetchAuthenticatedFile(signaturePath);
+      final bytes = await ref
+          .read(authenticatedHttpClientProvider)
+          .fetchAuthenticatedFile(path);
+      if (mounted) setState(() => _existingSignatureBytes = bytes);
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _existingSignatureBytes = bytes;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Failed to load existing signature image: $e';
-        });
+        setState(
+          () => _errorMessage =
+              'Could not load your saved signature. Close and reopen to retry.',
+        );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isFetchingSignature = false;
-        });
-      }
+      if (mounted) setState(() => _isFetchingSignature = false);
     }
   }
 
-  Future<void> _pickAndUpload() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
+  void _begin() => setState(() {
+    _isLoading = true;
+    _errorMessage = null;
+    _successMessage = null;
+  });
 
+  Future<void> _pickAndUpload() async {
+    _begin();
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -78,24 +71,31 @@ class _ESignatureUploadDialogState
         withData: true,
         allowMultiple: false,
       );
-
       if (!mounted || result == null || result.files.isEmpty) return;
-
       final file = result.files.first;
-      if (file.bytes == null) {
-        setState(() {
-          _errorMessage = 'Could not read file data. Please try again.';
-        });
+      final bytes = file.bytes;
+      final error = file.size > maxSignatureBytes
+          ? 'Signature image must be 2 MB or smaller.'
+          : bytes == null
+          ? 'Could not read this file. Please choose it again.'
+          : signatureUploadError(bytes, file.name);
+      if (error != null) {
+        setState(() => _errorMessage = error);
         return;
       }
-
-      await _uploadSignature(file.bytes!, file.name);
-    } catch (e) {
+      final cropped = await showDialog<Uint8List>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => SignatureCropDialog(bytes: bytes!),
+      );
+      if (!mounted || cropped == null) return;
+      await _uploadSignature(cropped, 'signature.png');
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _errorMessage = 'Error picking/uploading file: $e';
-          _isLoading = false;
-        });
+        setState(
+          () => _errorMessage =
+              'Could not upload your signature. Please try again.',
+        );
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -103,19 +103,14 @@ class _ESignatureUploadDialogState
   }
 
   Future<void> _drawSignature() async {
-    final bytes = await showDialog<Uint8List>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const SignatureDrawDialog(),
-    );
-    if (!mounted || bytes == null || bytes.isEmpty) return;
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
+    _begin();
     try {
+      final bytes = await showDialog<Uint8List>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const SignatureDrawDialog(),
+      );
+      if (!mounted || bytes == null || bytes.isEmpty) return;
       await _uploadSignature(bytes, 'drawn_signature.png');
     } catch (_) {
       if (mounted) {
@@ -130,17 +125,30 @@ class _ESignatureUploadDialogState
   }
 
   Future<void> _uploadSignature(Uint8List bytes, String filename) async {
-    final success = await ref
-        .read(eSignatureProvider)
-        .uploadSignature(bytes, filename);
+    final error = signatureUploadError(bytes, filename);
+    if (error != null) {
+      setState(() => _errorMessage = error);
+      return;
+    }
+    final service = ref.read(eSignatureProvider);
+    setState(() => _isUploading = true);
+    late final bool success;
+    try {
+      success = await service.uploadSignature(bytes, filename);
+    } finally {
+      if (mounted) setState(() => _isUploading = false);
+    }
     if (!mounted) return;
     if (success) {
-      setState(() => _successMessage = 'E-signature saved successfully.');
-      await _fetchExistingSignature();
+      setState(() {
+        _existingSignatureBytes = bytes;
+        _successMessage = 'E-signature saved successfully.';
+      });
     } else {
       setState(
         () => _errorMessage =
-            'Could not save your signature. Please try again with a valid PNG/JPG image.',
+            service.uploadError ??
+            'Could not save your signature. Please try again.',
       );
     }
   }
@@ -150,234 +158,131 @@ class _ESignatureUploadDialogState
       context,
       title: 'Remove E-Signature',
       message:
-          'Are you sure you want to remove your e-signature? You will not be able to sign minutes of defense until you draw or upload a new one.',
+          'Remove your saved signature? You will need to draw or upload another before signing documents.',
       confirmLabel: 'Remove',
       cancelLabel: 'Cancel',
       destructive: true,
     );
-
     if (!mounted || confirmed != true) return;
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
-    });
-
+    _begin();
     try {
       final success = await ref.read(eSignatureProvider).deleteSignature();
-      if (success) {
-        if (mounted) {
-          setState(() {
-            _existingSignatureBytes = null;
-            _successMessage = 'E-signature removed successfully.';
-          });
+      if (!mounted) return;
+      setState(() {
+        if (success) {
+          _existingSignatureBytes = null;
+          _successMessage = 'E-signature removed successfully.';
+        } else {
+          _errorMessage = 'Could not remove your signature. Please try again.';
         }
-      } else {
-        if (mounted) {
-          setState(() {
-            _errorMessage = 'Failed to remove e-signature.';
-          });
-        }
-      }
-    } catch (e) {
+      });
+    } catch (_) {
       if (mounted) {
-        setState(() {
-          _errorMessage = 'Error removing e-signature: $e';
-        });
+        setState(
+          () => _errorMessage =
+              'Could not remove your signature. Please try again.',
+        );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final user = ref.watch(authProvider).user;
     final hasSignature =
-        user?['e_signature'] != null && user?['e_signature'] != '';
-
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      elevation: 24,
-      backgroundColor: Colors.white,
-      child: Container(
-        width: 420,
-        padding: const EdgeInsets.all(24),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  const Icon(
-                    Icons.draw_rounded,
-                    color: DefensysTokens.maroon,
-                    size: 28,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'E-Signature Settings',
-                          style: TextStyle(
-                            fontFamily: DefensysTokens.fontFamily,
-                            color: DefensysTokens.textDark,
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          user?['name']?.toString() ?? 'Faculty User',
-                          style: TextStyle(
-                            fontFamily: DefensysTokens.fontFamily,
-                            color: Colors.grey.shade600,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
+        ref.watch(authProvider).user?['e_signature']?.toString().isNotEmpty ==
+        true;
+    final enabled = !_isLoading && !_isFetchingSignature;
+    final secondary = DefensysTokens.textSecondaryOf(context);
+    return PopScope(
+      canPop: !_isLoading,
+      child: DefensysShadcnScope(
+        maroonActions: true,
+        neutralActionText: true,
+        child: ShadDialog(
+          constraints: const BoxConstraints(maxWidth: 440),
+          gap: 16,
+          title: const Text('Your signature'),
+          titleTextAlign: TextAlign.start,
+          descriptionTextAlign: TextAlign.start,
+          titleStyle: TextStyle(
+            fontFamily: DefensysTokens.fontFamilyInter,
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: DefensysTokens.textPrimaryOf(context),
+          ),
+          description: const Text('For reports and official minutes.'),
+          descriptionStyle: TextStyle(
+            fontFamily: DefensysTokens.fontFamilyInter,
+            fontSize: 13,
+            color: secondary,
+          ),
+          closeIcon: Tooltip(
+            message: 'Close signature settings',
+            child: ShadButton.ghost(
+              width: 28,
+              height: 28,
+              padding: EdgeInsets.zero,
+              foregroundColor: secondary,
+              enabled: !_isLoading,
+              onPressed: () => Navigator.pop(context),
+              child: const Icon(Icons.close, size: 18),
+            ),
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  height: 160,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: DefensysTokens.borderOf(context)),
+                    borderRadius: BorderRadius.circular(
+                      DefensysTokens.radiusMd,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.close),
-                    onPressed: () => Navigator.pop(context),
-                    splashRadius: 20,
-                  ),
-                ],
-              ),
-              const Divider(height: 32),
-              if (_errorMessage != null)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF2F2),
-                    border: Border.all(color: const Color(0xFFFCA5A5)),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.error_outline,
-                        color: Color(0xFFDC2626),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          style: const TextStyle(
-                            fontFamily: DefensysTokens.fontFamily,
-                            color: Color(0xFF991B1B),
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              if (_successMessage != null)
-                Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF0FDF4),
-                    border: Border.all(color: const Color(0xFF86EFAC)),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.check_circle_outline,
-                        color: Color(0xFF16A34A),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _successMessage!,
-                          style: const TextStyle(
-                            fontFamily: DefensysTokens.fontFamily,
-                            color: Color(0xFF166534),
-                            fontSize: 12.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              const Text(
-                'Draw or upload your e-signature. It will be attached to defense evaluation reports and official minutes when you sign them.',
-                style: TextStyle(
-                  fontFamily: DefensysTokens.fontFamily,
-                  color: Color(0xFF4B5563),
-                  fontSize: 13,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 20),
-              Container(
-                height: 160,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade50,
-                  border: Border.all(color: Colors.grey.shade200),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
                   child: _isFetchingSignature
                       ? const Center(child: CircularProgressIndicator())
-                      : hasSignature && _existingSignatureBytes != null
+                      : _existingSignatureBytes != null
                       ? Stack(
                           children: [
-                            Center(
+                            Positioned.fill(
                               child: Padding(
-                                padding: const EdgeInsets.all(16.0),
+                                padding: const EdgeInsets.all(24),
                                 child: Image.memory(
                                   _existingSignatureBytes!,
                                   fit: BoxFit.contain,
+                                  semanticLabel: 'Saved signature',
+                                  errorBuilder: (_, error, stack) =>
+                                      const Center(
+                                        child: Text(
+                                          'Preview unavailable',
+                                          style: TextStyle(
+                                            color: DefensysTokens.textSecondary,
+                                            fontFamily:
+                                                DefensysTokens.fontFamilyInter,
+                                          ),
+                                        ),
+                                      ),
                                 ),
                               ),
                             ),
                             Positioned(
-                              top: 8,
-                              right: 8,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: Colors.green.shade100,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.check,
-                                      color: Colors.green.shade700,
-                                      size: 12,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Active',
-                                      style: TextStyle(
-                                        fontFamily: DefensysTokens.fontFamily,
-                                        color: Colors.green.shade800,
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
+                              top: 10,
+                              right: 12,
+                              child: Semantics(
+                                liveRegion: true,
+                                label: _successMessage,
+                                child: const Text(
+                                  'Saved',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: DefensysTokens.textSecondary,
+                                    fontFamily: DefensysTokens.fontFamilyInter,
+                                  ),
                                 ),
                               ),
                             ),
@@ -385,106 +290,150 @@ class _ESignatureUploadDialogState
                         )
                       : Center(
                           child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(
-                                Icons.drive_file_rename_outline_rounded,
-                                color: Colors.grey.shade400,
-                                size: 40,
+                              const Icon(
+                                Icons.draw_outlined,
+                                size: 24,
+                                color: DefensysTokens.steelGrey,
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'No e-signature on file',
-                                style: TextStyle(
-                                  fontFamily: DefensysTokens.fontFamily,
-                                  color: Colors.grey.shade500,
+                                hasSignature
+                                    ? 'Preview unavailable'
+                                    : 'Add your signature',
+                                style: const TextStyle(
+                                  color: DefensysTokens.textSecondary,
+                                  fontFamily: DefensysTokens.fontFamilyInter,
                                   fontSize: 13,
-                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],
                           ),
                         ),
                 ),
-              ),
-              const SizedBox(height: 24),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final drawButton = ElevatedButton.icon(
-                    icon: const Icon(Icons.draw_rounded, size: 18),
-                    label: const Text('Draw Signature'),
-                    onPressed: _isLoading || _isFetchingSignature
-                        ? null
-                        : _drawSignature,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: DefensysTokens.maroon,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  );
-                  final uploadButton = OutlinedButton.icon(
-                    icon: _isLoading
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.upload_file_rounded, size: 18),
-                    label: Text(
-                      hasSignature ? 'Replace Image' : 'Upload Image',
-                    ),
-                    onPressed: _isLoading || _isFetchingSignature
-                        ? null
-                        : _pickAndUpload,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: DefensysTokens.textDark,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  );
-                  if (constraints.maxWidth < 350) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        drawButton,
-                        const SizedBox(height: 12),
-                        uploadButton,
-                      ],
-                    );
-                  }
-                  return Row(
-                    children: [
-                      Expanded(child: drawButton),
-                      const SizedBox(width: 12),
-                      Expanded(child: uploadButton),
-                    ],
-                  );
-                },
-              ),
-              if (hasSignature) ...[
                 const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.delete_outline, size: 18),
-                  label: const Text('Delete Signature'),
-                  onPressed: _isLoading || _isFetchingSignature
-                      ? null
-                      : _deleteSignature,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: const Color(0xFFDC2626),
-                    side: BorderSide(color: Colors.red.shade200),
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
+                Text(
+                  'Signature only, on a white or transparent background.',
+                  style: TextStyle(
+                    fontFamily: DefensysTokens.fontFamilyInter,
+                    fontSize: 12,
+                    color: secondary,
+                    height: 1.5,
                   ),
                 ),
+                const SizedBox(height: 4),
+                Text(
+                  'PNG or JPG · Up to 2 MB',
+                  style: TextStyle(
+                    fontFamily: DefensysTokens.fontFamilyInter,
+                    fontSize: 12,
+                    color: secondary,
+                  ),
+                ),
+                if (_errorMessage != null) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      _errorMessage!,
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 12,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                ],
+                if (_successMessage != null && !hasSignature) ...[
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      'Signature removed.',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 12,
+                        color: secondary,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 20),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final draw = hasSignature
+                        ? ShadButton.outline(
+                            enabled: enabled,
+                            onPressed: _drawSignature,
+                            leading: const Icon(Icons.draw_outlined, size: 16),
+                            child: const Text('Draw signature'),
+                          )
+                        : ShadButton(
+                            enabled: enabled,
+                            onPressed: _drawSignature,
+                            leading: const Icon(Icons.draw_outlined, size: 16),
+                            child: const Text('Draw signature'),
+                          );
+                    final upload = hasSignature
+                        ? ShadButton(
+                            enabled: enabled,
+                            onPressed: _pickAndUpload,
+                            leading: const Icon(
+                              Icons.upload_file_outlined,
+                              size: 16,
+                            ),
+                            child: const Text('Replace image'),
+                          )
+                        : ShadButton.outline(
+                            enabled: enabled,
+                            onPressed: _pickAndUpload,
+                            leading: const Icon(
+                              Icons.upload_file_outlined,
+                              size: 16,
+                            ),
+                            child: const Text('Upload image'),
+                          );
+                    final primary = hasSignature ? upload : draw;
+                    final other = hasSignature ? draw : upload;
+                    if (constraints.maxWidth < 320) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [primary, const SizedBox(height: 10), other],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: other),
+                        const SizedBox(width: 10),
+                        Expanded(child: primary),
+                      ],
+                    );
+                  },
+                ),
+                if (_isUploading) ...[
+                  const SizedBox(height: 12),
+                  const LinearProgressIndicator(minHeight: 2),
+                ],
+                if (hasSignature) ...[
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.center,
+                    child: ShadButton.ghost(
+                      enabled: enabled,
+                      onPressed: _deleteSignature,
+                      height: 32,
+                      foregroundColor: secondary,
+                      leading: const Icon(Icons.delete_outline, size: 14),
+                      child: const Text(
+                        'Remove',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

@@ -125,6 +125,20 @@ def _concept_result_rows(schedule, rows, *, key_for_row, maximum_attr):
     return [row for row in rows if key_for_row(row) == key], details
 
 
+def _documenter_result_context(schedule):
+    """Keep recorded minutes outcomes readable after leaving the grade sheet.
+
+    Resolve the captured schedule, including earlier attempts, rather than the
+    team's current grade. Draft minutes never appear as an official decision.
+    PIT and earlier chair-led hearings retain their existing result payloads.
+    """
+    from .outcome_rules import documenter_policy
+    if not documenter_policy(schedule):
+        return {}
+    from .deliberation import source_for, decision_payload
+    return {'documenter_outcome': {'decision': decision_payload(source_for(schedule))}}
+
+
 def panelist_result_payload(team_grade, panelist_key):
     """Shape one OverallResultsTab row for a panelist's submission on a team grade."""
     rows = breakdowns_for_panelist(team_grade, panelist_key)
@@ -226,6 +240,7 @@ def panelist_result_payload(team_grade, panelist_key):
         },
         'verdict': ('failed' if team_grade.closed_as_failed else team_grade.verdict or '') if team_grade.uses_defense_verdict else '',
         'outcome_metadata': team_grade.outcome_metadata,
+        **_documenter_result_context(team_grade.schedule),
         'verdict_remarks': (team_grade.verdict_remarks or '') if team_grade.uses_defense_verdict else '',
         'verdict_by_name': (
             f"{team_grade.verdict_by.first_name} {team_grade.verdict_by.last_name}".strip()
@@ -308,6 +323,7 @@ def previous_panel_attempt_results(submissions):
             'verdict': verdict,
             'hearing_outcome': hearing_outcome,
             'outcome_metadata': outcome_metadata,
+            **_documenter_result_context(schedule),
             'verdict_remarks': snapshot.verdict_remarks if snapshot else '',
             'verdict_by_name': display_name(snapshot.verdict_by) if snapshot and snapshot.verdict_by else '',
             'revision_deadline': snapshot.revision_deadline.isoformat() if snapshot and snapshot.revision_deadline else None,

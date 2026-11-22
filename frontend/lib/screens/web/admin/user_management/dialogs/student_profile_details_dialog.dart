@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/academic/section_name_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -18,6 +19,7 @@ class StudentProfileDetailsDialog extends ConsumerStatefulWidget {
     required this.activeSemester,
     this.initialHistory = const [],
     this.initialIsEditing = false,
+    this.readOnly = false,
   });
 
   final Map<String, dynamic> record;
@@ -25,6 +27,7 @@ class StudentProfileDetailsDialog extends ConsumerStatefulWidget {
   final Map<String, dynamic>? activeSemester;
   final List<Map<String, dynamic>> initialHistory;
   final bool initialIsEditing;
+  final bool readOnly;
 
   static Future<void> show(
     BuildContext context, {
@@ -33,6 +36,7 @@ class StudentProfileDetailsDialog extends ConsumerStatefulWidget {
     required Map<String, dynamic>? activeSemester,
     List<Map<String, dynamic>> initialHistory = const [],
     bool initialIsEditing = false,
+    bool readOnly = false,
   }) {
     return showDialog<void>(
       context: context,
@@ -43,6 +47,7 @@ class StudentProfileDetailsDialog extends ConsumerStatefulWidget {
         activeSemester: activeSemester,
         initialHistory: initialHistory,
         initialIsEditing: initialIsEditing,
+        readOnly: readOnly,
       ),
     );
   }
@@ -59,7 +64,6 @@ class _StudentProfileDetailsDialogState
   static const _line = Color(0xFFE5E7EB);
   static const _ink = DefensysUi.textDark;
   static const _cardBg = Color(0xFFF9FAFB);
-  static const String _addCustomSectionValue = '__ADD_CUSTOM_SECTION__';
 
   static const List<String> _yearLevels = [
     '1st Year',
@@ -75,7 +79,6 @@ class _StudentProfileDetailsDialogState
   late Map<String, dynamic> _currentRecord;
   late Map<String, dynamic> _studentUser;
   late List<Map<String, dynamic>> _history;
-  final Set<String> _customSections = {};
 
   // Controllers for editing
   late final TextEditingController _firstNameCtrl;
@@ -88,11 +91,14 @@ class _StudentProfileDetailsDialogState
   int? _selectedSemesterId;
   String _selectedYearLevel = '1st Year';
   String? _selectedSection;
+  late final _sectionPicker = TextEditingController(
+    text: _selectedSection ?? '',
+  );
 
   @override
   void initState() {
     super.initState();
-    _isEditing = widget.initialIsEditing;
+    _isEditing = !widget.readOnly && widget.initialIsEditing;
     _currentRecord = Map<String, dynamic>.from(widget.record);
     _history = List<Map<String, dynamic>>.from(widget.initialHistory);
 
@@ -101,7 +107,9 @@ class _StudentProfileDetailsDialogState
     final studentEmail = _currentRecord['student_email']?.toString() ?? '';
     final studentId = _currentRecord['student_id'];
 
-    final users = ref.read(userManagementProvider).users;
+    final users = widget.readOnly
+        ? <Map<String, dynamic>>[]
+        : ref.read(userManagementProvider).users;
     try {
       final existing = users.firstWhere(
         (u) =>
@@ -113,11 +121,13 @@ class _StudentProfileDetailsDialogState
       _studentUser = {
         if (studentId != null) 'id': studentId,
         'username': username,
-        'first_name': _currentRecord['first_name'] ??
+        'first_name':
+            _currentRecord['first_name'] ??
             (studentName.contains(' ')
                 ? studentName.split(' ').first
                 : studentName),
-        'last_name': _currentRecord['last_name'] ??
+        'last_name':
+            _currentRecord['last_name'] ??
             (studentName.contains(' ')
                 ? studentName.split(' ').skip(1).join(' ')
                 : ''),
@@ -138,16 +148,19 @@ class _StudentProfileDetailsDialogState
       text: _studentUser['email']?.toString() ?? studentEmail,
     );
     _phoneCtrl = TextEditingController(
-      text: _studentUser['phone_number']?.toString() ??
+      text:
+          _studentUser['phone_number']?.toString() ??
           _currentRecord['phone_number']?.toString() ??
           _currentRecord['contact']?.toString() ??
           '',
     );
 
     _isActive = _studentUser['is_active'] != false;
-    _selectedSchoolYear = _currentRecord['school_year']?.toString() ??
+    _selectedSchoolYear =
+        _currentRecord['school_year']?.toString() ??
         widget.activeSemester?['school_year']?.toString();
-    _selectedSemesterId = _asInt(_currentRecord['semester_id']) ??
+    _selectedSemesterId =
+        _asInt(_currentRecord['semester_id']) ??
         _asInt(widget.activeSemester?['id']);
 
     final recYearLevel = _currentRecord['year_level']?.toString();
@@ -166,7 +179,7 @@ class _StudentProfileDetailsDialogState
     }
 
     // Load history if not initially provided
-    if (_history.isEmpty && username.isNotEmpty) {
+    if (!widget.readOnly && _history.isEmpty && username.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final fetched = await ref
             .read(studentAcademicRecordsProvider.notifier)
@@ -186,6 +199,7 @@ class _StudentProfileDetailsDialogState
     _lastNameCtrl.dispose();
     _emailCtrl.dispose();
     _phoneCtrl.dispose();
+    _sectionPicker.dispose();
     super.dispose();
   }
 
@@ -248,14 +262,11 @@ class _StudentProfileDetailsDialogState
       }
     }
 
-    // 3. Incorporate any custom sections added during this session
-    for (final cs in _customSections) {
-      sections.add(cs);
-    }
-
     // 4. Ensure current selected section is present if valid
     final current = _currentRecord['section']?.toString().trim();
-    if (current != null && current.isNotEmpty && current.toUpperCase() != 'BSIT') {
+    if (current != null &&
+        current.isNotEmpty &&
+        current.toUpperCase() != 'BSIT') {
       sections.add(current);
     }
 
@@ -263,88 +274,12 @@ class _StudentProfileDetailsDialogState
     return sorted;
   }
 
-  Future<void> _handleAddNewSection(String yearLevel) async {
-    final yearNum = yearLevel.contains('1')
-        ? '1'
-        : yearLevel.contains('2')
-            ? '2'
-            : yearLevel.contains('3')
-                ? '3'
-                : '4';
-
-    final textCtrl = TextEditingController(text: 'BSIT-$yearNum');
-    final newSection = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        title: const Row(
-          children: [
-            Icon(Icons.add_circle_outline_rounded, color: _maroon, size: 20),
-            SizedBox(width: 8),
-            Text(
-              'Add New Section',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Enter the section code for $yearLevel (e.g. BSIT-${yearNum}E, BSCS-${yearNum}A):',
-              style: const TextStyle(fontSize: 12, color: _muted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: textCtrl,
-              autofocus: true,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                labelText: 'Section Code',
-                hintText: 'e.g. BSIT-${yearNum}E',
-                filled: true,
-                fillColor: const Color(0xFFF9FAFB),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border:
-                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final val = textCtrl.text.trim().toUpperCase();
-              if (val.isNotEmpty && val != 'BSIT') {
-                Navigator.of(ctx).pop(val);
-              }
-            },
-            style: FilledButton.styleFrom(backgroundColor: _maroon),
-            child: const Text('Add Section'),
-          ),
-        ],
-      ),
-    );
-
-    if (newSection != null && newSection.isNotEmpty) {
-      setState(() {
-        _customSections.add(newSection);
-        _selectedSection = newSection;
-      });
-    }
-  }
-
   void _resetEditControllers() {
     _firstNameCtrl.text = _studentUser['first_name']?.toString() ?? '';
     _lastNameCtrl.text = _studentUser['last_name']?.toString() ?? '';
     _emailCtrl.text = _studentUser['email']?.toString() ?? '';
-    _phoneCtrl.text = _studentUser['phone_number']?.toString() ??
+    _phoneCtrl.text =
+        _studentUser['phone_number']?.toString() ??
         _currentRecord['phone_number']?.toString() ??
         '';
     _isActive = _studentUser['is_active'] != false;
@@ -356,20 +291,23 @@ class _StudentProfileDetailsDialogState
         : _yearLevels.first;
     final rawSection = _currentRecord['section']?.toString().trim();
     final available = _getSectionsForYearLevel(_selectedYearLevel);
-    _selectedSection = (rawSection != null && rawSection.toUpperCase() != 'BSIT')
+    _selectedSection =
+        (rawSection != null && rawSection.toUpperCase() != 'BSIT')
         ? rawSection
         : (available.isNotEmpty ? available.first : null);
     _errorMessage = null;
+    _sectionPicker.text = _selectedSection ?? '';
   }
 
   Future<void> _handleResetPassword() async {
-    final username = _studentUser['username']?.toString() ??
+    final username =
+        _studentUser['username']?.toString() ??
         _currentRecord['student_username']?.toString() ??
         '';
     final name = (_studentUser['name']?.toString().trim().isNotEmpty == true)
         ? _studentUser['name']
         : '${_studentUser['first_name'] ?? ''} ${_studentUser['last_name'] ?? ''}'
-            .trim();
+              .trim();
     final displayName = name.isNotEmpty ? name : username;
 
     final confirmed = await showConfirmDialog(
@@ -388,21 +326,23 @@ class _StudentProfileDetailsDialogState
             .resetUserPassword(userId);
         if (mounted) {
           showSuccessToast(
-              context, 'Password reset to default ID number ($username).');
+            context,
+            'Password reset to default ID number ($username).',
+          );
         }
       }
     }
   }
 
-
   Future<void> _handleDeleteStudentAccount() async {
-    final username = _studentUser['username']?.toString() ??
+    final username =
+        _studentUser['username']?.toString() ??
         _currentRecord['student_username']?.toString() ??
         '';
     final name = (_studentUser['name']?.toString().trim().isNotEmpty == true)
         ? _studentUser['name']
         : '${_studentUser['first_name'] ?? ''} ${_studentUser['last_name'] ?? ''}'
-            .trim();
+              .trim();
     final displayName = name.isNotEmpty ? name : username;
 
     final id = _studentUser['id'] ?? _currentRecord['student_id'];
@@ -427,12 +367,15 @@ class _StudentProfileDetailsDialogState
 
       if (success && mounted) {
         showSuccessToast(
-            context, 'Student account for $displayName has been deleted.');
+          context,
+          'Student account for $displayName has been deleted.',
+        );
         ref.read(studentAcademicRecordsProvider.notifier).fetchRecords();
         ref.read(userManagementProvider.notifier).fetchUsers();
         Navigator.of(context).pop();
       } else if (mounted) {
-        final err = ref.read(userManagementProvider).error ??
+        final err =
+            ref.read(userManagementProvider).error ??
             'Failed to delete student account.';
         setState(() {
           _errorMessage = err;
@@ -493,7 +436,8 @@ class _StudentProfileDetailsDialogState
       return;
     }
 
-    final username = _studentUser['username']?.toString() ??
+    final username =
+        _studentUser['username']?.toString() ??
         _currentRecord['student_username']?.toString() ??
         '';
     final studentId = _studentUser['id'] ?? _currentRecord['student_id'];
@@ -598,7 +542,8 @@ class _StudentProfileDetailsDialogState
       final userError = ref.read(userManagementProvider).error;
       setState(() {
         _isSaving = false;
-        _errorMessage = recordError ??
+        _errorMessage =
+            recordError ??
             userError ??
             'Failed to update student details. Please verify your inputs.';
       });
@@ -607,16 +552,18 @@ class _StudentProfileDetailsDialogState
 
   @override
   Widget build(BuildContext context) {
-    final currentName = (_studentUser['name']?.toString().trim().isNotEmpty ==
-            true)
+    final currentName =
+        (_studentUser['name']?.toString().trim().isNotEmpty == true)
         ? _studentUser['name']
         : '${_studentUser['first_name'] ?? ''} ${_studentUser['last_name'] ?? ''}'
-            .trim();
-    final username = _studentUser['username']?.toString() ??
+              .trim();
+    final username =
+        _studentUser['username']?.toString() ??
         _currentRecord['student_username']?.toString() ??
         '';
     final displayName = currentName.isNotEmpty ? currentName : username;
-    final currentEmail = _studentUser['email']?.toString() ??
+    final currentEmail =
+        _studentUser['email']?.toString() ??
         _currentRecord['student_email']?.toString() ??
         'No email provided';
     final isStudentActive = _studentUser['is_active'] != false;
@@ -693,8 +640,11 @@ class _StudentProfileDetailsDialogState
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.error_outline_rounded,
-                          color: Color(0xFFDC2626), size: 18),
+                      const Icon(
+                        Icons.error_outline_rounded,
+                        color: Color(0xFFDC2626),
+                        size: 18,
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
@@ -737,13 +687,13 @@ class _StudentProfileDetailsDialogState
   }) {
     final initials = displayName.trim().isNotEmpty
         ? displayName
-            .trim()
-            .split(' ')
-            .where((w) => w.isNotEmpty)
-            .map((w) => w[0])
-            .take(2)
-            .join()
-            .toUpperCase()
+              .trim()
+              .split(' ')
+              .where((w) => w.isNotEmpty)
+              .map((w) => w[0])
+              .take(2)
+              .join()
+              .toUpperCase()
         : 'ST';
 
     return Container(
@@ -808,8 +758,11 @@ class _StudentProfileDetailsDialogState
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.badge_outlined,
-                                size: 13, color: _muted),
+                            const Icon(
+                              Icons.badge_outlined,
+                              size: 13,
+                              color: _muted,
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               'ID: $username',
@@ -824,8 +777,11 @@ class _StudentProfileDetailsDialogState
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.mail_outline_rounded,
-                                size: 13, color: _muted),
+                            const Icon(
+                              Icons.mail_outline_rounded,
+                              size: 13,
+                              color: _muted,
+                            ),
                             const SizedBox(width: 4),
                             Text(
                               email,
@@ -892,20 +848,28 @@ class _StudentProfileDetailsDialogState
                   _buildPersonalDetailsCard(firstName, lastName),
                   const SizedBox(height: 14),
                   _buildAcademicDetailsCard(
-                      schoolYear, semester, yearLevel, section, instructor),
+                    schoolYear,
+                    semester,
+                    yearLevel,
+                    section,
+                    instructor,
+                  ),
                 ],
               );
             }
             return Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: _buildPersonalDetailsCard(firstName, lastName),
-                ),
+                Expanded(child: _buildPersonalDetailsCard(firstName, lastName)),
                 const SizedBox(width: 14),
                 Expanded(
                   child: _buildAcademicDetailsCard(
-                      schoolYear, semester, yearLevel, section, instructor),
+                    schoolYear,
+                    semester,
+                    yearLevel,
+                    section,
+                    instructor,
+                  ),
                 ),
               ],
             );
@@ -935,8 +899,7 @@ class _StudentProfileDetailsDialogState
             ),
             if (_history.isNotEmpty)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF3F4F6),
                   borderRadius: BorderRadius.circular(99),
@@ -972,8 +935,11 @@ class _StudentProfileDetailsDialogState
         children: [
           Row(
             children: [
-              const Icon(Icons.person_outline_rounded,
-                  size: 15, color: _maroon),
+              const Icon(
+                Icons.person_outline_rounded,
+                size: 15,
+                color: _maroon,
+              ),
               const SizedBox(width: 6),
               const Text(
                 'Personal Profile',
@@ -994,9 +960,13 @@ class _StudentProfileDetailsDialogState
             'Contact No.',
             (_studentUser['phone_number']?.toString().trim().isNotEmpty == true)
                 ? _studentUser['phone_number']!.toString().trim()
-                : ((_currentRecord['phone_number']?.toString().trim().isNotEmpty == true)
-                    ? _currentRecord['phone_number']!.toString().trim()
-                    : 'Not Set'),
+                : ((_currentRecord['phone_number']
+                              ?.toString()
+                              .trim()
+                              .isNotEmpty ==
+                          true)
+                      ? _currentRecord['phone_number']!.toString().trim()
+                      : 'Not Set'),
           ),
           const SizedBox(height: 8),
           _buildInfoRow(
@@ -1017,7 +987,8 @@ class _StudentProfileDetailsDialogState
     String section,
     String? instructor,
   ) {
-    final isCapstone = yearLevel.contains('4th') ||
+    final isCapstone =
+        yearLevel.contains('4th') ||
         (yearLevel.contains('3rd') && semester.contains('2nd'));
 
     return Container(
@@ -1048,8 +1019,7 @@ class _StudentProfileDetailsDialogState
                 ],
               ),
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: const Color(0xFFDCFCE7),
                   borderRadius: BorderRadius.circular(4),
@@ -1112,7 +1082,9 @@ class _StudentProfileDetailsDialogState
                   alignment: Alignment.centerLeft,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 7, vertical: 2),
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: badgeColor,
                       borderRadius: BorderRadius.circular(4),
@@ -1180,9 +1152,11 @@ class _StudentProfileDetailsDialogState
               ? item['section']
               : 'No Section';
           final termInstructor = item['instructor_name']?.toString();
-          final termIsCapstone = termYearLevel.contains('4th') ||
+          final termIsCapstone =
+              termYearLevel.contains('4th') ||
               (termYearLevel.contains('3rd') && termSem.contains('2nd'));
-          final showInstructor = !termIsCapstone &&
+          final showInstructor =
+              !termIsCapstone &&
               termInstructor != null &&
               termInstructor.isNotEmpty;
 
@@ -1208,7 +1182,10 @@ class _StudentProfileDetailsDialogState
             ),
             title: Text(
               '$termSY · $termSem',
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5,
+              ),
             ),
             subtitle: Text(
               'Section: $termSec${showInstructor ? ' • Instructor: $termInstructor' : ''}',
@@ -1217,7 +1194,9 @@ class _StudentProfileDetailsDialogState
             trailing: isCurrent
                 ? Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFDCFCE7),
                       borderRadius: BorderRadius.circular(99),
@@ -1240,19 +1219,17 @@ class _StudentProfileDetailsDialogState
 
   // --- In-Place Edit Mode Content ---
   Widget _buildEditModeContent() {
-    final username = _studentUser['username']?.toString() ??
+    final username =
+        _studentUser['username']?.toString() ??
         _currentRecord['student_username']?.toString() ??
         '';
-    final studentName = (_studentUser['name']?.toString().trim().isNotEmpty == true)
+    final studentName =
+        (_studentUser['name']?.toString().trim().isNotEmpty == true)
         ? _studentUser['name']
         : '${_studentUser['first_name'] ?? ''} ${_studentUser['last_name'] ?? ''}'
-            .trim();
+              .trim();
     final displayName = studentName.isNotEmpty ? studentName : username;
     final semesters = _semestersForYear(_selectedSchoolYear);
-    final sectionOptions = _getSectionsForYearLevel(_selectedYearLevel);
-    final currentSectionVal = (sectionOptions.contains(_selectedSection))
-        ? _selectedSection
-        : (sectionOptions.isNotEmpty ? sectionOptions.first : null);
 
     return Column(
       key: const ValueKey('edit_mode'),
@@ -1268,8 +1245,7 @@ class _StudentProfileDetailsDialogState
           ),
           child: const Row(
             children: [
-              Icon(Icons.edit_note_rounded,
-                  color: Color(0xFF1D4ED8), size: 18),
+              Icon(Icons.edit_note_rounded, color: Color(0xFF1D4ED8), size: 18),
               SizedBox(width: 8),
               Text(
                 'Editing Student Profile & Academic Record',
@@ -1412,8 +1388,14 @@ class _StudentProfileDetailsDialogState
                   foregroundColor: const Color(0xFFB45309),
                   side: const BorderSide(color: Color(0xFFFDE68A)),
                   backgroundColor: const Color(0xFFFFFBEB),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  textStyle: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),
@@ -1422,7 +1404,6 @@ class _StudentProfileDetailsDialogState
             ],
           ),
         ),
-
 
         const SizedBox(height: 24),
 
@@ -1445,11 +1426,15 @@ class _StudentProfileDetailsDialogState
                 label: 'School Year',
                 value: _selectedSchoolYear,
                 items: widget.schoolYears
-                    .map((sy) => DropdownMenuItem<String>(
-                          value: sy['label']?.toString(),
-                          child: Text(sy['label']?.toString() ?? '',
-                              style: const TextStyle(fontSize: 13)),
-                        ))
+                    .map(
+                      (sy) => DropdownMenuItem<String>(
+                        value: sy['label']?.toString(),
+                        child: Text(
+                          sy['label']?.toString() ?? '',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    )
                     .toList(),
                 onChanged: (val) {
                   setState(() {
@@ -1468,13 +1453,15 @@ class _StudentProfileDetailsDialogState
                 label: 'Semester',
                 value: _selectedSemesterId,
                 items: semesters
-                    .map((s) => DropdownMenuItem<int>(
-                          value: _asInt(s['id']),
-                          child: Text(
-                            s['display_name'] ?? s['label'] ?? '',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                        ))
+                    .map(
+                      (s) => DropdownMenuItem<int>(
+                        value: _asInt(s['id']),
+                        child: Text(
+                          s['display_name'] ?? s['label'] ?? '',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                      ),
+                    )
                     .toList(),
                 onChanged: (val) {
                   setState(() => _selectedSemesterId = val);
@@ -1492,21 +1479,19 @@ class _StudentProfileDetailsDialogState
                 label: 'Year Level *',
                 value: _selectedYearLevel,
                 items: _yearLevels
-                    .map((lvl) => DropdownMenuItem<String>(
-                          value: lvl,
-                          child: Text(lvl, style: const TextStyle(fontSize: 13)),
-                        ))
+                    .map(
+                      (lvl) => DropdownMenuItem<String>(
+                        value: lvl,
+                        child: Text(lvl, style: const TextStyle(fontSize: 13)),
+                      ),
+                    )
                     .toList(),
                 onChanged: (val) {
                   if (val != null) {
                     setState(() {
                       _selectedYearLevel = val;
-                      final newSections = _getSectionsForYearLevel(val);
-                      if (_selectedSection == null ||
-                          !newSections.contains(_selectedSection)) {
-                        _selectedSection =
-                            newSections.isNotEmpty ? newSections.first : null;
-                      }
+                      _selectedSection = null;
+                      _sectionPicker.clear();
                     });
                   }
                 },
@@ -1514,42 +1499,12 @@ class _StudentProfileDetailsDialogState
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: _buildDropdownField<String>(
-                key: ValueKey(
-                    'section_dropdown_${_selectedYearLevel}_${sectionOptions.length}_$_selectedSection'),
+              child: SectionNameField(
+                controller: _sectionPicker,
+                yearLevel: _selectedYearLevel,
+                semesterId: _selectedSemesterId,
                 label: 'Section *',
-                value: currentSectionVal,
-                items: [
-                  ...sectionOptions.map((sec) => DropdownMenuItem<String>(
-                        value: sec,
-                        child: Text(sec, style: const TextStyle(fontSize: 13)),
-                      )),
-                  DropdownMenuItem<String>(
-                    value: _addCustomSectionValue,
-                    child: const Row(
-                      children: [
-                        Icon(Icons.add_circle_outline_rounded,
-                            size: 15, color: _maroon),
-                        SizedBox(width: 6),
-                        Text(
-                          '+ Add New Section...',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: _maroon,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                onChanged: (val) {
-                  if (val == _addCustomSectionValue) {
-                    _handleAddNewSection(_selectedYearLevel);
-                  } else if (val != null) {
-                    setState(() => _selectedSection = val);
-                  }
-                },
+                onChanged: (value) => setState(() => _selectedSection = value),
               ),
             ),
           ],
@@ -1569,13 +1524,13 @@ class _StudentProfileDetailsDialogState
       decoration: InputDecoration(
         labelText: label,
         labelStyle: const TextStyle(fontSize: 12, color: _muted),
-        prefixIcon: icon != null
-            ? Icon(icon, size: 16, color: _muted)
-            : null,
+        prefixIcon: icon != null ? Icon(icon, size: 16, color: _muted) : null,
         filled: true,
         fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: _line),
@@ -1610,8 +1565,10 @@ class _StudentProfileDetailsDialogState
         labelStyle: const TextStyle(fontSize: 12, color: _muted),
         filled: true,
         fillColor: Colors.white,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 12,
+          vertical: 10,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: _line),
@@ -1630,6 +1587,7 @@ class _StudentProfileDetailsDialogState
 
   // --- Dialog Footer Actions ---
   List<Widget> _buildDialogActions() {
+    if (widget.readOnly) return [];
     if (_isEditing) {
       return [
         SizedBox(
@@ -1667,13 +1625,17 @@ class _StudentProfileDetailsDialogState
                       foregroundColor: _muted,
                       side: const BorderSide(color: _line),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 16, vertical: 11),
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Text('Cancel',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    child: const Text(
+                      'Cancel',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   const SizedBox(width: 10),
                   DefensysSaveButton(
@@ -1697,8 +1659,10 @@ class _StudentProfileDetailsDialogState
           foregroundColor: _muted,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
         ),
-        child: const Text('Close',
-            style: TextStyle(fontWeight: FontWeight.w700)),
+        child: const Text(
+          'Close',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
       ),
       FilledButton.icon(
         onPressed: () async {
@@ -1712,14 +1676,14 @@ class _StudentProfileDetailsDialogState
           });
         },
         icon: const Icon(Icons.edit_outlined, size: 15),
-        label: const Text('Edit Details',
-            style: TextStyle(fontWeight: FontWeight.w700)),
+        label: const Text(
+          'Edit Details',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
         style: FilledButton.styleFrom(
           backgroundColor: _maroon,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
-          ),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         ),
       ),
     ];

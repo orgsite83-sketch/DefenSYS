@@ -423,7 +423,7 @@ List<GoRoute> _adminSectionRoutes() {
       path: 'student-teams',
       pageBuilder: _adminSectionPage,
       routes: [
-        _teamCreationRoute(),
+        teamCreationRoute(),
         _teamRosterRoute(),
         GoRoute(
           path: ':teamId',
@@ -565,7 +565,7 @@ List<GoRoute> _facultySectionRoutes() {
       path: 'student-teams',
       pageBuilder: _facultySectionPage,
       routes: [
-        _teamCreationRoute(),
+        teamCreationRoute(),
         _teamRosterRoute(),
         GoRoute(
           path: ':teamId',
@@ -637,7 +637,7 @@ List<GoRoute> _facultySectionRoutes() {
       path: 'deliverables',
       pageBuilder: _facultySectionPage,
       routes: [
-        _teamCreationRoute(instructor: true),
+        teamCreationRoute(instructor: true),
         _teamRosterRoute(instructor: true),
         GoRoute(
           path: 'teams/:teamId',
@@ -668,10 +668,12 @@ GoRoute _teamRosterRoute({bool instructor = false}) => GoRoute(
     initialSection: state.uri.queryParameters['section'],
     initialEvent: state.uri.queryParameters['event'],
     instructor: instructor,
+    initialAction: state.uri.queryParameters['action'],
   ),
 );
 
-GoRoute _teamCreationRoute({bool instructor = false}) => GoRoute(
+/// Shared creation/import route for admin, lead and instructor workspaces.
+GoRoute teamCreationRoute({bool instructor = false}) => GoRoute(
   path: 'creation',
   builder: (_, state) {
     if (state.uri.queryParameters['tab'] == 'import') {
@@ -695,6 +697,7 @@ GoRoute _teamCreationRoute({bool instructor = false}) => GoRoute(
           initialBulkImport: true,
           pitYearLevel: normalizedLevel ?? levelParam,
           pitSection: state.uri.queryParameters['section'],
+          initialPitEvent: state.uri.queryParameters['event'],
         ),
       );
     }
@@ -704,6 +707,11 @@ GoRoute _teamCreationRoute({bool instructor = false}) => GoRoute(
       initialLevel: state.uri.queryParameters['level'],
       initialSection: state.uri.queryParameters['section'],
       initialEvent: state.uri.queryParameters['event'],
+      importMode: instructor
+          ? TeamListMode.pitInstructor
+          : state.uri.path.startsWith('/admin/')
+          ? TeamListMode.capstoneAdmin
+          : TeamListMode.pitLead,
     );
   },
 );

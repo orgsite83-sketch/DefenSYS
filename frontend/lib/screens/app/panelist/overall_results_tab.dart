@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../models/defense_workflow_labels.dart';
 import '../../../widgets/shadcn/defensys_shadcn_scope.dart';
+import '../../../widgets/defense/re_demo_session.dart';
+import '../../../widgets/defense/re_demo_follow_up.dart';
+import '../../../widgets/grading/panel_deliberation_panel.dart';
 import 'widgets/panelist_segmented_tabs.dart';
 
 import '../../../theme/defensys_tokens.dart';
@@ -238,7 +241,10 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
       children: [
         // ── Executive KPI Summary Strip ──
-        _buildKpiSummary(filtered),
+        if (filtered.any((r) => r['activity_type'] != 're_demo'))
+          _buildKpiSummary(
+            filtered.where((r) => r['activity_type'] != 're_demo').toList(),
+          ),
 
         const SizedBox(height: 14),
 
@@ -289,6 +295,54 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
   }
 
   // ── Executive KPI Summary Strip ──
+  Widget _buildDocumenterOutcome(Map<String, dynamic> result, Map outcome) {
+    final decision = outcome['decision'] as Map?;
+    return ShadCard(
+      key: ValueKey('result-outcome-${result['schedule_id']}'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      backgroundColor: DefensysTokens.surfaceOf(context),
+      shadows: const [],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Panel outcome',
+            style: DefensysTokens.caption.copyWith(
+              fontWeight: FontWeight.w600,
+              color: DefensysTokens.textSecondaryOf(context),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (decision == null)
+            Text(
+              'Awaiting the documenter’s recorded panel outcome.',
+              style: TextStyle(
+                fontFamily: DefensysTokens.fontFamilyInter,
+                color: DefensysTokens.textSecondaryOf(context),
+              ),
+            )
+          else ...[
+            DefenseDecisionSummary(
+              decision: Map<String, dynamic>.from(decision),
+            ),
+            if ((decision['demo_requirements'] as List? ?? []).isNotEmpty &&
+                int.tryParse('${result['schedule_id']}') != null) ...[
+              const SizedBox(height: 12),
+              ShadButton.outline(
+                onPressed: () => showReDemoFollowUpDialog(
+                  context,
+                  scheduleId: int.parse('${result['schedule_id']}'),
+                ),
+                child: const Text('Re-demo follow-up'),
+              ),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildKpiSummary(List<Map<String, dynamic>> teams) {
     final total = teams.length;
     final scored = teams.where((row) => row['percentage'] is num).toList();
@@ -368,10 +422,10 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                 fit: BoxFit.scaleDown,
                 child: Text(
                   value,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.bold,
-                    color: DefensysTokens.textPrimary,
+                    color: DefensysTokens.textPrimaryOf(context),
                   ),
                 ),
               ),
@@ -382,9 +436,9 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
         Text(
           label,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 11,
-            color: DefensysTokens.steelGrey,
+            color: DefensysTokens.textSecondaryOf(context),
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -470,6 +524,50 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
     Map<String, dynamic> result,
     bool isExpanded,
   ) {
+    if (result['activity_type'] == 're_demo') {
+      final record = result['re_demo'] as Map? ?? {};
+      return ShadCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: ShadBadge.outline(child: Text('Re-demo')),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              '${result['teamName']}',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            ),
+            const SizedBox(height: 4),
+            Text('${result['projectTitle']}'),
+            const SizedBox(height: 8),
+            Text(
+              record['verification_result'] == 'verified'
+                  ? 'Demonstrations verified'
+                  : 'Further corrections required',
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ShadButton.outline(
+                onPressed: () => showReDemoSessionDialog(
+                  context,
+                  appointmentId: (result['re_demo_id'] as num).toInt(),
+                ),
+                child: const Flexible(
+                  child: Text(
+                    'View verification record',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final pct = (result['percentage'] as num?)?.toDouble() ?? 0;
     final total = (result['total'] as num?)?.toDouble() ?? 0;
     final max = (result['max'] as num?)?.toDouble() ?? 0;
@@ -535,7 +633,14 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
     final verdictByName = result['verdict_by_name']?.toString() ?? '';
     final attemptCount = result['attempt_count'] ?? 1;
     final hasVerdict = verdict.isNotEmpty;
-    final isAutomatic = (result['outcome_metadata'] as Map?)?['source'] == 'automatic';
+    final documenterOutcome = result['scope'] == 'capstone'
+        ? result['documenter_outcome'] as Map?
+        : null;
+    final closedAsFailed =
+        ((result['outcome_metadata'] as Map?)?['closure'] as Map?)?['failed'] ==
+        true;
+    final isAutomatic =
+        (result['outcome_metadata'] as Map?)?['source'] == 'automatic';
     final isForRedefense = [
       'for_redefense',
       'failed',
@@ -562,7 +667,7 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
     return Card(
       margin: const EdgeInsets.only(bottom: 14),
       elevation: 1,
-      color: Colors.white,
+      color: DefensysTokens.surfaceOf(context),
       shadowColor: Colors.black.withValues(alpha: 0.08),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
@@ -609,18 +714,18 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                     children: [
                       Text(
                         result['teamName'] ?? '—',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
-                          color: DefensysTokens.textPrimary,
+                          color: DefensysTokens.textPrimaryOf(context),
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         result['projectTitle'] ?? '—',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: DefensysTokens.textSecondary,
+                          color: DefensysTokens.textSecondaryOf(context),
                         ),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
@@ -655,7 +760,9 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      result['percentage'] == null ? '—' : '${pct.toStringAsFixed(1)}%',
+                      result['percentage'] == null
+                          ? '—'
+                          : '${pct.toStringAsFixed(1)}%',
                       style: TextStyle(
                         fontWeight: FontWeight.w800,
                         fontSize: 17,
@@ -689,7 +796,12 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
           ),
 
           // ── Official Verdict Banner (if available) ──
-          if (hasVerdict) ...[
+          if (documenterOutcome != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+              child: _buildDocumenterOutcome(result, documenterOutcome),
+            ),
+          if (hasVerdict && (documenterOutcome == null || closedAsFailed)) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
               child: Container(
@@ -776,13 +888,27 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
           ],
 
           if ((result['concept_assessments'] as List? ?? []).isNotEmpty)
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Text('Your concept assessments', style: TextStyle(fontWeight: FontWeight.w600)),
-                for (final concept in (result['concept_assessments'] as List).whereType<Map>())
-                  Padding(padding: const EdgeInsets.only(top: 8), child: Text(
-                    '${concept['title']}: ${concept['percentage'] == null ? 'Pending' : '${concept['percentage']}%'}${concept['selected'] == true ? ' · Selected' : ''}')),
-              ])),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Your concept assessments',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  for (final concept
+                      in (result['concept_assessments'] as List)
+                          .whereType<Map>())
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        '${concept['title']}: ${concept['percentage'] == null ? 'Pending' : '${concept['percentage']}%'}${concept['selected'] == true ? ' · Selected' : ''}',
+                      ),
+                    ),
+                ],
+              ),
+            ),
           // ── Panel Score Bar ──
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -804,18 +930,20 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                     children: [
                       Text(
                         'Your panel evaluation',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: DefensysTokens.textPrimary,
+                          color: DefensysTokens.textPrimaryOf(context),
                         ),
                       ),
                       Text(
-                        result['percentage'] == null ? 'No concept selected' : '${total.toStringAsFixed(1)} / ${max.toStringAsFixed(0)} pts',
-                        style: const TextStyle(
+                        result['percentage'] == null
+                            ? 'No concept selected'
+                            : '${total.toStringAsFixed(1)} / ${max.toStringAsFixed(0)} pts',
+                        style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
-                          color: DefensysTokens.maroon,
+                          color: DefensysTokens.maroonTextOf(context),
                         ),
                       ),
                     ],
@@ -864,10 +992,10 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                       isExpanded
                           ? 'Hide Detailed Breakdown'
                           : 'View Criteria & Member Breakdown (${criteria.length} items)',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: DefensysTokens.maroon,
+                        color: DefensysTokens.maroonTextOf(context),
                       ),
                     ),
                   ),
@@ -875,7 +1003,7 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
                     isExpanded
                         ? Icons.keyboard_arrow_up_rounded
                         : Icons.keyboard_arrow_down_rounded,
-                    color: DefensysTokens.maroon,
+                    color: DefensysTokens.maroonTextOf(context),
                     size: 18,
                   ),
                 ],
@@ -995,8 +1123,9 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
   Widget _buildCriteriaBar(Map<String, dynamic> c) {
     final cName = c['criteriaName'] ?? '';
     final cSection = (c['section'] ?? '').toString().trim();
-    final displayName =
-        cSection.isNotEmpty ? '$cSection · $cName' : cName.toString();
+    final displayName = cSection.isNotEmpty
+        ? '$cSection · $cName'
+        : cName.toString();
     final cScore = (c['score'] as num?)?.toDouble() ?? 0;
     final cMax = (c['max'] as num?)?.toDouble() ?? 1;
     final cPct = cMax > 0 ? cScore / cMax : 0.0;

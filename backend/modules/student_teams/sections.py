@@ -119,7 +119,8 @@ def section_payload(team, teams, students, assignment, *, actor=None):
         'instructors': list(SectionInstructorAssignmentSerializer(instructors, many=True).data),
         'can_manage_instructors': can_manage_instructors,
         'instructor_options': [
-            {'id': faculty.pk, 'name': display_name(faculty), 'email': faculty.email}
+            {'id': faculty.pk, 'name': display_name(faculty), 'email': faculty.email,
+             'username': faculty.username, 'avatar': faculty.avatar.url if faculty.avatar else None}
             for faculty in get_user_model().objects.filter(is_active=True, role__in=['faculty', 'admin'])
                 .order_by('last_name', 'first_name', 'username')
         ] if can_manage_instructors else [],
@@ -128,9 +129,10 @@ def section_payload(team, teams, students, assignment, *, actor=None):
         'can_manage_concepts': can_manage_concept_policies(actor, team),
         'can_setup_shared_system': can_setup,
         'can_manage_roster': can_setup,
-        'system_reviewers': [{'id': r.pk, 'name': display_name(r)} for r in reviewers] if can_setup else [],
+        'system_reviewers': [{'id': r.pk, 'name': display_name(r), 'username': r.username, 'avatar': r.avatar.url if r.avatar else None} for r in reviewers] if can_setup else [],
         'students': [
-            {'id': student.pk, 'name': display_name(student), 'username': student.username}
+            {'id': student.pk, 'name': display_name(student), 'username': student.username,
+             'avatar': student.avatar.url if student.avatar else None}
             for student in students
         ],
     }

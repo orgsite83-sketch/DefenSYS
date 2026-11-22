@@ -32,6 +32,7 @@ class ConceptWorkspace extends ConsumerStatefulWidget {
     this.showPendingSharedSetup = true,
     this.paperBuilder,
     this.initialConceptKey,
+    this.reviewRequestId = 0,
     this.onReviewFiles,
   });
   final int teamId;
@@ -41,6 +42,7 @@ class ConceptWorkspace extends ConsumerStatefulWidget {
   final Widget? paperContent;
   final Widget Function(String conceptKey)? paperBuilder;
   final String? initialConceptKey;
+  final int reviewRequestId;
   final ValueChanged<String>? onReviewFiles;
 
   /// Student title management lives in the Team tab; retain hearing context here.
@@ -119,7 +121,8 @@ class _ConceptWorkspaceState extends ConsumerState<ConceptWorkspace> {
   void didUpdateWidget(covariant ConceptWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
     final oldWorkflow = oldWidget.stage['concept_workflow'] as Map? ?? {};
-    if (oldWidget.initialConceptKey != widget.initialConceptKey &&
+    if ((oldWidget.initialConceptKey != widget.initialConceptKey ||
+            oldWidget.reviewRequestId != widget.reviewRequestId) &&
         widget.initialConceptKey != null) {
       selectedConcept = widget.initialConceptKey;
     }
@@ -601,8 +604,28 @@ class _ConceptWorkspaceState extends ConsumerState<ConceptWorkspace> {
               for (final row in rows)
                 ShadTab(
                   value: '${row['key']}',
-                  child: Text(
-                    'Concept ${'${row['key']}'.replaceFirst('c', '')}',
+                  child: Tooltip(
+                    message:
+                        '${(row['title_review'] as Map?)?['status_label'] ?? 'Awaiting student submission'}',
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          TitleReviewStatus.iconFor(
+                            (row['title_review'] as Map?)?['state']?.toString(),
+                          ),
+                          size: 14,
+                          color: TitleReviewStatus.colorFor(
+                            context,
+                            (row['title_review'] as Map?)?['state']?.toString(),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Concept ${'${row['key']}'.replaceFirst('c', '')}',
+                        ),
+                      ],
+                    ),
                   ),
                 ),
             ],

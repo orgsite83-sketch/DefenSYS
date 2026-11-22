@@ -2,6 +2,43 @@ import 'package:defensys/models/team_workflow_status.dart';
 
 enum DeliverablesViewMode { dossier, matrix }
 
+/// Only submitted titles that this faculty member can act on enter the queue.
+List<({int teamId, String stageLabel, String conceptKey})>
+pendingTeamTitleReviews(
+  Iterable<Map<String, dynamic>> teams, {
+  required String stageLabel,
+}) {
+  final targets = <({int teamId, String stageLabel, String conceptKey})>[];
+  for (final team in teams) {
+    final stage = (team['stages'] as List? ?? [])
+        .whereType<Map>()
+        .where((stage) => stage['stage_label'] == stageLabel)
+        .firstOrNull;
+    final selected = team['selected_stage'];
+    final active =
+        stage ??
+        (selected is Map && selected['stage_label'] == stageLabel
+            ? selected
+            : null);
+    final workflow = active?['concept_workflow'] as Map? ?? {};
+    final teamId = int.tryParse('${team['id']}');
+    if (teamId == null || workflow['enabled'] != true) continue;
+    final selectedKey = '${workflow['section_selected_key'] ?? ''}';
+    for (final concept
+        in (workflow['concepts'] as List? ?? []).whereType<Map>()) {
+      final review = concept['title_review'] as Map? ?? {};
+      final key = '${concept['key'] ?? ''}';
+      if (key.isNotEmpty &&
+          (selectedKey.isEmpty || selectedKey == key) &&
+          review['state'] == 'submitted' &&
+          review['can_accept'] == true) {
+        targets.add((teamId: teamId, stageLabel: stageLabel, conceptKey: key));
+      }
+    }
+  }
+  return targets;
+}
+
 /// Discover normal-stage shared work once per section/context without opening
 /// or creating a concept round. Concept hearings keep their existing workspace.
 List<Map<String, dynamic>> sharedChecklistsForTeams(

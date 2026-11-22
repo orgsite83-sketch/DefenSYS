@@ -14,7 +14,7 @@ from .models import ExternalEvaluator, GuestPanelistCode
 def evaluator_payload(item):
     return {
         'id': item.pk, 'name': item.name, 'email': item.email,
-        'institution': item.institution, 'status': item.status,
+        'institution': item.institution, 'status': item.status, 'is_external': True,
         'is_active': item.is_active, 'pit_year': item.pit_year,
         'requested_by_name': (item.created_by.get_full_name() or item.created_by.username) if item.created_by else '',
         'review_note': item.review_note,

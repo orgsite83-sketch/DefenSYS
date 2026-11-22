@@ -6,7 +6,7 @@ import '../../../services/academic/team_formation_service.dart';
 import '../../../widgets/shadcn/defensys_workflow_widgets.dart';
 import '../admin/student_teams/components/team_roster_import_panel.dart';
 
-/// Confirms the section class list before the roster workspace groups students.
+/// Reuses enrolled students; imports a class list only when needed.
 class TeamRosterStudentsStep extends ConsumerStatefulWidget {
   const TeamRosterStudentsStep({
     super.key,
@@ -31,7 +31,7 @@ class _TeamRosterStudentsStepState
     extends ConsumerState<TeamRosterStudentsStep> {
   Map<String, dynamic>? options;
   String? error;
-  bool loading = true, importing = false, dirty = false, confirmed = false;
+  bool loading = true, importing = false, dirty = false, showImporter = false;
   bool get busy => loading || importing;
   List<Map<String, dynamic>> get students =>
       (options?['students'] as List? ?? [])
@@ -50,7 +50,6 @@ class _TeamRosterStudentsStepState
     if (!mounted) return;
     setState(() {
       loading = true;
-      confirmed = false;
       error = null;
     });
     widget.onBusyChanged(true);
@@ -88,11 +87,6 @@ class _TeamRosterStudentsStepState
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const Text(
-        'Import the official class list to confirm which students belong to this section. If the class list is already imported, review it and confirm it below.',
-        style: TextStyle(fontSize: 13),
-      ),
-      const SizedBox(height: 20),
       if (error != null) ...[
         WorkflowNotice(
           title: 'Unable to load the class list',
@@ -110,45 +104,49 @@ class _TeamRosterStudentsStepState
         ),
       ],
       if (options != null) ...[
-        TeamRosterImportPanel(
-          level: '${widget.year} PIT',
-          section: widget.section,
-          sections: [
-            for (final item in options!['sections'] as List? ?? [])
-              Map<String, dynamic>.from(item as Map),
-          ],
-          students: students,
-          showGroupingHeader: false,
-          canResolveConflicts: options!['can_manage_policy'] == true,
-          onBusyChanged: (value) {
-            setState(() => importing = value);
-            widget.onBusyChanged(busy);
-          },
-          onDirtyChanged: (value) => setState(() {
-            dirty = value;
-            confirmed = false;
-          }),
-          onImported: refreshAfterImport,
-        ),
+        if (students.isNotEmpty) ...[
+          Text(
+            '${students.length} enrolled students · ${widget.section}',
+            style: const TextStyle(fontSize: 13),
+          ),
+          const SizedBox(height: 12),
+          if (!showImporter)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ShadButton.ghost(
+                onPressed: busy
+                    ? null
+                    : () => setState(() => showImporter = true),
+                child: const Text('Update class list'),
+              ),
+            ),
+        ],
+        if (students.isEmpty || showImporter)
+          TeamRosterImportPanel(
+            level: '${widget.year} PIT',
+            section: widget.section,
+            sections: [
+              for (final item in options!['sections'] as List? ?? [])
+                Map<String, dynamic>.from(item as Map),
+            ],
+            students: students,
+            showGroupingHeader: false,
+            canResolveConflicts: options!['can_manage_policy'] == true,
+            onBusyChanged: (value) {
+              setState(() => importing = value);
+              widget.onBusyChanged(busy);
+            },
+            onDirtyChanged: (value) => setState(() {
+              dirty = value;
+            }),
+            onImported: refreshAfterImport,
+          ),
         const SizedBox(height: 20),
         if (students.isEmpty)
           WorkflowNotice(
             title: 'Import students first',
             message:
                 'No students are confirmed in ${widget.section}. Import and apply the class list before choosing how to group teams.',
-          )
-        else
-          ShadCheckbox(
-            key: const ValueKey('confirm-generation-students'),
-            value: confirmed,
-            enabled: !busy && !dirty,
-            onChanged: (value) => setState(() => confirmed = value),
-            label: Text(
-              'I confirm these ${students.length} students belong to ${widget.section}.',
-            ),
-            sublabel: const Text(
-              'All students in this class list will be included in the generated teams.',
-            ),
           ),
         if (dirty)
           const Padding(
@@ -174,12 +172,7 @@ class _TeamRosterStudentsStepState
           ShadButton(
             key: const ValueKey('continue-generation-grouping'),
             height: 0,
-            enabled:
-                !busy &&
-                !dirty &&
-                confirmed &&
-                students.isNotEmpty &&
-                error == null,
+            enabled: !busy && !dirty && students.isNotEmpty && error == null,
             onPressed: () => widget.onConfirmed([
               for (final student in students) student['id'] as int,
             ]),

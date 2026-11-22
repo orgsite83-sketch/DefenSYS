@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/widgets/academic/section_name_field.dart';
+import '../helpers/section_naming_test_overrides.dart';
 
 Map<String, dynamic> resolution(String section, String source) => {
   'id_number': 'S001',
@@ -42,6 +45,7 @@ class _Users extends UserManagementNotifier {
     List<Map<String, dynamic>> students,
     int semesterId, {
     bool unifiedEnrollment = false,
+    bool pitLead = false,
   }) async => [
     for (final s in students)
       resolution(
@@ -69,6 +73,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          sectionNamingTestOverride(),
           userManagementProvider.overrideWith(() => users),
           studentBatchDraftProvider.overrideWith(_Draft.new),
         ],
@@ -147,7 +152,19 @@ void main() {
       await tester.ensureVisible(edit);
       await tester.tap(edit);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField).last, 'BSIT-4C');
+      await tester.tap(
+        find.descendant(
+          of: find.byType(SectionNameField),
+          matching: find.byType(ShadSelect<String>),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byWidgetPredicate(
+          (w) => w is ShadOption<String> && w.value == 'BSIT-4C',
+        ),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
       expect(find.text('BSIT-4C'), findsOneWidget);

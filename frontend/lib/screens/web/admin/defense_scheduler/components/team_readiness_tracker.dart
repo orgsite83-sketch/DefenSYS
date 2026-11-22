@@ -2,7 +2,7 @@ import 'package:defensys/widgets/repository/document_policy_editor.dart';
 import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:defensys/widgets/defense/re_demo_workspace.dart';
+import 'package:defensys/widgets/defense/re_demo_session.dart';
 import 'package:defensys/widgets/export/report_export_menu.dart';
 
 import 'package:defensys/models/defense_workflow_labels.dart';
@@ -388,10 +388,23 @@ class _TeamReadinessTrackerState extends State<TeamReadinessTracker> {
                       backgroundColor: Colors.transparent,
                       decoration: ShadDecoration(
                         border: ShadBorder.all(
+                          width: 1.5,
+                          radius: BorderRadius.circular(
+                            DefensysTokens.radiusMd,
+                          ),
                           color: _statusGroup == group
-                              ? DefensysTokens.textPrimaryOf(context)
+                              ? DefensysTokens.maroonTextOf(context)
                               : Colors.transparent,
                         ),
+                        focusedBorder: _statusGroup == group
+                            ? ShadBorder.all(
+                                width: 1.5,
+                                radius: BorderRadius.circular(
+                                  DefensysTokens.radiusMd,
+                                ),
+                                color: DefensysTokens.maroonTextOf(context),
+                              )
+                            : null,
                       ),
                       foregroundColor: _statusGroup == group
                           ? DefensysTokens.textPrimaryOf(context)
@@ -1418,16 +1431,28 @@ class _TeamReadinessTrackerState extends State<TeamReadinessTracker> {
                                                       child: ShadButton.outline(
                                                         size: ShadButtonSize.sm,
                                                         onPressed: () async {
-                                                          await showReDemoWorkspace(
-                                                            context,
-                                                            sourceScheduleId:
-                                                                (reDemo['source_schedule_id']
-                                                                        as num)
-                                                                    .toInt(),
-                                                            scheduleNow:
-                                                                reDemo['can_schedule'] ==
-                                                                true,
-                                                          );
+                                                          if (reDemo['can_schedule'] ==
+                                                              true) {
+                                                            openReDemoScheduling(
+                                                              context,
+                                                              stageId:
+                                                                  (reDemo['defense_stage_id']
+                                                                          as num?)
+                                                                      ?.toInt(),
+                                                            );
+                                                          } else {
+                                                            final id =
+                                                                (reDemo['appointment_id'] ??
+                                                                        reDemo['latest_appointment_id'])
+                                                                    as num?;
+                                                            if (id != null) {
+                                                              await showReDemoSessionDialog(
+                                                                context,
+                                                                appointmentId:
+                                                                    id.toInt(),
+                                                              );
+                                                            }
+                                                          }
                                                           if (mounted) {
                                                             widget
                                                                 .onReDemoChanged

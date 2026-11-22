@@ -27,7 +27,8 @@ class RosterApplyView(APIView):
 
     @import_user_lookup()
     def post(self, request):
-        return Response(service.apply(request, request.data.get('preview_token')), status=201)
+        return Response(service.apply(request, request.data.get('preview_token'),
+            leader_overrides=request.data.get('leader_overrides')), status=201)
 
 
 class RosterProjectSetupView(APIView):

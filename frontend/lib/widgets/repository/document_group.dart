@@ -14,6 +14,7 @@ import 'deliverable_review_navigation.dart';
 import 'workflow_status_style.dart';
 import 'concept_revision_dialog.dart';
 import 'concept_review_section.dart';
+import 'workflow_tab_label.dart';
 import 'deliverable_requirement_card.dart';
 import 'deliverable_popup_navigation.dart';
 
@@ -576,6 +577,37 @@ class _DocumentGroupState extends ConsumerState<DocumentGroup> {
     );
   }
 
+  Widget _fileTabLabel(Map<String, dynamic> entry, String label) {
+    final file = entry['file'] as Map?;
+    final status = file?['status'];
+    final state = file == null
+        ? 'missing'
+        : status == 'accepted'
+        ? 'accepted'
+        : const [
+            'rejected',
+            'Needs Revision',
+            'needs_revision',
+          ].contains(status)
+        ? 'changes_requested'
+        : 'submitted';
+    final description = switch (state) {
+      'accepted' => 'File accepted',
+      'changes_requested' => 'File corrections requested',
+      'missing' =>
+        entry['required'] == false
+            ? 'Optional file not uploaded'
+            : 'Awaiting file upload',
+      _ => 'File awaiting review',
+    };
+    return WorkflowTabLabel(
+      key: ValueKey('file-tab-status-${entry['key']}'),
+      label: label,
+      state: state,
+      statusLabel: description,
+    );
+  }
+
   Widget focusedDocuments() {
     final entries = focusEntries;
     if (entries.isEmpty) {
@@ -606,6 +638,7 @@ class _DocumentGroupState extends ConsumerState<DocumentGroup> {
     final titleStatus =
         titleReview != null || concept?.containsKey('faculty_confirmed') == true
         ? TitleReviewStatus(
+            state: titleReview?['state']?.toString(),
             label:
                 '${titleReview?['status_label'] ?? (concept?['faculty_confirmed'] == true ? 'Title accepted' : 'Awaiting title review')}',
             accepted: titleReview != null
@@ -670,7 +703,8 @@ class _DocumentGroupState extends ConsumerState<DocumentGroup> {
                   for (final entry in entries)
                     ShadTab(
                       value: '${entry['key']}',
-                      child: Text(
+                      child: _fileTabLabel(
+                        entry,
                         simpleConceptTabs
                             ? 'Concept ${'${entry['key']}'.split(':').first.replaceFirst('c', '')}'
                             : widget.projectContext && widget.showConceptContext

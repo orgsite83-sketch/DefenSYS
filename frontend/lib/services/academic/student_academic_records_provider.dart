@@ -5,12 +5,33 @@ import 'package:http/http.dart' as http;
 import '../../config/api_config.dart';
 import '../network/authenticated_client.dart';
 import '../app/data_refresh_provider.dart';
+import '../auth/auth_provider.dart';
 
 final studentAcademicRecordsProvider =
     NotifierProvider<
       StudentAcademicRecordsNotifier,
       StudentAcademicRecordsState
     >(StudentAcademicRecordsNotifier.new);
+
+// Separate state prevents the PIT workspace from reusing an Admin directory.
+final pitLeadStudentAcademicRecordsProvider =
+    NotifierProvider<
+      StudentAcademicRecordsNotifier,
+      StudentAcademicRecordsState
+    >(PitLeadStudentAcademicRecordsNotifier.new);
+
+class PitLeadStudentAcademicRecordsNotifier
+    extends StudentAcademicRecordsNotifier {
+  @override
+  StudentAcademicRecordsState build() {
+    ref.watch(authProvider.select((auth) => auth.user?['id']));
+    _requestRevision++;
+    return const StudentAcademicRecordsState();
+  }
+
+  @override
+  String get baseUrl => '${ApiConfig.usersUrl}/pit-lead/academic-records';
+}
 
 class StudentAcademicRecordsState {
   final bool isLoading;
@@ -96,7 +117,7 @@ class StudentAcademicRecordsState {
 class StudentAcademicRecordsNotifier
     extends Notifier<StudentAcademicRecordsState> {
   int _requestRevision = 0;
-  static final String baseUrl = ApiConfig.studentRecordsUrl;
+  String get baseUrl => ApiConfig.studentRecordsUrl;
 
   @override
   StudentAcademicRecordsState build() {

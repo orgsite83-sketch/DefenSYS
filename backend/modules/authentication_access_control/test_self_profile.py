@@ -96,13 +96,14 @@ class SelfProfileTests(APITestCase):
         self.assertEqual(self.user.password, self.password_hash)
 
     def test_media_uploads_and_removal_do_not_require_contact_password(self):
-        gif = (b'GIF89a\x01\x00\x01\x00\x00\x00\x00!\xf9\x04'
-               b'\x01\x0a\x00\x01\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02'
-               b'\x02L\x01\x00;')
+        import io
+        from PIL import Image
+        buffer = io.BytesIO()
+        Image.new('RGBA', (600, 200)).save(buffer, format='PNG')
         with tempfile.TemporaryDirectory() as directory, override_settings(MEDIA_ROOT=directory):
             for field in ('avatar', 'e_signature'):
                 with self.subTest(field=field):
-                    image = SimpleUploadedFile('profile.png', gif, content_type='image/png')
+                    image = SimpleUploadedFile('profile.png', buffer.getvalue(), content_type='image/png')
                     response = self.client.patch('/api/me/', {field: image}, format='multipart')
                     self.assertEqual(response.status_code, 200)
                     self.user.refresh_from_db()

@@ -13,8 +13,10 @@ class GradingWorkspaceTabs extends StatelessWidget {
     required this.shared,
     required this.value,
     required this.onChanged,
+    this.outcome = true,
   });
   final bool shared;
+  final bool outcome;
   final GradingWorkspaceView value;
   final ValueChanged<GradingWorkspaceView> onChanged;
 
@@ -24,7 +26,7 @@ class GradingWorkspaceTabs extends StatelessWidget {
     final tabs = [
       GradingWorkspaceView.evaluation,
       if (shared) GradingWorkspaceView.sharedSystems,
-      GradingWorkspaceView.outcome,
+      if (outcome) GradingWorkspaceView.outcome,
     ];
     return LayoutBuilder(
       builder: (context, constraints) => ShadTheme(

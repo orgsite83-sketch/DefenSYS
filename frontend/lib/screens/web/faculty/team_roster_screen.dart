@@ -10,6 +10,8 @@ import 'package:go_router/go_router.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../navigation/admin_route_paths.dart';
 import '../../../services/academic/team_roster_service.dart';
+import '../../../services/academic/student_team_tasks_provider.dart';
+import '../../../services/unsaved_changes_provider.dart';
 import '../../../theme/defensys_tokens.dart';
 import '../../../utils/csv_file_io.dart';
 import '../../../utils/export/team_roster_excel_generator.dart';
@@ -28,6 +30,7 @@ Future<bool?> openTeamRoster(
   String? section,
   String? event,
   bool instructor = false,
+  String? action,
 }) {
   String path = '';
   try {
@@ -44,6 +47,7 @@ Future<bool?> openTeamRoster(
       if (year != null) 'year': year,
       if (section != null) 'section': section,
       if (event != null) 'event': event,
+      if (action != null) 'action': action,
     },
   ).toString();
   try {
@@ -57,6 +61,7 @@ Future<bool?> openTeamRoster(
             initialSection: section,
             initialEvent: event,
             instructor: instructor,
+            initialAction: action,
           ),
         ),
       ),
@@ -76,9 +81,11 @@ class TeamRosterScreen extends ConsumerStatefulWidget {
     this.initialSection,
     this.initialEvent,
     this.instructor = false,
+    this.initialAction,
   });
   final String? initialYear, initialSection, initialEvent;
   final bool instructor;
+  final String? initialAction;
   @override
   ConsumerState<TeamRosterScreen> createState() => _TeamRosterScreenState();
 }
@@ -86,7 +93,13 @@ class TeamRosterScreen extends ConsumerStatefulWidget {
 class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
   Map<String, dynamic>? data, review;
   String? year, section, action, error, message, fileName;
-  String selected = 'current', source = 'current', method = 'alphabetical';
+  String selected = 'current', source = 'current', method = 'random';
+  String? preparingEvent;
+  bool eventsView = false;
+  bool _allowPop = false;
+  final reviewedLeaders = <String, int>{};
+  late final UnsavedChangesNotifier _draftGuard;
+  late final UnsavedChangesSaveDraftNotifier _saveDraftGuard;
   int groupSize = 4, requestVersion = 0;
   int generationStep = 1;
   List<int> generationStudents = [];
@@ -125,6 +138,8 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
   @override
   void initState() {
     super.initState();
+    _draftGuard = ref.read(unsavedChangesProvider.notifier);
+    _saveDraftGuard = ref.read(unsavedChangesSaveDraftProvider.notifier);
     year = widget.initialYear;
     section = widget.initialSection;
     _dropSubscription = setupDropzoneListener(
@@ -154,6 +169,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
 
   @override
   void dispose() {
+    releaseUnsavedChangesAfterFrame(_draftGuard, _saveDraftGuard);
     _validationVersion++;
     _validationTimer?.cancel();
     requestVersion++;
@@ -184,11 +200,21 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
               orElse: () => rosters.first,
             ),
           );
+          eventsView = selected != 'current';
         }
         if (!rosters.any((r) => keyFor(r) == selected)) {
           selected = 'current';
         }
       });
+      if (initial &&
+          widget.initialAction == 'generate' &&
+          result['can_generate'] == true &&
+          section != null &&
+          rosters.isNotEmpty) {
+        selected = 'current';
+        eventsView = false;
+        begin('generate');
+      }
     } catch (e) {
       if (mounted && version == requestVersion) {
         setState(() => error = '$e'.replaceFirst('Exception: ', ''));
@@ -223,6 +249,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
             (existingProject(team).isEmpty ? 'new' : 'continue');
 
   void begin(String next, {int? teamId}) {
+    _draftGuard.setDirty(true);
     _validationVersion++;
     _validationTimer?.cancel();
     setState(() {
@@ -231,12 +258,14 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
       importFilter = 'all';
       action = next;
       review = null;
+      reviewedLeaders.clear();
       error = null;
       message = null;
       missingOnly = false;
       if (next == 'generate') {
-        generationStep = 1;
-        generationStudents = [];
+        generationStudents = (data?['enrolled_student_ids'] as List? ?? [])
+            .cast<int>();
+        generationStep = generationStudents.isEmpty ? 1 : 2;
       }
       source = keyFor(
         rosters.firstWhere(
@@ -263,6 +292,22 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
               .map((t) => t['id'] as int),
         );
     });
+  }
+
+  void cancelAction() {
+    _validationVersion++;
+    _validationTimer?.cancel();
+    setState(() {
+      action = preparingEvent == null ? null : 'newteams';
+      review = null;
+      reviewedLeaders.clear();
+      importRows = [];
+      importValidation = null;
+      importChecking = false;
+      fileName = null;
+      _importFiles.clear();
+    });
+    if (action == null) _draftGuard.setDirty(false);
   }
 
   Future<void> pick() async {
@@ -472,7 +517,14 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
     final contextKey = '$year/$section/$selected';
     final result = await ref.read(teamRosterServiceProvider).preview({
       ...target,
-      'operation': action,
+      'operation': preparingEvent != null || action == 'prepare'
+          ? 'prepare_event'
+          : action,
+      if (preparingEvent != null || action == 'prepare') ...{
+        'event_id': int.parse(preparingEvent ?? selected),
+        'choice': action == 'prepare' ? 'current' : 'replace',
+        if (action != 'prepare') 'replacement_operation': action,
+      },
       if (action == 'projects') ...{
         'team_ids': setupTeams.toList(),
         'team_modes': {for (final id in setupTeams) '$id': projectModes[id]},
@@ -494,29 +546,50 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
             contextKey != '$year/$section/$selected')) {
       return;
     }
-    setState(() => review = result);
+    setState(() {
+      review = result;
+      reviewedLeaders.clear();
+    });
   });
 
   Future<void> apply() => run(() async {
     final projects = action == 'projects';
-    final result = await ref
-        .read(teamRosterServiceProvider)
-        .apply(review!['preview_token']);
+    final preparation = review!['operation'] == 'prepare_event';
+    final preparedKey = preparingEvent ?? selected;
+    final service = ref.read(teamRosterServiceProvider);
+    final result = reviewedLeaders.isEmpty
+        ? await service.apply(review!['preview_token'])
+        : await service.applyWithLeaders(
+            review!['preview_token'],
+            reviewedLeaders,
+          );
     if (!mounted) {
       return;
     }
     changed = true;
+    _draftGuard.setDirty(false);
+    ref.invalidate(studentTeamTasksProvider);
     setState(() {
       review = null;
       action = null;
       importRows = [];
       fileName = null;
       _importFiles.clear();
+      reviewedLeaders.clear();
+      preparingEvent = null;
+      message =
+          'Teams saved. Refresh the roster if its latest details do not load.';
+      if (preparation) {
+        selected = preparedKey;
+        eventsView = true;
+      }
     });
     await load();
     if (mounted && error == null) {
       setState(
-        () => message = projects
+        () => message = preparation
+            ? 'Teams prepared for ${roster?['name']}. Student setup follows this event’s requirements.'
+            : projects
             ? selected == 'current'
                   ? 'Project choices saved for upcoming events. Saved event rosters are preserved.'
                   : 'Project choices saved. ${result['requested_count']} team leaders have details to confirm.'
@@ -538,6 +611,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
       'source_event_id': int.parse(selected),
     });
     if (!mounted) return;
+    _draftGuard.setDirty(true);
     setState(() {
       selected = 'current';
       action = 'reuse';
@@ -615,14 +689,65 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
     }
   }
 
-  void back() {
-    if (context.canPop()) {
-      context.pop(changed);
-    } else {
-      context.go(
-        widget.instructor ? '/faculty/deliverables' : '/faculty/student-teams',
-      );
-    }
+  Future<bool> discardDraft() async {
+    if (busy) return false;
+    if (action == null && review == null) return true;
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => DefensysShadcnScope(
+        maroonActions: true,
+        child: ShadDialog(
+          title: const Text('Discard this team draft?'),
+          description: const Text('Your current teams remain saved.'),
+          actions: [
+            ShadButton.outline(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Keep editing'),
+            ),
+            ShadButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Discard draft'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (discard != true || !mounted) return false;
+    _validationVersion++;
+    _validationTimer?.cancel();
+    _draftGuard.setDirty(false);
+    return true;
+  }
+
+  Future<void> showRoster({required bool events, String id = 'current'}) async {
+    if (!await discardDraft() || !mounted) return;
+    setState(() {
+      eventsView = events;
+      selected = id;
+      action = null;
+      review = null;
+      preparingEvent = null;
+      error = null;
+      message = null;
+      missingOnly = false;
+    });
+  }
+
+  Future<void> back() async {
+    if (!await discardDraft() || !mounted) return;
+    setState(() => _allowPop = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (context.canPop()) {
+        context.pop(changed);
+      } else {
+        context.go(
+          widget.instructor
+              ? '/faculty/deliverables'
+              : '/faculty/student-teams',
+        );
+      }
+    });
   }
 
   Widget secondary(
@@ -665,83 +790,309 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
     ),
   );
 
-  Widget rosterList() => panel(
+  bool canPrepare(Map<String, dynamic> event) =>
+      event['can_prepare'] as bool? ??
+      (event['locked'] != true &&
+          event['source'] == 'current' &&
+          event['needs_selection'] != true);
+
+  Widget viewTabs() => Padding(
+    padding: const EdgeInsets.only(bottom: 20),
+    child: Wrap(
+      spacing: 8,
+      children: [
+        if (!eventsView)
+          ShadButton(
+            key: const ValueKey('roster-current-tab'),
+            enabled: !busy,
+            onPressed: () => showRoster(events: false),
+            child: const Text('Current teams'),
+          )
+        else
+          ShadButton.ghost(
+            key: const ValueKey('roster-current-tab'),
+            enabled: !busy,
+            onPressed: () => showRoster(events: false),
+            child: const Text('Current teams'),
+          ),
+        if (eventsView)
+          ShadButton(
+            key: const ValueKey('roster-events-tab'),
+            enabled: !busy,
+            onPressed: () => showRoster(events: true),
+            child: const Text('Events'),
+          )
+        else
+          ShadButton.ghost(
+            key: const ValueKey('roster-events-tab'),
+            enabled: !busy,
+            onPressed: () => showRoster(events: true),
+            child: const Text('Events'),
+          ),
+      ],
+    ),
+  );
+
+  Widget eventsList() => panel(
     Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          'Rosters · $section',
-          style: TextStyle(
-            fontSize: 12,
-            color: DefensysTokens.textSecondaryOf(context),
-          ),
+        const Text(
+          'Section events',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
-        for (final r in rosters)
+        if (rosters.length == 1)
+          const Text('No events are configured for this PIT year yet.'),
+        for (final event in rosters.where((r) => r['id'] != null))
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
-            child: Semantics(
-              selected: selected == keyFor(r),
-              child: Material(
-                color: selected == keyFor(r)
-                    ? DefensysTokens.panelOf(context)
-                    : Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
-                  side: BorderSide(
-                    color: selected == keyFor(r)
-                        ? DefensysTokens.borderOf(context)
-                        : Colors.transparent,
-                  ),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: busy
-                      ? null
-                      : () => setState(() {
-                          selected = keyFor(r);
-                          action = null;
-                          review = null;
-                          missingOnly = false;
-                          error = null;
-                          message = null;
-                        }),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 13,
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 16,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${event['name']}',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${r['name']}',
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          selected == keyFor(r)
-                              ? '${r['team_count']} teams'
-                              : '${r['status']}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: DefensysTokens.textSecondaryOf(context),
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 4),
+                    Text(
+                      event['completed'] == true
+                          ? 'Completed · ${event['team_count']} saved teams'
+                          : event['locked'] == true
+                          ? 'Saved roster · ${event['team_count']} teams'
+                          : canPrepare(event)
+                          ? 'Upcoming · Team choice needed'
+                          : '${event['status']}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: DefensysTokens.textSecondaryOf(context),
+                      ),
                     ),
-                  ),
+                  ],
                 ),
-              ),
+                if (canPrepare(event))
+                  ShadButton(
+                    enabled: !busy,
+                    onPressed: () {
+                      setState(() {
+                        selected = keyFor(event);
+                        preparingEvent = null;
+                      });
+                      begin('prepare');
+                    },
+                    child: const Text('Prepare event'),
+                  )
+                else
+                  secondary(
+                    'View saved teams',
+                    Icons.groups_outlined,
+                    () => showRoster(events: true, id: keyFor(event)),
+                  ),
+              ],
             ),
           ),
       ],
     ),
-    padding: const EdgeInsets.all(12),
   );
+
+  Widget preparationChoice() {
+    final current = rosters.where((r) => keyFor(r) == 'current').firstOrNull;
+    final hasTeams = _maps(current?['teams']).isNotEmpty;
+    return panel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${roster?['name']} · $section',
+            style: TextStyle(
+              fontSize: 12,
+              color: DefensysTokens.textSecondaryOf(context),
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Which teams will join this event?',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 12),
+          if (hasTeams)
+            Text(
+              '${current?['team_count']} current teams · ${current?['student_count']} students',
+            ),
+          if (!hasTeams)
+            const Text('Create current section teams to prepare this event.'),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              if (hasTeams)
+                ShadButton(
+                  enabled: !busy,
+                  onPressed: preview,
+                  child: const Text('Use current teams'),
+                ),
+              secondary(
+                hasTeams ? 'Create different teams' : 'Create teams',
+                Icons.group_add_outlined,
+                () {
+                  setState(() {
+                    preparingEvent = selected;
+                    selected = 'current';
+                    action = 'newteams';
+                  });
+                },
+              ),
+              secondary('Cancel', Icons.close, () => showRoster(events: true)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget newTeamsChoice() => panel(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Create different teams',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '$section · ${rosters.where((r) => keyFor(r) == preparingEvent).firstOrNull?['name']}',
+        ),
+        const SizedBox(height: 20),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            ShadButton(
+              enabled: !busy,
+              onPressed: () => begin('import'),
+              child: const Text('Import teams'),
+            ),
+            if (data?['can_generate'] == true)
+              secondary(
+                'Class list & randomize',
+                Icons.shuffle,
+                () => begin('generate'),
+              ),
+            secondary('Cancel', Icons.close, () => showRoster(events: true)),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget preparationReview() => panel(
+    Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Review event teams',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '${review!['target']} · $section · ${review!['team_count']} teams',
+        ),
+        const SizedBox(height: 16),
+        WorkflowNotice(
+          title: review!['choice'] == 'replace'
+              ? 'Save current teams and prepare this event'
+              : 'Use current section teams',
+          message:
+              '${review!['choice'] == 'replace' ? 'These become your current section teams. ' : ''}Opening student setup saves this event’s roster. Earlier event teams and records are preserved.',
+        ),
+        if (review!['concept_enabled'] == true)
+          Text(
+            'Leaders complete the configured concept requirements (${review!['required_count']} proposals where applicable).',
+            style: const TextStyle(fontSize: 12),
+          ),
+        if ((review!['omitted_student_count'] as num? ?? 0) > 0)
+          Text(
+            '${review!['omitted_student_count']} enrolled students are outside these teams. Review the full list before saving.',
+          ),
+        for (final summary in _maps(review!['section_summaries']))
+          TeamImportSharedDetails(summary: summary),
+        const SizedBox(height: 16),
+        teamTable(_maps(review!['teams']), preview: true),
+        if (action == 'generate') leaderChoices(),
+        const SizedBox(height: 12),
+        if ((review!['affected_events'] as List? ?? []).isNotEmpty)
+          Text(
+            'Events using these teams: ${(review!['affected_events'] as List).join(', ')}.',
+            style: const TextStyle(fontSize: 12),
+          ),
+        if ((review!['preserved_events'] as List? ?? []).isNotEmpty)
+          Text(
+            'Saved event rosters preserved: ${(review!['preserved_events'] as List).join(', ')}.',
+            style: const TextStyle(fontSize: 12),
+          ),
+        const SizedBox(height: 20),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            secondary(
+              'Back',
+              Icons.arrow_back,
+              () => setState(() => review = null),
+            ),
+            ShadButton(
+              enabled: !busy,
+              onPressed: apply,
+              child: Text('${review!['confirmation']}'),
+            ),
+          ],
+        ),
+        if ((review!['section_assignment_count'] as num? ?? 0) > 0)
+          WorkflowNotice(
+            title: 'Assign unsectioned students',
+            message:
+                '${review!['section_assignment_count']} enrolled students will be assigned to $section when these teams are saved.',
+          ),
+      ],
+    ),
+  );
+
+  Widget leaderChoices() {
+    final rows = _maps(review?['teams']);
+    return Column(
+      children: [
+        const SizedBox(height: 16),
+        for (var i = 0; i < rows.length; i++)
+          WorkflowSelect(
+            people: {for (final p in _maps(rows[i]['members'])) '${p['id']}': p},
+            label: 'Leader for ${rows[i]['display_name'] ?? rows[i]['name']}',
+            value: '${reviewedLeaders['$i'] ?? rows[i]['leader_id']}',
+            options: {
+              for (final member in _maps(rows[i]['members']))
+                '${member['id']}': '${member['name']}',
+            },
+            enabled: !busy,
+            searchable: false,
+            onChanged: (value) => setState(() {
+              reviewedLeaders['$i'] = int.parse(value);
+              final row = (review!['teams'] as List)[i] as Map;
+              row['leader_id'] = int.parse(value);
+              row['leader_name'] = _maps(
+                row['members'],
+              ).firstWhere((m) => '${m['id']}' == value)['name'];
+            }),
+          ),
+      ],
+    );
+  }
 
   Widget rosterHeading() => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -753,7 +1104,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Text(
-            '${roster?['name']}',
+            selected == 'current' ? 'Current teams' : '${roster?['name']}',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
           ),
           ShadTooltip(
@@ -851,6 +1202,8 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
       triggerLabel: 'Import teams',
       triggerIcon: LucideIcons.chevronDown,
       primary: true,
+      triggerBackgroundColor: DefensysTokens.maroon,
+      triggerForegroundColor: Colors.white,
       wrapLabel: true,
       enabled: !busy,
       items: [
@@ -874,30 +1227,63 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
     runSpacing: 8,
     children:
         [
-              if (selected != 'current' && teams.isNotEmpty)
-                secondary('Use as Current roster', Icons.link, useAsCurrent),
-              if (!locked) ...[
-                secondary(
-                  'Copy as new teams',
-                  Icons.copy_outlined,
-                  () => begin('copy'),
-                  enabled: rosters.length > 1,
+              if (selected != 'current' &&
+                  roster != null &&
+                  canPrepare(roster!))
+                ShadButton(
+                  enabled: !busy,
+                  onPressed: () => begin('prepare'),
+                  child: const Text('Prepare event'),
                 ),
+              if (selected == 'current' && !eventsView) ...[
                 importMenu(),
                 if (data?['can_generate'] == true)
                   secondary(
-                    'Generate teams',
-                    Icons.groups_outlined,
+                    'Class list & randomize',
+                    Icons.shuffle,
                     () => begin('generate'),
                   ),
               ],
-              if (roster?['can_request_setup'] == true)
-                secondary(
-                  'Project setup',
-                  Icons.assignment_outlined,
-                  () => begin('projects'),
-                ),
               exportMenu(),
+              DefensysActionMenu(
+                label: 'Roster management',
+                triggerLabel: 'Manage',
+                triggerIcon: LucideIcons.ellipsis,
+                enabled: !busy,
+                items: [
+                  if (selected != 'current' && !locked) ...[
+                    DefensysMenuItem(
+                      label: 'Import teams',
+                      icon: LucideIcons.upload,
+                      onPressed: () => begin('import'),
+                    ),
+                    if (data?['can_generate'] == true)
+                      DefensysMenuItem(
+                        label: 'Class list & randomize',
+                        icon: LucideIcons.shuffle,
+                        onPressed: () => begin('generate'),
+                      ),
+                  ],
+                  if (!locked && rosters.length > 1)
+                    DefensysMenuItem(
+                      label: 'Copy as new teams',
+                      icon: LucideIcons.copy,
+                      onPressed: () => begin('copy'),
+                    ),
+                  if (selected != 'current' && teams.isNotEmpty)
+                    DefensysMenuItem(
+                      label: 'Use as Current roster',
+                      icon: LucideIcons.link,
+                      onPressed: useAsCurrent,
+                    ),
+                  if (roster?['can_request_setup'] == true)
+                    DefensysMenuItem(
+                      label: 'Project setup',
+                      icon: LucideIcons.clipboardList,
+                      onPressed: () => begin('projects'),
+                    ),
+                ],
+              ),
             ]
             .map(
               (button) => buttonWidth == null
@@ -912,31 +1298,35 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         rosterHeading(),
-        Wrap(
-          spacing: 12,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Text(
-              '${roster?['ready_count']} of ${roster?['team_count']} teams ready to export',
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-            if (teams.any((t) => t['ready'] != true))
-              ShadButton.ghost(
-                height: 0,
-                onPressed: busy
-                    ? null
-                    : () => setState(() => missingOnly = !missingOnly),
-                child: Flexible(
-                  child: Text(
-                    missingOnly ? 'Show all teams' : 'View missing details',
-                    textAlign: TextAlign.center,
-                  ),
+        if (selected != 'current')
+          Wrap(
+            spacing: 12,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                '${roster?['ready_count']} of ${roster?['team_count']} teams ready to export',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-          ],
-        ),
-        if (teams.any((t) => t['ready'] != true))
+              if (teams.any((t) => t['ready'] != true))
+                ShadButton.ghost(
+                  height: 0,
+                  onPressed: busy
+                      ? null
+                      : () => setState(() => missingOnly = !missingOnly),
+                  child: Flexible(
+                    child: Text(
+                      missingOnly ? 'Show all teams' : 'View missing details',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        if (selected != 'current' && teams.any((t) => t['ready'] != true))
           Padding(
             padding: const EdgeInsets.only(top: 4, bottom: 12),
             child: Text(
@@ -986,18 +1376,21 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                     options: years,
                     enabled: !busy,
                     searchable: false,
-                    onChanged: (value) {
+                    onChanged: (value) async {
+                      if (!await discardDraft() || !mounted) return;
                       setState(() {
                         year = value;
                         section = null;
                         action = null;
                         review = null;
+                        preparingEvent = null;
+                        selected = 'current';
                       });
                       load();
                     },
                   ),
                 ),
-              if (sections.isNotEmpty)
+              if (sections.length > 1)
                 SizedBox(
                   width: constraints.maxWidth < 500
                       ? constraints.maxWidth
@@ -1008,11 +1401,14 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                     options: sections,
                     enabled: !busy && sections.length > 1,
                     searchable: false,
-                    onChanged: (value) {
+                    onChanged: (value) async {
+                      if (!await discardDraft() || !mounted) return;
                       setState(() {
                         section = value;
                         action = null;
                         review = null;
+                        preparingEvent = null;
+                        selected = 'current';
                       });
                       load();
                     },
@@ -1020,7 +1416,10 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                 ),
             ],
           ),
-          if (roster != null && action == null && review == null)
+          if (roster != null &&
+              action == null &&
+              review == null &&
+              (!eventsView || selected != 'current'))
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: rosterActions(
@@ -1042,7 +1441,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
           child: Text(
             missingOnly
                 ? 'All teams have completed their details.'
-                : 'No teams in this roster yet. Copy, import or generate teams to begin.',
+                : 'No teams yet. Import a team list or group the class list.',
             textAlign: TextAlign.center,
             style: TextStyle(color: DefensysTokens.textSecondaryOf(context)),
           ),
@@ -1066,10 +1465,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                   children: [
                     Expanded(
                       flex: 3,
-                      child: Text(
-                        'Team / project',
-                        style: TextStyle(fontSize: 12),
-                      ),
+                      child: Text('Team', style: TextStyle(fontSize: 12)),
                     ),
                     Expanded(
                       flex: 2,
@@ -1102,7 +1498,18 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                       ? Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Expanded(flex: 3, child: teamInfo(t, preview)),
+                            Expanded(
+                              flex: 3,
+                              child: selected == 'current' && !preview
+                                  ? Text(
+                                      '${t['name']}',
+                                      style: const TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    )
+                                  : teamInfo(t, preview),
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               flex: 2,
@@ -1123,7 +1530,16 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                       : Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            teamInfo(t, preview),
+                            if (selected == 'current' && !preview)
+                              Text(
+                                '${t['name']}',
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              )
+                            else
+                              teamInfo(t, preview),
                             const SizedBox(height: 6),
                             Text(
                               'Leader: ${t['leader_name']} · ${_maps(t['members']).length} members',
@@ -1132,6 +1548,18 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                           ],
                         ),
                   children: [
+                    if (!preview && selected == 'current')
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            '${t['project_title'] ?? ''}'.trim().isEmpty
+                                ? 'Project setup pending'
+                                : '${t['project_title']}',
+                          ),
+                        ),
+                      ),
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Wrap(
@@ -1146,6 +1574,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                       ),
                     ),
                     if (!preview &&
+                        selected != 'current' &&
                         roster?['can_request_setup'] == true &&
                         t['project_locked'] != true)
                       Align(
@@ -1454,7 +1883,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
           year: year!,
           section: section!,
           onBusyChanged: (value) => setState(() => busy = value),
-          onCancel: () => setState(() => action = null),
+          onCancel: cancelAction,
           onConfirmed: (ids) => setState(() {
             generationStudents = ids;
             generationStep = 2;
@@ -1705,14 +2134,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                       generationStudents = [];
                     }),
                   ),
-                secondary(
-                  'Cancel',
-                  Icons.close,
-                  () => setState(() {
-                    action = null;
-                    review = null;
-                  }),
-                ),
+                secondary('Cancel', Icons.close, cancelAction),
               ],
             ),
             ShadButton(
@@ -1868,7 +2290,9 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
     ),
   );
 
-  Widget reviewPanel() => action == 'projects'
+  Widget reviewPanel() => review?['operation'] == 'prepare_event'
+      ? preparationReview()
+      : action == 'projects'
       ? projectReviewPanel()
       : panel(
           Column(
@@ -1960,6 +2384,7 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
               for (final summary in _maps(review!['section_summaries']))
                 TeamImportSharedDetails(summary: summary),
               teamTable(_maps(review!['teams']), preview: true),
+              if (action == 'generate') leaderChoices(),
               const SizedBox(height: 20),
               if (error != null)
                 WorkflowNotice(
@@ -1983,7 +2408,12 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
                     onPressed: apply,
                     child: Flexible(
                       child: Text(
-                        busy ? 'Applying…' : '${review!['confirmation']}',
+                        busy
+                            ? 'Applying…'
+                            : selected == 'current' &&
+                                  (action == 'import' || action == 'generate')
+                            ? 'Save current teams'
+                            : '${review!['confirmation']}',
                         textAlign: TextAlign.center,
                       ),
                     ),
@@ -1995,161 +2425,175 @@ class _TeamRosterScreenState extends ConsumerState<TeamRosterScreen> {
         );
 
   @override
-  Widget build(BuildContext context) => DefensysShadcnScope(
-    child: TeamImportStickyReview(
-      anchor: _reviewAnchor,
-      toolbar: importToolbar(),
-      enabled: action == 'import' && review == null && importRows.isNotEmpty,
-      child: PopScope(
-        canPop: !busy,
-        child: ColoredBox(
-          color: DefensysTokens.backgroundOf(context),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  spacing: 14,
-                  runSpacing: 14,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Team roster',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w600,
-                            color: DefensysTokens.textPrimaryOf(context),
+  Widget build(BuildContext context) => PopScope(
+    canPop: _allowPop || (!busy && action == null && review == null),
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && !busy) back();
+    },
+    child: DefensysShadcnScope(
+      maroonActions: true,
+      neutralActionText: true,
+      child: TeamImportStickyReview(
+        anchor: _reviewAnchor,
+        toolbar: importToolbar(),
+        enabled: action == 'import' && review == null && importRows.isNotEmpty,
+        child: PopScope(
+          canPop: !busy,
+          child: ColoredBox(
+            color: DefensysTokens.backgroundOf(context),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    spacing: 14,
+                    runSpacing: 14,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Team roster',
+                            style: TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w600,
+                              color: DefensysTokens.textPrimaryOf(context),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${section ?? 'Choose a section'} · ${year ?? 'PIT'}',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: DefensysTokens.textSecondaryOf(context),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${section ?? 'Choose a section'} · ${year ?? 'PIT'}',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: DefensysTokens.textSecondaryOf(context),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                    secondary('Back to PIT Teams', Icons.arrow_back, back),
-                  ],
-                ),
-                const SizedBox(height: 22),
-                if (error != null && action != 'import')
-                  WorkflowNotice(
-                    title: 'Unable to complete this action',
-                    message: error!,
-                    error: true,
+                        ],
+                      ),
+                      secondary('Back to PIT Teams', Icons.arrow_back, back),
+                    ],
                   ),
-                if (error != null && data != null)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: secondary('Refresh roster', Icons.refresh, () {
-                        setState(() {
-                          action = null;
-                          review = null;
-                        });
-                        load();
-                      }),
+                  const SizedBox(height: 22),
+                  if (error != null && action != 'import')
+                    WorkflowNotice(
+                      title: 'Unable to complete this action',
+                      message: error!,
+                      error: true,
                     ),
-                  ),
-                if (message != null)
-                  WorkflowNotice(title: 'Roster updated', message: message!),
-                if (data == null) ...[
-                  if (busy)
-                    const Padding(
-                      padding: EdgeInsets.all(40),
-                      child: Center(child: CircularProgressIndicator()),
+                  if (error != null && data != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: secondary('Refresh roster', Icons.refresh, () {
+                          setState(() {
+                            action = null;
+                            review = null;
+                          });
+                          load();
+                        }),
+                      ),
                     ),
-                  if (!busy) secondary('Try again', Icons.refresh, load),
-                ] else ...[
-                  rosterToolbar(),
-                  if (busy)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 14),
-                      child: LinearProgressIndicator(),
-                    ),
-                  if (section == null || rosters.isEmpty)
-                    emptySections()
-                  else
-                    LayoutBuilder(
-                      builder: (context, constraints) {
-                        final body = review != null
-                            ? reviewPanel()
-                            : action == 'generate' && generationStep == 1
-                            ? prepareGeneration()
-                            : action != null
-                            ? configure()
-                            : browse();
-                        final content = action == 'generate'
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  WorkflowStepProgress(
-                                    currentStep: review != null
-                                        ? 3
-                                        : generationStep,
-                                    labels: const [
-                                      'Import & confirm students',
-                                      'Choose grouping',
-                                      'Review & apply teams',
-                                    ],
-                                    compactLabels: const [
-                                      'Students',
-                                      'Grouping',
-                                      'Review',
-                                    ],
-                                  ),
-                                  const SizedBox(height: 16),
-                                  body,
-                                ],
-                              )
-                            : body;
-                        if (constraints.maxWidth < 820) {
+                  if (message != null)
+                    WorkflowNotice(title: 'Roster updated', message: message!),
+                  if (data == null) ...[
+                    if (busy)
+                      const Padding(
+                        padding: EdgeInsets.all(40),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (!busy) secondary('Try again', Icons.refresh, load),
+                  ] else ...[
+                    viewTabs(),
+                    rosterToolbar(),
+                    if (busy)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 14),
+                        child: LinearProgressIndicator(),
+                      ),
+                    if (section == null || rosters.isEmpty)
+                      emptySections()
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final body = review != null
+                              ? reviewPanel()
+                              : action == 'prepare'
+                              ? preparationChoice()
+                              : action == 'newteams'
+                              ? newTeamsChoice()
+                              : action == 'generate' && generationStep == 1
+                              ? prepareGeneration()
+                              : action != null
+                              ? configure()
+                              : eventsView && selected == 'current'
+                              ? eventsList()
+                              : browse();
+                          final content = action == 'generate'
+                              ? Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    WorkflowStepProgress(
+                                      currentStep: review != null
+                                          ? 3
+                                          : generationStep,
+                                      labels: const [
+                                        'Class list',
+                                        'Choose grouping',
+                                        'Review & apply teams',
+                                      ],
+                                      compactLabels: const [
+                                        'Students',
+                                        'Grouping',
+                                        'Review',
+                                      ],
+                                    ),
+                                    const SizedBox(height: 16),
+                                    body,
+                                  ],
+                                )
+                              : body;
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              WorkflowSelect(
-                                label: 'Roster',
-                                value: selected,
-                                options: {
-                                  for (final r in rosters)
-                                    keyFor(r): '${r['name']}',
-                                },
-                                searchable: false,
-                                enabled: !busy && rosters.length > 1,
-                                onChanged: (value) => setState(() {
-                                  selected = value;
-                                  action = null;
-                                  review = null;
-                                  missingOnly = false;
-                                  error = null;
-                                  message = null;
-                                }),
-                              ),
+                              if (!eventsView &&
+                                  action == null &&
+                                  rosters.any(
+                                    (r) => r['id'] != null && canPrepare(r),
+                                  )) ...[
+                                panel(
+                                  Wrap(
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    spacing: 12,
+                                    runSpacing: 10,
+                                    children: [
+                                      const Text(
+                                        'Choose teams when you prepare an upcoming event.',
+                                      ),
+                                      secondary(
+                                        'Prepare an event',
+                                        Icons.event_outlined,
+                                        () => showRoster(events: true),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                              ],
                               content,
                             ],
                           );
-                        }
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            SizedBox(width: 220, child: rosterList()),
-                            const SizedBox(width: 20),
-                            Expanded(child: content),
-                          ],
-                        );
-                      },
-                    ),
+                        },
+                      ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -2214,6 +2658,7 @@ class _RosterDetailsDialogState extends ConsumerState<_RosterDetailsDialog> {
 
   @override
   Widget build(BuildContext context) => DefensysShadcnScope(
+    maroonActions: true,
     child: ShadDialog(
       title: const Text('Correct team details'),
       description: Text('${widget.team['name']} · ${widget.target['section']}'),

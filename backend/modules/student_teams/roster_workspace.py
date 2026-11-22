@@ -94,6 +94,8 @@ def scope(user, data, *, allow_empty_section=False):
         year = text(user.pit_lead_year)
     if not section:
         section = next((c['section'] for c in available if c['year_level'] == year), '')
+    from academic_period_management.section_naming import resolve_section
+    section = resolve_section(section, term.pk, year)
     require_roster_scope(user, term, year, section, workspace, allow_empty_section=allow_empty_section)
     return term, year, section, available
 
@@ -196,6 +198,7 @@ def team_rows(term, year, section, event=None):
         confirmed = (bool(own.confirmed_at) if own else bool(not team.roster_identity and event_in_use(event, section) and not team.setup_pending)) if event else (
             bool(detail.confirmed_at) if detail else not team.setup_pending)
         result.append({'id': team.pk, 'name': detail.name if detail else team.name,
+            'needs_name': team.setup_pending,
             'leader_id': team.leader_id, 'leader_name': team.leader.get_full_name() or team.leader.username,
             'members': [{'id': m.student_id, 'username': m.student.username,
                 'name': m.student.get_full_name() or m.student.username, 'is_leader': m.student_id == team.leader_id} for m in members],
@@ -242,6 +245,10 @@ def roster_payload(term, year, section, event=None):
     return {'id': event.pk if event else None, 'name': event.event_name if event else 'Current roster',
         'source': resolved.get('source', 'current'), 'revision': resolved.get('revision'),
         'locked': locked, 'completed': bool(event and event.is_officially_complete),
+        'can_prepare': bool(event and not locked and resolved.get('source', 'current') == 'current'
+            and not resolved.get('needs_selection')),
+        'preparation_status': 'completed' if event and event.is_officially_complete else
+            'protected' if locked else 'custom' if resolved.get('source') == 'custom' else 'unprepared',
         'needs_selection': resolved.get('needs_selection', False), 'teams': rows,
         'team_count': len(rows), 'student_count': len({m['id'] for t in rows for m in t['members']}),
         'ready_count': sum(t['ready'] for t in rows),
@@ -263,6 +270,9 @@ def context(user, data):
     can_generate = is_institutional_staff(user) and instructor_sections(user, term, year).filter(section=section).exists()
     return {'semester_id': term.pk, 'semester': str(term), 'year_level': year, 'section': section or None,
         'scope_options': available, 'can_generate': can_generate,
+        'enrolled_student_ids': list(StudentAcademicRecord.objects.filter(semester=term, year_level=year,
+            section=section, student__role='student', student__is_active=True).order_by('student_id')
+            .values_list('student_id', flat=True)) if section else [],
         'student_options': [
             {'username': record.student.username, 'name': record.student.get_full_name(),
              'section': record.section}
@@ -332,6 +342,8 @@ def validate_rows(term, year, section, rows, event, *, allow_unassigned=False, e
 
 def imported_rows(term, year, section, raw):
     from .bulk_import import resolve_user_by_full_name
+    from academic_period_management.section_naming import SectionResolver
+    section_resolver = SectionResolver(term.pk)
     if not isinstance(raw, list) or not 0 < len(raw) <= 500:
         raise ValidationError('Upload between 1 and 500 teams.')
     rows = []
@@ -354,7 +366,7 @@ def imported_rows(term, year, section, raw):
         if error or not leader:
             raise ValidationError(error or 'Choose a valid team leader.')
         rows.append({'name': text(row.get('team_name') or row.get('name')), 'member_ids': ids,
-            'leader_id': leader.pk, 'section': text(row.get('section') or section),
+            'leader_id': leader.pk, 'section': section_resolver.resolve(row.get('section') or section, year),
             'project_title': text(row.get('project_title')), 'source_event_id': None, 'source_team_id': None,
             'group_key': text(row.get('group_key')) or f'import/{len(rows)}'})
     return rows
@@ -479,6 +491,9 @@ def prepare_projects(user, data, term, year, section, event):
 def prepare(user, data):
     term, year, section, _ = scope(user, data)
     event = event_for(term, year, data.get('event_id'))
+    if data.get('operation') == 'prepare_event':
+        from . import event_preparation
+        return event_preparation.preview(user, data, term, year, section, event)
     if data.get('operation') == 'projects':
         return prepare_projects(user, data, term, year, section, event)
     if event and event_in_use(event, section):
@@ -571,7 +586,7 @@ def prepare(user, data):
     preview_rows = [{**r, 'display_name': r['name'] or f'Unnamed team {index}',
         'needs_name': not bool(r['name']), 'needs_project': not bool(r['project_title']), 'leader_name': people[r['leader_id']].get_full_name() or people[r['leader_id']].username,
         'members': [{'id': i, 'name': people[i].get_full_name() or people[i].username,
-            'username': people[i].username} for i in r['member_ids']]} for index, r in enumerate(rows, 1)]
+            'username': people[i].username, 'avatar': people[i].avatar.url if people[i].avatar else None} for i in r['member_ids']]} for index, r in enumerate(rows, 1)]
     from .import_review import section_import_summaries
     summaries = section_import_summaries(data['teams'], [], term, import_section=section,
         year=year, user=user) if operation == 'import' else []
@@ -623,7 +638,7 @@ def audit(request, action, target, values):
 
 
 @transaction.atomic
-def apply(request, token):
+def apply(request, token, *, leader_overrides=None):
     try:
         state = signing.loads(token, salt=SALT, max_age=3600)
     except (signing.BadSignature, TypeError) as exc:
@@ -636,7 +651,8 @@ def apply(request, token):
     list(instructor_sections(request.user, term, year).filter(section=section).select_for_update())
     require_roster_scope(request.user, term, year, section, state['data'].get('workspace'))
     receipt_key = sha256(token.encode()).hexdigest()
-    project_setup = state['data']['operation'] == 'projects' and state['data'].get('event_id')
+    event_preparation = state['data']['operation'] == 'prepare_event'
+    project_setup = event_preparation or state['data']['operation'] == 'projects' and state['data'].get('event_id')
     action = 'teams.roster_setup_open' if project_setup else 'teams.roster_replace'
     previous = SystemAuditLog.objects.filter(actor=request.user, action=action,
         new_values__preview_id=receipt_key).first()
@@ -653,6 +669,20 @@ def apply(request, token):
         require_roster_enrollment(ids, term, lock=True)
     if state['fingerprint'] != fingerprint(term, year, section):
         raise ValidationError('Roster, enrollment, projects or event activity changed. Review the replacement again.')
+    if event_preparation:
+        from . import event_preparation as preparation_service
+        return preparation_service.apply(request, state,
+            term, year, section, event, receipt_key, leader_overrides)
+    if leader_overrides:
+        if state['data']['operation'] != 'generate' or not isinstance(leader_overrides, dict):
+            raise ValidationError('Only generated teams can choose reviewed leaders.')
+        if not set(leader_overrides) <= {str(i) for i in range(len(state['rows']))}:
+            raise ValidationError('Choose leaders from the reviewed teams.')
+        for index, leader in leader_overrides.items():
+            row = state['rows'][int(index)]
+            if type(leader) is not int or leader not in row['member_ids']:
+                raise ValidationError('Each leader must belong to the reviewed team.')
+            row['leader_id'] = leader
     if project_setup:
         return apply_event_projects(request, state, term, year, section, event, receipt_key)
     if state['data']['operation'] == 'projects':
@@ -812,7 +842,11 @@ def apply_event_projects(request, state, term, year, section, event, receipt_key
         if mode == 'new':
             detail.source_event = None
             detail.source_team = None
-        detail.opened_at, detail.confirmed_at = timezone.now(), None
+        preserve = state['data'].get('preserve_confirmed') and (original['confirmed'] or
+            team.pk in state['data'].get('confirmed_team_ids', [])) and not team.setup_pending and (
+            event.concept_config.get('enabled') or mode == 'continue' and original['project_complete'])
+        detail.opened_at = timezone.now()
+        detail.confirmed_at = (detail.confirmed_at or timezone.now()) if preserve else None
         detail.revision += 1
         detail.save()
         from .current_identity import activate_details
@@ -834,6 +868,9 @@ def apply_event_projects(request, state, term, year, section, event, receipt_key
                     current.save(update_fields=['policy_snapshot', 'concepts'])
     result = {'requested_count': len(selected), 'section': section, 'team_ids': list(selected),
         'event_id': event.pk, 'team_modes': state['data']['team_modes'], 'preview_id': receipt_key, 'operation': 'projects'}
+    result.update(state.get('preparation_result', {}))
+    if state.get('preparation_result'):
+        result['event_roster_revision'] = PITEventRoster.objects.get(event=event, section=section).revision
     audit(request, 'teams.roster_setup_open', event, result)
     return result
 

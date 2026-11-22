@@ -1,0 +1,195 @@
+<style>
+  #pit-roster-concept {
+    color-scheme: light dark;
+    --pit-bg: light-dark(#ffffff, #161618);
+    --pit-surface: light-dark(#f7f7f8, #202023);
+    --pit-text: light-dark(#252529, #efeff1);
+    --pit-muted: light-dark(#65656e, #b5b5bd);
+    --pit-border: light-dark(#e5e5e9, #38383e);
+    --pit-action: light-dark(#7c2635, #b84f60);
+    --pit-on-action: #ffffff;
+    --pit-focus: light-dark(#8c3443, #e493a1);
+    background: var(--pit-bg);
+    color: var(--pit-text);
+    font: 14px/1.5 Inter, Arial, sans-serif;
+    border: 1px solid var(--pit-border);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+  }
+  #pit-roster-concept * { box-sizing: border-box; }
+  #pit-roster-concept [hidden] { display: none !important; }
+  #pit-roster-concept h1, #pit-roster-concept h2, #pit-roster-concept p { margin: 0; }
+  #pit-roster-concept h1 { font-size: 23px; font-weight: 500; line-height: 1.3; }
+  #pit-roster-concept h2 { font-size: 17px; font-weight: 500; }
+  #pit-roster-concept .p-top { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 15px 24px; border-bottom: 1px solid var(--pit-border); padding-right: 104px; }
+  #pit-roster-concept .p-brand { color: var(--pit-action); font-weight: 500; letter-spacing: .02em; }
+  #pit-roster-concept .p-muted { color: var(--pit-muted); }
+  #pit-roster-concept .p-small { font-size: 12px; }
+  #pit-roster-concept .p-main { padding: 25px; min-height: 510px; }
+  #pit-roster-concept .p-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  #pit-roster-concept .p-between { justify-content: space-between; }
+  #pit-roster-concept .p-stack { display: grid; gap: 18px; }
+  #pit-roster-concept .p-title { display: grid; gap: 5px; }
+  #pit-roster-concept .p-rule { height: 1px; background: var(--pit-border); margin: 20px 0; }
+  #pit-roster-concept .p-btn { appearance: none; font: inherit; font-weight: 500; border: 1px solid var(--pit-border); border-radius: 6px; background: var(--pit-bg); color: var(--pit-text); padding: 8px 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px; text-decoration: none; }
+  #pit-roster-concept .p-btn:hover { background: var(--pit-surface); }
+  #pit-roster-concept .p-btn:focus-visible, #pit-roster-concept input:focus-visible, #pit-roster-concept select:focus-visible, #pit-roster-concept summary:focus-visible { outline: 2px solid var(--pit-focus); outline-offset: 3px; }
+  #pit-roster-concept .p-primary { background: var(--pit-action); color: var(--pit-on-action); border-color: var(--pit-action); }
+  #pit-roster-concept .p-primary:hover { background: var(--pit-action); filter: brightness(1.08); }
+  #pit-roster-concept .p-quiet { border-color: transparent; background: transparent; }
+  #pit-roster-concept .p-tabs { display: flex; flex-wrap: wrap; gap: 20px; border-bottom: 1px solid var(--pit-border); margin: 23px 0 20px; }
+  #pit-roster-concept .p-tab { font: inherit; color: var(--pit-muted); background: transparent; border: 0; border-bottom: 2px solid transparent; padding: 0 0 11px; cursor: pointer; }
+  #pit-roster-concept .p-tab[aria-pressed=true] { color: var(--pit-action); border-bottom-color: var(--pit-action); font-weight: 500; }
+  #pit-roster-concept .p-count { color: var(--pit-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  #pit-roster-concept .p-table { width: 100%; border-collapse: collapse; text-align: left; }
+  #pit-roster-concept .p-table th { color: var(--pit-muted); font-weight: 400; font-size: 12px; background: var(--pit-surface); }
+  #pit-roster-concept .p-table th, #pit-roster-concept .p-table td { padding: var(--pit-row-padding, 13px) 12px; border-bottom: 1px solid var(--pit-border); vertical-align: top; }
+  #pit-roster-concept .p-table td:first-child { width: 29%; }
+  #pit-roster-concept .p-table td:nth-child(2) { width: 29%; }
+  #pit-roster-concept .p-team-link { font: inherit; font-weight: 500; color: var(--pit-text); background: none; border: none; padding: 0; text-align: left; text-decoration: underline; text-decoration-color: var(--pit-border); text-underline-offset: 4px; cursor: pointer; }
+  #pit-roster-concept .p-member-list { margin-top: 6px; display: grid; gap: 3px; color: var(--pit-muted); font-size: 12px; }
+  #pit-roster-concept .p-tag { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--pit-border); border-radius: 5px; padding: 3px 7px; font-size: 12px; color: var(--pit-muted); }
+  #pit-roster-concept .p-note { border-left: 3px solid var(--pit-action); padding: 10px 13px; background: var(--pit-surface); display: grid; gap: 4px; }
+  #pit-roster-concept .p-file { display: flex; align-items: center; flex-wrap: wrap; gap: 14px; padding: 23px; border: 1px dashed var(--pit-border); border-radius: 8px; }
+  #pit-roster-concept .p-file-icon { padding: 13px; background: var(--pit-surface); border-radius: 6px; display: flex; }
+  #pit-roster-concept .p-file-text { flex: 1; min-width: 140px; }
+  #pit-roster-concept .p-steps { display: flex; gap: 10px; flex-wrap: wrap; color: var(--pit-muted); font-size: 12px; margin-bottom: 22px; }
+  #pit-roster-concept .p-step-active { color: var(--pit-action); font-weight: 500; }
+  #pit-roster-concept label { display: grid; gap: 6px; min-width: 0; }
+  #pit-roster-concept input, #pit-roster-concept select { width: 100%; min-width: 0; border: 1px solid var(--pit-border); border-radius: 6px; background: var(--pit-bg); color: var(--pit-text); padding: 8px 10px; font: inherit; }
+  #pit-roster-concept .p-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  #pit-roster-concept .p-detail { display: grid; gap: 13px; padding: 16px 0; border-bottom: 1px solid var(--pit-border); }
+  #pit-roster-concept .p-detail:last-child { border-bottom: 0; }
+  #pit-roster-concept .p-preview { max-width: 100%; white-space: pre-wrap; font: 12px/1.7 Inter, Arial, sans-serif; margin: 0; padding: 15px; background: var(--pit-surface); }
+  @media(max-width: 580px) {
+    #pit-roster-concept .p-main { padding: 17px; }
+    #pit-roster-concept .p-top { padding-left: 17px; }
+    #pit-roster-concept .p-fields { grid-template-columns: 1fr; }
+    #pit-roster-concept .p-table th, #pit-roster-concept .p-table td { padding-left: 6px; padding-right: 6px; }
+    #pit-roster-concept .p-table { font-size: 12px; }
+    #pit-roster-concept .p-table select { font-size: 12px; padding: 7px 3px; }
+    #pit-roster-concept .p-project-col { display: none; }
+  }
+  @media(pointer:coarse) { #pit-roster-concept .p-btn, #pit-roster-concept .p-tab, #pit-roster-concept .p-team-link { min-height: 44px; } #pit-roster-concept input, #pit-roster-concept select { font-size: 16px; } }
+</style>
+<div id="pit-roster-concept" aria-label="Simplified PIT team roster concept">
+  <div class="p-top"><span class="p-brand">DefenSYS</span><span class="p-muted p-small">PIT / 1st Year / BSIT-1A</span></div>
+  <main class="p-main">
+    <div class="p-row p-between">
+      <div class="p-title"><h1>BSIT-1A teams</h1><p class="p-muted p-small">1st Year PIT · Assigned instructor</p></div>
+      <span class="p-tag">Interactive concept · sample data</span>
+    </div>
+    <div class="p-tabs" aria-label="Roster views">
+      <button type="button" class="p-tab" data-view="teams" aria-pressed="true">Section teams</button>
+      <button type="button" class="p-tab" data-view="events" aria-pressed="false">Event teams</button>
+    </div>
+    <div id="pit-roster-content"></div>
+    <div id="pit-roster-announcement" class="p-small p-muted" aria-live="polite"></div>
+  </main>
+</div>
+<script>
+(() => {
+  const root = document.getElementById('pit-roster-concept');
+  const content = root.querySelector('#pit-roster-content');
+  const announcement = root.querySelector('#pit-roster-announcement');
+  const names = ['Ana Cruz','Ben Reyes','Carla Santos','Diego Lim','Ella Ramos','Felix Tan','Gia Flores','Hugo Garcia','Iris Lopez','Jules Mendoza','Kira Aquino','Luis Torres','Mia Dizon','Noah Ong','Olive Bautista','Paolo Diaz'];
+  const original = [0,1,2].map(i => ({ name: `Team ${String(i + 1).padStart(2,'0')}`, members: names.slice(i*4,i*4+4), leader: names[i*4], project: ['Campus queue tracker','Classroom inventory','Student attendance'][i] }));
+  const copy = value => JSON.parse(JSON.stringify(value));
+  const validScreens = ['teams','events','import','review','group','detail','history','export'];
+  const design = { members: false, projects: false, spacing: 'Comfortable' };
+  let state = { screen: 'teams', saved: false, file: false, target: 'section', method: 'Alphabetical', size: 4, detailIndex: 0, exportReturn: 'teams', draft: null, teams: copy(original) };
+  const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const icon = name => `<i data-lucide="${name}" aria-hidden="true"></i>`;
+  const button = (label, action, primary = false, symbol = '') => `<button type="button" class="p-btn${primary ? ' p-primary' : ''}" data-action="${action}">${symbol ? icon(symbol) : ''}${label}</button>`;
+  function persist() {
+    if (!window.openai?.setWidgetState) return;
+    window.openai.setWidgetState({modelContent: {concept:'PIT import-first roster', screen:state.screen, target:state.target, sampleSaved:state.saved, showMembers:design.members, showProjects:design.projects}, privateContent:{version:1, state, design}}).catch(() => {});
+  }
+  function restore(snapshot) {
+    const saved = snapshot?.privateContent;
+    if (saved?.version === 1 && validScreens.includes(saved.state?.screen) && Array.isArray(saved.state.teams) && saved.state.teams.length <= 16) {
+      state = {...state, ...saved.state};
+      Object.assign(design, saved.design || {});
+    }
+  }
+  function table(teams, editable = false) {
+    return `<table class="p-table"><thead><tr><th scope="col">Team</th><th scope="col">Leader</th><th scope="col">Members</th>${design.projects ? '<th scope="col" class="p-project-col">Project</th>' : ''}</tr></thead><tbody>${teams.map((team,i) => `<tr><td>${editable || state.screen === 'history' ? esc(team.name) : `<button class="p-team-link" type="button" data-team="${i}">${esc(team.name)}</button>`}</td><td>${editable ? `<select aria-label="Leader for ${esc(team.name)}" data-leader="${i}">${team.members.map(member => `<option${member === team.leader ? ' selected' : ''}>${esc(member)}</option>`).join('')}</select>` : esc(team.leader)}</td><td>${team.members.length} students${design.members || editable ? `<div class="p-member-list">${team.members.map(member => `<span>${esc(member)}</span>`).join('')}</div>` : ''}</td>${design.projects ? `<td class="p-project-col">${esc(team.project || 'Pending')}</td>` : ''}</tr>`).join('')}</tbody></table>`;
+  }
+  function targetLabel() { return state.target === 'event' ? 'PIT Presentation only' : 'Section teams'; }
+  function impact() {
+    return `<div class="p-note"><span>${state.target === 'event' ? 'Only PIT Presentation will use these teams.' : `Replace ${state.teams.length} section teams with ${state.draft.length} teams for upcoming events.`}</span><span class="p-small p-muted">${state.target === 'event' ? 'Section teams and PIT Expo stay unchanged.' : 'PIT Presentation will use these teams. PIT Expo keeps its 3 saved teams.'}</span></div>`;
+  }
+  function render() {
+    root.style.setProperty('--pit-row-padding', design.spacing === 'Compact' ? '9px' : '13px');
+    root.querySelectorAll('[data-view]').forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.view === (['events','history'].includes(state.screen) || state.target === 'event' && ['import','review','group'].includes(state.screen) ? 'events' : 'teams'))));
+    let html = '';
+    if (state.screen === 'teams') {
+      html = `<div class="p-stack"><div class="p-row p-between"><span class="p-count">${state.teams.length} teams · ${state.teams.reduce((n,t) => n+t.members.length,0)} students</span><div class="p-row">${button('Auto-group','group',false,'shuffle')}${button('Export','export',false,'download')}${button('Import teams','import',true,'upload')}</div></div>${table(state.teams)}<span class="p-muted p-small">Project details can be completed after teams are saved.</span></div>`;
+    } else if (state.screen === 'import') {
+      html = `<div class="p-stack"><div class="p-steps"><span class="p-step-active">1 · Import</span><span>→</span><span>2 · Review</span><span>→</span><span>3 · Save</span></div><div class="p-title"><h2>Import teams</h2><p class="p-muted p-small">BSIT-1A · ${targetLabel()}</p></div><div class="p-file"><div class="p-file-icon">${icon('file-spreadsheet')}</div><div class="p-file-text"><p>${state.file ? 'bsit-1a-teams.xlsx' : 'Team spreadsheet'}</p><p class="p-muted p-small">${state.file ? '4 teams · 16 students · Sample file selected' : 'Excel or CSV · Team, leader and members'}</p></div>${button(state.file ? 'Review teams' : 'Use sample spreadsheet', state.file ? 'review-import' : 'select-file', true)}</div><div>${button('Cancel', 'cancel')}</div></div>`;
+    } else if (state.screen === 'review') {
+      html = `<div class="p-stack"><div class="p-steps"><span>1 · Import</span><span>→</span><span class="p-step-active">2 · Review</span><span>→</span><span>3 · Save</span></div><div class="p-row p-between"><h2>Review teams</h2><span class="p-count">${state.draft.length} teams · ${state.draft.reduce((n,t)=>n+t.members.length,0)} students · No conflicts</span></div>${table(state.draft,true)}${impact()}<div class="p-row p-between">${button('Back','back-draft')}${button('Save teams','save',true,'check')}</div></div>`;
+    } else if (state.screen === 'group') {
+      html = `<div class="p-stack"><div class="p-title"><h2>Auto-group students</h2><p class="p-muted p-small">BSIT-1A · 16 enrolled students · ${targetLabel()}</p></div><div class="p-fields"><label>Students per team<select id="pit-group-size">${[2,3,4].map(n=>`<option value="${n}"${n===state.size?' selected':''}>${n} students</option>`).join('')}</select></label><label>Grouping<select id="pit-group-method"><option${state.method==='Alphabetical'?' selected':''}>Alphabetical</option><option${state.method==='Random'?' selected':''}>Random</option></select></label></div><div class="p-row p-between">${button('Cancel','cancel')}${button('Preview teams','generate',true)}</div></div>`;
+    } else if (state.screen === 'events') {
+      html = `<div class="p-stack"><h2>Teams used by each event</h2><div class="p-detail"><div class="p-row p-between"><div class="p-title"><span>PIT Presentation</span><span class="p-muted p-small">Upcoming · ${state.eventTeams ? `${state.eventTeams.length} event-specific teams` : `Uses section teams (${state.teams.length})`}</span></div>${button('Use different teams','event-import')}</div></div><div class="p-detail"><div class="p-row p-between"><div class="p-title"><span>PIT Expo</span><span class="p-muted p-small">Saved event · 3 teams · Membership locked</span></div>${button('View saved teams','history',false,'lock-keyhole')}</div></div></div>`;
+    } else if (state.screen === 'history') {
+      html = `<div class="p-stack"><div class="p-row p-between"><div class="p-title"><h2>PIT Expo teams</h2><span class="p-muted p-small">Saved event · Membership locked</span></div>${button('Back to events','events')}</div>${table(original)}<p class="p-muted p-small">These teams retain their event submissions, schedules and grades.</p></div>`;
+    } else if (state.screen === 'detail') {
+      const team = state.teams[state.detailIndex] || state.teams[0];
+      html = `<div class="p-stack"><div class="p-row p-between"><h2>${esc(team.name)}</h2>${button('Back to teams','teams')}</div><div class="p-fields"><div class="p-title"><span class="p-muted p-small">Leader</span><span>${esc(team.leader)}</span></div><div class="p-title"><span class="p-muted p-small">Project</span><span>${esc(team.project || 'Awaiting student setup')}</span></div></div><div class="p-rule"></div><h2>Members</h2>${team.members.map(member=>`<div class="p-row">${icon('user-round')}<span>${esc(member)}</span>${member===team.leader?'<span class="p-tag">Leader</span>':''}</div>`).join('')}</div>`;
+    } else if (state.screen === 'export') {
+      html = `<div class="p-stack"><div class="p-row p-between"><h2>Roster export preview</h2>${button('Back to teams','teams')}</div><pre class="p-preview">${esc('Team,Leader,Members\n'+state.teams.map(t=>[t.name,t.leader,t.members.join(' / ')].join(',')).join('\n'))}</pre></div>`;
+    }
+    content.innerHTML = html;
+    if (globalThis.lucide) globalThis.lucide.createIcons({attrs:{width:16,height:16}});
+  }
+  function sampleDraft() {
+    return [0,1,2,3].map(i => ({name:`Team ${String(i+1).padStart(2,'0')}`, members:names.slice(i*4,i*4+4), leader:names[i*4], project:''}));
+  }
+  root.addEventListener('click', event => {
+    const tab = event.target.closest('[data-view]');
+    const team = event.target.closest('[data-team]');
+    const action = event.target.closest('[data-action]')?.dataset.action;
+    if (!tab && !team && !action) return;
+    announcement.textContent = '';
+    if (tab) { state.screen = tab.dataset.view; state.target='section'; }
+    else if (team) { state.detailIndex=Number(team.dataset.team); state.screen='detail'; }
+    else if (action === 'import' || action === 'event-import') { state.screen='import'; state.file=false; state.target=action==='event-import'?'event':'section'; state.source='import'; }
+    else if (action === 'select-file') { state.file=true; announcement.textContent='Sample spreadsheet selected.'; }
+    else if (action === 'review-import') { state.draft=sampleDraft(); state.screen='review'; state.source='import'; }
+    else if (action === 'group') { state.screen='group'; state.target='section'; state.source='group'; }
+    else if (action === 'generate') {
+      const students = names.slice().sort();
+      if (state.method==='Random') for(let i=students.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[students[i],students[j]]=[students[j],students[i]];}
+      const count=Math.ceil(students.length/state.size), base=Math.floor(students.length/count), remainder=students.length%count;
+      let offset=0;
+      state.draft=Array.from({length:count},(_,i)=>{const members=students.slice(offset,offset+base+(i<remainder?1:0));offset+=members.length;return{name:`Team ${String(i+1).padStart(2,'0')}`,members,leader:members[0],project:''};});
+      state.screen='review'; state.source='group';
+    }
+    else if (action === 'save') {
+      if(state.target==='event'){state.eventTeams=copy(state.draft);state.screen='events';announcement.textContent=`Preview saved · ${state.eventTeams.length} teams for PIT Presentation.`;}
+      else {state.teams=copy(state.draft);state.saved=true;state.screen='teams';announcement.textContent=`Preview saved · ${state.teams.length} section teams. PIT Expo keeps its saved teams.`;}
+    }
+    else if (action === 'back-draft') state.screen=state.source==='group'?'group':'import';
+    else if (action === 'cancel') state.screen=state.target==='event'?'events':'teams';
+    else if (['teams','events','history','export'].includes(action)) {state.screen=action;state.target='section';}
+    render(); persist();
+  });
+  root.addEventListener('change', event => {
+    if(event.target.dataset.leader !== undefined) state.draft[Number(event.target.dataset.leader)].leader=event.target.value;
+    if(event.target.id==='pit-group-size') state.size=Number(event.target.value);
+    if(event.target.id==='pit-group-method') state.method=event.target.value;
+    persist();
+  });
+  restore(window.openai?.widgetState);
+  render();
+  window.addEventListener('openai:set_globals', event => { if(event.detail?.globals?.widgetState){restore(event.detail.globals.widgetState);render();} });
+  if(globalThis.Tweak){
+    const tweak = new Tweak({container:root,onChange:()=>{render();persist();}});
+    tweak.addToggle(design,'members',{label:'Show member names in list'});
+    tweak.addToggle(design,'projects',{label:'Show project column'});
+    tweak.addSelect(design,'spacing',{label:'Row spacing',options:['Comfortable','Compact']});
+  }
+})();
+</script>

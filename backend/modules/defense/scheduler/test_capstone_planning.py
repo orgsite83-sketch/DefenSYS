@@ -148,6 +148,37 @@ class CapstoneWorkspaceTests(APITestCase):
         self.assertFalse(scheduled['can_schedule'])
         self.assertFalse(scheduled['include_in_scheduler'])
 
+    def test_selected_subset_leaves_omitted_endorsed_team_available_for_later(self):
+        omitted = self.make_team(1, self.adviser)
+        self.assertEqual(self.save_people([self.team, omitted]).status_code, 200)
+        assignment = CapstonePeopleAssignment.objects.get(team=omitted)
+        revision = assignment.revision
+
+        preview = self.client.post(self.url + 'generate-plan/', self.inputs(), format='json')
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual([slot['team_id'] for slot in preview.data['slots']], [self.team.pk])
+        confirmed = self.client.post(self.url + 'confirm-plan/', {
+            'planning_mode': 'adviser_auto', 'preview_token': preview.data['preview_token'],
+            'idempotency_key': str(uuid4()),
+        }, format='json')
+        self.assertEqual(confirmed.status_code, 201, confirmed.data)
+        self.assertEqual(list(DefenseSchedule.objects.values_list('team_id', flat=True)), [self.team.pk])
+
+        context = self.client.get(self.url + 'capstone-workspace/')
+        row = next(team for team in context.data['teams'] if team['id'] == omitted.pk)
+        readiness = row['stage_readiness'][str(self.stage.pk)]
+        self.assertTrue(readiness['endorsed'])
+        self.assertTrue(readiness['can_schedule'])
+        assignment.refresh_from_db()
+        self.assertEqual(assignment.revision, revision)
+        self.assertEqual(set(assignment.members.values_list('user_id', flat=True)),
+                         {person.pk for person in self.people[:4]})
+
+        later = self.client.post(self.url + 'generate-plan/',
+            self.inputs(team_ids=[omitted.pk]), format='json')
+        self.assertEqual(later.status_code, 200, later.data)
+        self.assertEqual([slot['team_id'] for slot in later.data['slots']], [omitted.pk])
+
     def test_redefense_timing_respects_completed_batch_on_the_requested_date(self):
         from django.utils import timezone
         from grading.grades.models import TeamGrade

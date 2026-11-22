@@ -131,7 +131,7 @@ Team SafeCity,Smart City IoT Infrastructure & Asset Sentinel,,,Carlos Bautista
 
       expect(result.rows[0]['team_name'], 'Team SkyLedger');
       expect(result.rows[0]['project_title'], 'Alumni Career Tracker');
-      expect(result.rows[0]['section'], 'BSIT 4A');
+      expect(result.rows[0]['section'], 'BSIT-4A');
       expect(result.rows[0]['adviser_name'], 'Ricardo Fontanilla');
       expect(result.rows[0]['member_ids'], [
         'Marcus Villar',
@@ -143,7 +143,7 @@ Team SafeCity,Smart City IoT Infrastructure & Asset Sentinel,,,Carlos Bautista
 
       expect(result.rows[1]['team_name'], 'Team BioPulse');
       expect(result.rows[1]['project_title'], 'AI-Powered Patient Vital Triage & Disease Predictor');
-      expect(result.rows[1]['section'], 'BSIT 4A');
+      expect(result.rows[1]['section'], 'BSIT-4A');
       expect(result.rows[1]['adviser_name'], 'Ricardo Fontanilla');
       expect(result.rows[1]['member_ids'], [
         'Ryan Torres',
@@ -154,7 +154,7 @@ Team SafeCity,Smart City IoT Infrastructure & Asset Sentinel,,,Carlos Bautista
 
       expect(result.rows[2]['team_name'], 'Team SafeCity');
       expect(result.rows[2]['project_title'], 'Smart City IoT Infrastructure & Asset Sentinel');
-      expect(result.rows[2]['section'], 'BSIT 4A');
+      expect(result.rows[2]['section'], 'BSIT-4A');
       expect(result.rows[2]['adviser_name'], 'Ricardo Fontanilla');
       expect(result.rows[2]['member_ids'], [
         'Carlos Bautista',
@@ -791,7 +791,7 @@ BSIT 4A,Prof. Alex Santos,CyberShield,Campus Security Platform,Jasmine Morales
 
       expect(result.rows[0]['team_name'], 'ByteForce');
       expect(result.rows[0]['project_title'], 'AI Traffic Monitoring');
-      expect(result.rows[0]['section'], 'BSIT 4A');
+      expect(result.rows[0]['section'], 'BSIT-4A');
       expect(result.rows[0]['adviser_name'], 'Prof. Alex Santos');
       expect(result.rows[0]['member_ids'], [
         'Juan Dela Cruz',
@@ -803,7 +803,7 @@ BSIT 4A,Prof. Alex Santos,CyberShield,Campus Security Platform,Jasmine Morales
 
       expect(result.rows[1]['team_name'], 'CyberShield');
       expect(result.rows[1]['project_title'], 'Campus Security Platform');
-      expect(result.rows[1]['section'], 'BSIT 4A');
+      expect(result.rows[1]['section'], 'BSIT-4A');
       expect(result.rows[1]['adviser_name'], 'Prof. Alex Santos');
       expect(result.rows[1]['member_ids'], [
         'David Aquino',

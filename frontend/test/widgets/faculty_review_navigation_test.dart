@@ -6,6 +6,7 @@ import 'package:defensys/theme/app_theme.dart';
 import 'package:defensys/widgets/repository/deliverable_file_widgets.dart';
 import 'package:defensys/widgets/repository/deliverable_review_navigation.dart';
 import 'package:defensys/widgets/repository/document_group.dart';
+import 'package:defensys/widgets/repository/workflow_tab_label.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -73,6 +74,59 @@ class _Reviews extends CapstoneDeliverablesNotifier {
 
 void main() {
   setUpAll(() => loadPreviewFonts(force: true));
+
+  for (final dark in [false, true]) {
+    testWidgets(
+      'file tabs distinguish accepted, pending, correction and missing files, dark=$dark',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 1000));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final item = _group('PAPER', count: 4);
+        final files = (item['submission'] as Map)['files'] as List;
+        (files[0] as Map)['status'] = 'accepted';
+        (files[2] as Map)['status'] = 'rejected';
+        (files[3] as Map)['is_current'] = false;
+        await pumpDefensysWidget(
+          tester,
+          SingleChildScrollView(
+            child: FacultyRequirementsPane(
+              items: [item],
+              buildRequirement: (item) => DocumentGroup(
+                teamId: 8,
+                stageLabel: 'Concept Selection',
+                item: item,
+                focused: true,
+              ),
+            ),
+          ),
+          overrides: authTestOverrides(),
+          theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
+        );
+        await tester.tap(find.byKey(const ValueKey('requirement-link-PAPER')));
+        await tester.pumpAndSettle();
+        final tabs = [
+          for (var i = 1; i <= 4; i++)
+            tester.widget<WorkflowTabLabel>(
+              find.byKey(ValueKey('file-tab-status-c$i:paper')),
+            ),
+        ];
+        expect(tabs.map((tab) => tab.state), [
+          'accepted',
+          'submitted',
+          'changes_requested',
+          'missing',
+        ]);
+        expect(find.byTooltip('File awaiting review'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await capturePreview(
+          tester,
+          find.byType(SingleChildScrollView).first,
+          'concept-file-tab-states-${dark ? 'dark' : 'light'}',
+          viewport: true,
+        );
+      },
+    );
+  }
 
   test(
     'queue entries exclude historical and missing files without hiding rejected uploads',

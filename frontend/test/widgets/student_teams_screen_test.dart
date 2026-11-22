@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:riverpod/misc.dart' show Override;
 import 'package:defensys/screens/web/admin/student_teams_screen.dart';
 import 'package:defensys/services/dashboard_provider.dart';
 import 'package:defensys/services/student_teams_provider.dart';
+import 'package:defensys/screens/web/admin/student_teams/components/student_teams_bulk_import.dart';
 
 import '../helpers/pump_app.dart';
+import '../helpers/capture_preview.dart';
 
 class _FakeStudentTeamsNotifier extends StudentTeamsNotifier {
   _FakeStudentTeamsNotifier(this.initial);
@@ -85,6 +89,8 @@ class _FakeFacultyPitLeadDashboardNotifier extends DashboardNotifier {
 }
 
 void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   Future<void> pumpTeamsScreen(
     WidgetTester tester, {
     required TeamListMode mode,
@@ -93,6 +99,7 @@ void main() {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
+    await loadPreviewFonts();
 
     await pumpDefensysWidget(
       tester,
@@ -428,7 +435,7 @@ void main() {
     expect(find.text('PIT EVENT'), findsOneWidget);
   });
 
-  testWidgets('PIT lead retains roster access when capstone window is closed', (
+  testWidgets('PIT lead imports directly when capstone window is closed', (
     tester,
   ) async {
     await pumpTeamsScreen(
@@ -454,10 +461,23 @@ void main() {
     );
 
     expect(find.text('Capstone team creation closed'), findsNothing);
-    final roster = find.widgetWithText(ShadButton, 'Team roster');
-    expect(roster, findsOneWidget);
-    expect(tester.widget<ShadButton>(roster).enabled, isTrue);
-    expect(find.text('Import teams'), findsNothing);
+    expect(find.text('Team roster'), findsNothing);
+    await tester.tap(find.text('Team options'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add team'), findsOneWidget);
+    expect(find.text('Assign instructors'), findsOneWidget);
+    expect(find.text('Refresh sections'), findsNothing);
+    expect(find.text('Prepare event'), findsNothing);
+    await capturePreview(
+      tester,
+      find.byType(StudentTeamsScreen),
+      'pit-lead-team-options',
+      viewport: true,
+    );
+    await tester.tap(find.text('Import teams'));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudentTeamsBulkImportView), findsOneWidget);
+    expect(find.text('Choose a section'), findsNothing);
   });
 
   testWidgets(

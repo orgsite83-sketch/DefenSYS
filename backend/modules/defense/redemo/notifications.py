@@ -7,6 +7,8 @@ def changed(appointment_id, actor_id, action):
     demo = ReDemoAppointment.objects.select_related('source__schedule__team').get(pk=appointment_id)
     schedule = demo.source.schedule
     targets = {(pk, 'panelist') for pk in demo.panelists.values_list('pk', flat=True)}
+    if demo.documenter_id:
+        targets.add((demo.documenter_id, 'documenter'))
     if schedule.team.adviser_id:
         targets.add((schedule.team.adviser_id, 'adviser'))
     releases = OutcomeRelease.objects.filter(control__schedule=schedule,
@@ -25,7 +27,7 @@ def changed(appointment_id, actor_id, action):
             message=f'{schedule.team.name}: {demo.scheduled_date} {demo.start_time}, {demo.room}.',
             category=NotificationCategory.DEFENSE, workspace=workspace,
             action_route={'panelist': '/panelist', 'admin': '/admin/defense-board',
-                          'student': '/student'}.get(workspace, '/faculty/defense-board'),
+                          'student': '/student', 'documenter': '/documenter'}.get(workspace, '/faculty/defense-board'),
             action_payload={'activity_type': 're_demo', 'activity_id': f'redemo:{demo.pk}',
                 're_demo_id': demo.pk, 'source_schedule_id': schedule.pk, 'team_id': schedule.team_id})
     from realtime.broadcast import notify_capstone_evaluation_flags

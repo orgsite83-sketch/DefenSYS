@@ -1,6 +1,8 @@
 import 'package:defensys/navigation/workspace_http_context.dart';
 import 'package:defensys/theme/program_colors.dart';
 import 'package:defensys/widgets/export/report_export_menu.dart';
+import 'package:defensys/widgets/export/report_catalog.dart';
+import 'package:defensys/widgets/export/report_export_configuration.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../../widgets/shadcn/defensys_action_menu.dart';
 import '../../../../widgets/shadcn/defensys_shadcn_scope.dart';
@@ -10,7 +12,7 @@ import 'components/session_evaluator_access_dialog.dart';
 import 'components/schedule_manager_dialog.dart';
 import '../grade_center/grade_correction_dialog.dart';
 import 'package:flutter/material.dart';
-import '../../../../widgets/defense/re_demo_workspace.dart';
+import '../../../../widgets/defense/re_demo_session.dart';
 import '../../../../models/defense_workflow_labels.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -347,7 +349,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
             return teamsForScope(
               schedState,
               'capstone',
-            ).any((t) => isTeamStageReady(t, label));
+            ).any((t) => isTeamReadyToSchedule(t, label));
           }, orElse: () => schedState.defenseStages.first);
           _selectedReadinessStageId = asInt(firstWithReady['id']);
         }
@@ -373,7 +375,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
             return teamsForScope(
               schedState,
               'pit',
-            ).any((t) => isTeamStageReady(t, name));
+            ).any((t) => isTeamReadyToSchedule(t, name));
           }, orElse: () => schedState.pitEvents.first);
           _selectedReadinessEventName =
               firstWithReady['event_name']?.toString() ?? '';
@@ -387,12 +389,17 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
         .where(
           (t) =>
               activeStageName.isNotEmpty &&
-              isTeamStageReady(t, activeStageName),
+              isTeamReadyToSchedule(t, activeStageName),
         )
         .toList();
     final totalReadyAcrossAllStages = scopeTeams.where((t) {
+      if (effectiveReadinessScope == 'capstone') {
+        return schedState.defenseStages.any(
+          (stage) => isTeamReadyToSchedule(t, stage['label']?.toString() ?? ''),
+        );
+      }
       final readyStage = t['ready_for_stage']?.toString() ?? '';
-      return readyStage.isNotEmpty && isTeamStageReady(t, readyStage);
+      return readyStage.isNotEmpty && isTeamReadyToSchedule(t, readyStage);
     }).length;
 
     final cp = MediaQuery.sizeOf(context).width < 600
@@ -668,23 +675,79 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
 
   Widget _buildReadinessCalloutBanner(int readyCount) {
     if (readyCount <= 0) return const SizedBox.shrink();
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          Text(
-            '$readyCount ${readyCount == 1 ? 'team' : 'teams'} ready to schedule',
-            style: DefensysTokens.subtitle.copyWith(color: _textSecondaryColor),
-          ),
-          ShadButton.link(
+    return Container(
+      key: const ValueKey('board-readiness-callout'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: _surfaceColor,
+        border: Border.all(color: _borderColor),
+        borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final summary = Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: DefensysTokens.surfaceHigherOf(context),
+                  borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+                ),
+                child: Icon(
+                  LucideIcons.calendarCheck,
+                  size: 20,
+                  color: DefensysTokens.maroonTextOf(context),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '$readyCount ${readyCount == 1 ? 'team' : 'teams'} ready to schedule',
+                      style: DefensysTokens.sectionTitle.copyWith(
+                        color: _textPrimaryColor,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Review teams and assign defense slots.',
+                      style: DefensysTokens.subtitle.copyWith(
+                        color: _textSecondaryColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+          final action = ShadButton.outline(
+            key: const ValueKey('board-readiness-action'),
             onPressed: () => ref
                 .read(defenseBoardActiveViewProvider.notifier)
                 .setView(DefenseOperationsView.readiness),
+            trailing: const Icon(LucideIcons.arrowRight, size: 16),
             child: const Text('View team status'),
-          ),
-        ],
+          );
+          // Account for larger text before placing the action beside the copy.
+          final stacked =
+              constraints.maxWidth <
+              640 * MediaQuery.textScalerOf(context).scale(1);
+          return stacked
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [summary, const SizedBox(height: 16), action],
+                )
+              : Row(
+                  children: [
+                    Expanded(child: summary),
+                    const SizedBox(width: 24),
+                    action,
+                  ],
+                );
+        },
       ),
     );
   }
@@ -719,92 +782,95 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.clamp(0.0, 440.0).toDouble();
-        return SizedBox(
-          key: const ValueKey('readiness-stage-selector'),
-          width: width,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                capstone ? 'Defense stage' : 'PIT event',
-                style: TextStyle(
-                  fontFamily: DefensysTokens.fontFamilyInter,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                  color: _textSecondaryColor,
-                ),
-              ),
-              const SizedBox(height: 6),
-              ShadSelect<String>(
-                key: ValueKey('readiness-stage-select-$scope-$selected'),
-                initialValue: selected,
-                enabled: choices.isNotEmpty && !schedState.isLoading,
-                minWidth: width,
-                maxWidth: width,
-                maxHeight: 320,
-                placeholder: Text(
-                  schedState.isLoading
-                      ? (capstone ? 'Loading stages…' : 'Loading events…')
-                      : choices.isEmpty
-                      ? (capstone
-                            ? 'No stages configured'
-                            : 'No events configured')
-                      : (capstone ? 'Select a stage' : 'Select an event'),
-                ),
-                selectedOptionBuilder: (context, value) => Tooltip(
-                  message: labelOf(choices[value]!),
-                  child: Text(
-                    labelOf(choices[value]!),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+        return Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            key: const ValueKey('readiness-stage-selector'),
+            width: width,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  capstone ? 'Defense stage' : 'PIT event',
+                  style: TextStyle(
+                    fontFamily: DefensysTokens.fontFamilyInter,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: _textSecondaryColor,
                   ),
                 ),
-                options: choices.entries
-                    .map(
-                      (entry) => ShadOption<String>(
-                        value: entry.key,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              labelOf(entry.value),
-                              style: const TextStyle(
-                                fontFamily: DefensysTokens.fontFamilyInter,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w500,
+                const SizedBox(height: 6),
+                ShadSelect<String>(
+                  key: ValueKey('readiness-stage-select-$scope-$selected'),
+                  initialValue: selected,
+                  enabled: choices.isNotEmpty && !schedState.isLoading,
+                  minWidth: width,
+                  maxWidth: width,
+                  maxHeight: 320,
+                  placeholder: Text(
+                    schedState.isLoading
+                        ? (capstone ? 'Loading stages…' : 'Loading events…')
+                        : choices.isEmpty
+                        ? (capstone
+                              ? 'No stages configured'
+                              : 'No events configured')
+                        : (capstone ? 'Select a stage' : 'Select an event'),
+                  ),
+                  selectedOptionBuilder: (context, value) => Tooltip(
+                    message: labelOf(choices[value]!),
+                    child: Text(
+                      labelOf(choices[value]!),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  options: choices.entries
+                      .map(
+                        (entry) => ShadOption<String>(
+                          value: entry.key,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                labelOf(entry.value),
+                                style: const TextStyle(
+                                  fontFamily: DefensysTokens.fontFamilyInter,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              _readinessStageSummary(
-                                schedState,
-                                scope,
-                                entry.value,
+                              const SizedBox(height: 3),
+                              Text(
+                                _readinessStageSummary(
+                                  schedState,
+                                  scope,
+                                  entry.value,
+                                ),
+                                style: TextStyle(
+                                  fontFamily: DefensysTokens.fontFamilyInter,
+                                  fontSize: 12,
+                                  color: _textSecondaryColor,
+                                ),
                               ),
-                              style: TextStyle(
-                                fontFamily: DefensysTokens.fontFamilyInter,
-                                fontSize: 12,
-                                color: _textSecondaryColor,
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (value) {
-                  final item = choices[value];
-                  if (item == null) return;
-                  setState(() {
-                    if (capstone) {
-                      _selectedReadinessStageId = asInt(item['id']);
-                    } else {
-                      _selectedReadinessEventName = labelOf(item);
-                    }
-                  });
-                },
-              ),
-            ],
+                      )
+                      .toList(),
+                  onChanged: (value) {
+                    final item = choices[value];
+                    if (item == null) return;
+                    setState(() {
+                      if (capstone) {
+                        _selectedReadinessStageId = asInt(item['id']);
+                      } else {
+                        _selectedReadinessEventName = labelOf(item);
+                      }
+                    });
+                  },
+                ),
+              ],
+            ),
           ),
         );
       },
@@ -833,7 +899,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
         )
         .toList();
     final ready = capstone
-        ? teams.where((team) => isTeamStageReady(team, label)).length
+        ? teams.where((team) => isTeamReadyToSchedule(team, label)).length
         : statuses
               .where(
                 (status) => {
@@ -1862,6 +1928,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
 
   bool _canManageSession(_SessionGroup group) {
     return group.schedules.isNotEmpty &&
+        !group.schedules.any((s) => s['activity_type'] == 're_demo') &&
         group.schedules.every(_canManageSchedule);
   }
 
@@ -2720,6 +2787,34 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
         !const ['done', 'archived'].contains(schedule['status']) &&
         schedule['grade_status'] != 'published';
     final gradeId = _asInt(schedule['grade_id']);
+    if (schedule['activity_type'] == 're_demo') {
+      return DefensysActionMenu(
+        key: ValueKey('defense-actions-${schedule['id']}'),
+        label: 'More actions for ${schedule['team_name']}',
+        items: [
+          DefensysMenuItem(
+            label: 'Review demonstrations',
+            icon: LucideIcons.listChecks,
+            onPressed: () => _openReDemo(schedule),
+          ),
+          if (canManage && schedule['can_edit'] == true)
+            DefensysMenuItem(
+              label: 'Manage schedule',
+              icon: LucideIcons.calendarClock,
+              onPressed: () async {
+                await showScheduleManager(
+                  context,
+                  schedule: schedule,
+                  scope: 'schedule',
+                );
+                if (mounted) {
+                  await ref.read(defenseBoardProvider.notifier).fetchBoard();
+                }
+              },
+            ),
+        ],
+      );
+    }
     final canReschedule = editable && schedule['can_reschedule'] != false;
     void edit(String task) =>
         showScheduleOperationsDialog(context, schedule, tab: task);
@@ -2733,12 +2828,6 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
           icon: LucideIcons.info,
           onPressed: () => _showDefenseDetailsDialog(schedule, group),
         ),
-        if ((schedule['assessment'] as Map?)?['re_demo'] is Map)
-          DefensysMenuItem(
-            label: 'Re-demo requirements & schedule',
-            icon: LucideIcons.listChecks,
-            onPressed: () => _openReDemo(schedule),
-          ),
         DefensysMenuItem(
           label: 'Review deliverables',
           icon: LucideIcons.folderCheck,
@@ -2862,6 +2951,19 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       key: ValueKey('session-actions-${group.key}'),
       schedule: anchor,
       enabled: !ref.watch(defenseBoardProvider).isSaving,
+      onExport: isAdminWorkspace(ref.read(authProvider).user)
+          ? () => showReportExportConfiguration(
+              context: context,
+              ref: ref,
+              report: ReportCatalog.find('defense-schedules')!,
+              params: {
+                'session_anchor_id': anchor['id'].toString(),
+                'semester_id': anchor['semester_id'].toString(),
+                'scope': group.scope,
+              },
+              simplified: true,
+            )
+          : null,
       onEvaluatorAccess:
           group.schedules.any(
             (s) => (s['external_evaluators'] as List? ?? []).isNotEmpty,
@@ -3368,13 +3470,22 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
     Map<String, dynamic> schedule, {
     bool scheduleNow = false,
   }) async {
-    final id = _asInt(schedule['id']);
-    if (id == null) return;
-    await showReDemoWorkspace(
-      context,
-      sourceScheduleId: id,
-      scheduleNow: scheduleNow,
+    if (scheduleNow) {
+      setState(() {
+        _schedulerScope = 'capstone';
+        _schedulerStageId = _asInt(schedule['defense_stage_id']);
+        _showScheduler = true;
+      });
+      return;
+    }
+    final demo = (schedule['assessment'] as Map?)?['re_demo'] as Map?;
+    final id = _asInt(
+      schedule['re_demo_id'] ??
+          demo?['appointment_id'] ??
+          demo?['latest_appointment_id'],
     );
+    if (id == null) return;
+    await showReDemoSessionDialog(context, appointmentId: id);
     if (!mounted) return;
     await Future.wait([
       ref.read(defenseBoardProvider.notifier).fetchBoard(),
@@ -3383,6 +3494,26 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
   }
 
   Widget _progressCell(Map<String, dynamic> schedule) {
+    if (schedule['activity_type'] == 're_demo') {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _statusChip('${schedule['display_status']}'),
+          const SizedBox(height: 6),
+          const Text(
+            'Re-demo',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          ShadButton.outline(
+            size: ShadButtonSize.sm,
+            onPressed: () => _openReDemo(schedule),
+            child: const Text('Review demonstrations'),
+          ),
+        ],
+      );
+    }
     final status = (schedule['display_status'] ?? schedule['status'] ?? '')
         .toString();
     final assessment = schedule['assessment'];

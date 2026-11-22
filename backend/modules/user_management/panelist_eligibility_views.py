@@ -45,6 +45,7 @@ class PanelistPoolView(APIView):
                 'id': person.pk, 'username': person.username,
                 'name': person.get_full_name() or person.username,
                 'is_panelist': person.is_panelist,
+                'avatar': person.avatar.url if person.avatar else None,
             } for person in faculty],
             'panelist_requests': [request_payload(item) for item in pending],
             'can_approve_panelists': is_admin_user(request.user),

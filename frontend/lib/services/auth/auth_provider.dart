@@ -16,6 +16,7 @@ import '../session/session_expired.dart';
 import '../session/session_storage.dart';
 import '../session/guest_session.dart';
 import 'jwt_utils.dart';
+import '../people/profile_photo_provider.dart';
 import 'terms_acceptance.dart';
 
 final authProvider = NotifierProvider<AuthNotifier, AuthState>(
@@ -304,6 +305,7 @@ class AuthNotifier extends Notifier<AuthState> {
 
   void updateCurrentUser(Map<String, dynamic> userData) {
     final updatedUser = Map<String, dynamic>.from(userData);
+    ref.read(profilePhotoProvider.notifier).update(updatedUser);
     state = state.copyWith(user: updatedUser);
 
     if (_sessionStorage != null) {
@@ -447,6 +449,7 @@ class AuthNotifier extends Notifier<AuthState> {
   Future<void> logout() async {
     if (_isLoggingOut) return;
     _isLoggingOut = true;
+    ref.read(profilePhotoProvider.notifier).clear();
     try {
       // The media-only cookie is scoped to /api/media/, so revoke it there.
       try {

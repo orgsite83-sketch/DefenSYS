@@ -1195,6 +1195,8 @@ class UserManagementApiTests(APITestCase):
         self.assertEqual(wrong_team.status_code, 403)
 
     def test_e_signature_upload_and_delete(self):
+        import io
+        from PIL import Image
         from django.core.files.uploadedfile import SimpleUploadedFile
         faculty = User.objects.create_user(
             username='faculty-member',
@@ -1203,12 +1205,9 @@ class UserManagementApiTests(APITestCase):
         )
         self.client.force_authenticate(user=faculty)
         
-        small_gif = (
-            b'\x47\x49\x46\x38\x39\x61\x01\x00\x01\x00\x00\x00\x00\x21\xf9\x04'
-            b'\x01\x0a\x00\x01\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02'
-            b'\x02\x4c\x01\x00\x3b'
-        )
-        sig_file = SimpleUploadedFile('sig.gif', small_gif, content_type='image/gif')
+        buffer = io.BytesIO()
+        Image.new('RGBA', (600, 200), (0, 0, 0, 0)).save(buffer, format='PNG')
+        sig_file = SimpleUploadedFile('sig.png', buffer.getvalue(), content_type='image/png')
         
         response = self.client.post(
             '/api/users/e-signature/',

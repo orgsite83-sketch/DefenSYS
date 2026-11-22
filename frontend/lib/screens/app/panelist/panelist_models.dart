@@ -15,6 +15,12 @@ class TeamMember {
 }
 
 class TeamData {
+  final String activityType;
+  final int? reDemoId;
+  final int? sourceScheduleId;
+  final Map<String, dynamic> reDemo;
+  Map<String, dynamic> reDemoDraft = {};
+  bool get isReDemo => activityType == 're_demo';
   final String name, project, defenseDate;
   final String teamId;
   final String scheduleId;
@@ -80,6 +86,10 @@ class TeamData {
   int? gradeId;
 
   TeamData({
+    this.activityType = 'defense',
+    this.reDemoId,
+    this.sourceScheduleId,
+    this.reDemo = const {},
     required this.name,
     required this.project,
     required this.defenseDate,
@@ -154,8 +164,15 @@ class TeamData {
   bool get isToday => scheduledDate == manilaToday;
   bool get usesDefenseVerdict => isCapstone || usesAutomaticOutcomes;
   bool get usesAutomaticOutcomes => outcomeRule?['automatic'] == true;
+  bool get usesDocumenterOutcome =>
+      isCapstone &&
+      ((workflowGrade?['workflow'] as Map?)?['deliberation']
+              as Map?)?['revision_mode'] ==
+          'documenter';
   bool get usesConceptWorkspace =>
       assessmentConcepts.isNotEmpty || conceptWorkflow?['enabled'] == true;
+  bool get showsOutcomeWorkspace =>
+      usesConceptWorkspace && !usesDocumenterOutcome;
   Map<String, dynamic>? get sharedReview {
     final value = gradingWorkspace['shared_review'];
     return value is Map ? Map<String, dynamic>.from(value) : null;
@@ -437,6 +454,7 @@ class TeamData {
   String get pitDecisionReviewToken =>
       conceptWorkflow?['decision_review_token']?.toString() ?? '';
   bool get panelWorkFinished {
+    if (isReDemo) return isCompleted;
     if (hasSubmissionMismatch) return false;
     if (isCompleted) return true;
     if (needsChairDecision) return false;
@@ -459,6 +477,7 @@ class TeamData {
   }
 
   bool get gradingAvailable =>
+      !isReDemo &&
       !isCompleted &&
       !isPosted &&
       !isLockedByDate &&
@@ -476,6 +495,10 @@ class TeamData {
 
   /// A selection narrows final work without changing the underlying rubric.
   void retainDraftFrom(TeamData? previous) {
+    if (isReDemo && previous?.scheduleId == scheduleId) {
+      reDemoDraft = previous!.reDemoDraft;
+      return;
+    }
     final signature = draftContext.isEmpty ? evaluationContext : draftContext;
     final previousSignature = previous == null
         ? null
@@ -503,6 +526,19 @@ class TeamData {
         (s['remarks']?.toString().trim() ?? '').isNotEmpty,
   );
   String get evaluationStatus {
+    if (isReDemo) {
+      if (isCompleted) {
+        return reDemo['verification_result'] == 'verified'
+            ? 'Verified'
+            : 'Needs work';
+      }
+      return switch (reDemo['operation_state']) {
+        'paused' => 'Interrupted',
+        'postponed' => 'Postponed',
+        'no_show' => 'No-show',
+        _ => isLockedByDate ? 'Upcoming' : 'Awaiting verification',
+      };
+    }
     if (hasSubmissionMismatch) return 'Incomplete';
     if (isCompleted) return 'Completed';
     if (isPosted) return 'Submitted';
@@ -706,6 +742,7 @@ class TeamData {
   }
 
   String get displayEvent {
+    if (isReDemo) return 'Re-demo';
     if (eventName.isNotEmpty) return eventName;
     return isCapstone ? 'Capstone Defense Session' : 'PIT Project Expo';
   }

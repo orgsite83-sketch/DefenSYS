@@ -152,11 +152,13 @@ class ManagedUserSerializer(NameQualityMixin, serializers.ModelSerializer):
             'is_documenter',
             'is_uploader',
             'e_signature',
+            'avatar',
             'facultyRoles',
             'displayRole',
             'instructor_assignments',
             'password',
         ]
+        read_only_fields = ['avatar']
         extra_kwargs = {
             'username': {'required': True},
             'email': {'required': False, 'allow_blank': True},

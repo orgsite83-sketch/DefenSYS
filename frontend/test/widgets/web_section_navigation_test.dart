@@ -683,15 +683,16 @@ void main() {
           pitLeadCohortProvider.overrideWith(_PitCohort.new),
           pitInstructorProvider.overrideWith(_PitInstructors.new),
           studentAcademicRecordsProvider.overrideWith(_Records.new),
+          pitLeadStudentAcademicRecordsProvider.overrideWith(_Records.new),
           userManagementProvider.overrideWith(_Users.new),
         ],
       );
       final router = container.read(appRouterProvider);
-      await tester.tap(find.text('Team roster'));
-      await tester.pumpAndSettle();
-      final rosterState = tester.state(find.byType(TeamRosterScreen));
-      expect(find.text('Assign instructors'), findsOneWidget);
+      expect(find.text('Team roster'), findsNothing);
+      final teamsState = tester.state(find.byType(StudentTeamsScreen));
       for (var visit = 0; visit < 2; visit++) {
+        await tester.tap(find.text('Team options'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Assign instructors'));
         await tester.pumpAndSettle();
         expect(find.byType(PitLeadCohortScreen), findsOneWidget);
@@ -719,19 +720,12 @@ void main() {
         expect(find.text('Batch Enrollment'), findsNothing);
         await tester.tap(find.text('PIT Teams').first);
         await tester.pumpAndSettle();
-        expect(router.state.uri.path, '/faculty/student-teams/roster');
-        expect(tester.state(find.byType(TeamRosterScreen)), same(rosterState));
-        expect(router.state.uri.queryParameters['year'], '3rd Year');
+        expect(router.state.uri.path, '/faculty/student-teams');
+        expect(tester.state(find.byType(StudentTeamsScreen)), same(teamsState));
       }
-      roster.sectionsAvailable = true;
-      await tester.tap(find.text('Assign instructors'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('PIT Teams').first);
-      await tester.pumpAndSettle();
-      expect(find.text('Import teams or assign instructors'), findsNothing);
-      expect(find.text('BSIT-3A · 3rd Year'), findsOneWidget);
-      expect(find.text('Import teams'), findsOneWidget);
-      expect(roster.loads, greaterThanOrEqualTo(4));
+      expect(find.text('Team options'), findsOneWidget);
+      expect(find.byType(TeamRosterScreen), findsNothing);
+      expect(roster.loads, 0);
       expect(tester.takeException(), isNull);
     },
   );
@@ -825,6 +819,7 @@ void main() {
           pitLeadCohortProvider.overrideWith(_PitCohort.new),
           pitInstructorProvider.overrideWith(_PitInstructors.new),
           studentAcademicRecordsProvider.overrideWith(_Records.new),
+          pitLeadStudentAcademicRecordsProvider.overrideWith(_Records.new),
           userManagementProvider.overrideWith(_Users.new),
         ],
       );
@@ -887,6 +882,7 @@ void main() {
             pitLeadCohortProvider.overrideWith(_PitCohort.new),
             pitInstructorProvider.overrideWith(_PitInstructors.new),
             studentAcademicRecordsProvider.overrideWith(_Records.new),
+            pitLeadStudentAcademicRecordsProvider.overrideWith(_Records.new),
             userManagementProvider.overrideWith(_Users.new),
           ],
         );
@@ -945,6 +941,7 @@ void main() {
           pitLeadCohortProvider.overrideWith(_PitCohort.new),
           pitInstructorProvider.overrideWith(_PitInstructors.new),
           studentAcademicRecordsProvider.overrideWith(_Records.new),
+          pitLeadStudentAcademicRecordsProvider.overrideWith(_Records.new),
           userManagementProvider.overrideWith(_Users.new),
         ],
       );

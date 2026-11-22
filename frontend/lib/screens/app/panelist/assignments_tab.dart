@@ -1,9 +1,10 @@
 import 'package:defensys/theme/program_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../../theme/defensys_tokens.dart';
 import '../../../widgets/shadcn/defensys_filter_chip.dart';
+import '../../../widgets/shadcn/defensys_shadcn_scope.dart';
 import 'panelist_models.dart';
 import 'widgets/panel_decision_badge.dart';
 
@@ -44,7 +45,10 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      DefensysShadcnScope(child: Builder(builder: _content));
+
+  Widget _content(BuildContext context) {
     if (widget.teams.isEmpty) {
       return _buildEmptyInitialView();
     }
@@ -63,6 +67,9 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
         continue;
       }
       if (_statusFilter == 'submitted' && !t.isPosted) {
+        continue;
+      }
+      if (_statusFilter == 'verification' && (!t.isReDemo || t.isCompleted)) {
         continue;
       }
       if (_statusFilter == 'decision' && !t.needsChairDecision) {
@@ -276,18 +283,18 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
+              Text(
                 'My Panel Assignments',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: DefensysTokens.maroon,
+                  color: DefensysTokens.maroonTextOf(context),
                   letterSpacing: -0.2,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
               Text(
-                '$total ${total == 1 ? 'defense team' : 'defense teams'} assigned to you',
+                '$total ${total == 1 ? 'team' : 'teams'} assigned to you',
                 style: TextStyle(
                   fontSize: 12,
                   color: Colors.grey.shade600,
@@ -314,6 +321,9 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
         .length;
     final chairCount = widget.teams.where((t) => t.isChair).length;
     final decisions = widget.teams.where((t) => t.needsChairDecision).length;
+    final verification = widget.teams
+        .where((t) => t.isReDemo && !t.isCompleted)
+        .length;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -342,6 +352,10 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
               const SizedBox(width: 6),
               _statusChip('Needs Grading', 'pending', pending),
               const SizedBox(width: 6),
+              if (verification > 0) ...[
+                _statusChip('Re-demo', 'verification', verification),
+                const SizedBox(width: 6),
+              ],
               if (!widget.history && (chairCount > 0 || decisions > 0)) ...[
                 _statusChip('Needs Decision', 'decision', decisions),
                 const SizedBox(width: 6),
@@ -476,7 +490,9 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
   ) {
     final firstTeam = entries.first.value;
     final isCapstone = firstTeam.scope == 'capstone';
-    final accentColor = isCapstone ? DefensysTokens.maroon : ProgramColors.pit;
+    final accentColor = isCapstone
+        ? DefensysTokens.maroonTextOf(context)
+        : ProgramColors.pit;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -622,6 +638,8 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
                       runSpacing: 4,
                       children: [
                         if (t.isChair) ...[_chairBadge()],
+                        if (t.isReDemo)
+                          const ShadBadge.outline(child: Text('Re-demo')),
 
                         if (t.hasVerdict) ...[_verdictBadge(t.verdict)],
                         if (t.teamOutcomeStatus case final status?)
@@ -698,7 +716,22 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
                         ),
 
                         // Primary Action Button
-                        if (!t.gradingAvailable && !isPosted && !t.isCompleted)
+                        if (t.isReDemo)
+                          ShadButton.outline(
+                            size: ShadButtonSize.sm,
+                            onPressed: () =>
+                                widget.onOpenGradeSheet(originalIndex),
+                            child: const Flexible(
+                              child: Text(
+                                'Review demonstrations',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                        else if (!t.gradingAvailable &&
+                            !isPosted &&
+                            !t.isCompleted)
                           OutlinedButton.icon(
                             icon: const Icon(
                               Icons.visibility_outlined,

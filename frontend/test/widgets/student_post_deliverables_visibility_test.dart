@@ -1,6 +1,9 @@
 import 'package:defensys/screens/app/student/student_deliverables_tab.dart';
+import 'package:defensys/screens/app/student/student_events_tab.dart';
 import 'package:defensys/services/capstone_deliverables_provider.dart';
+import 'package:defensys/services/defense/team_defense_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
+import 'package:defensys/theme/defensys_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -80,6 +83,11 @@ class _PostDeliverablesNotifier extends CapstoneDeliverablesNotifier {
   }) async {}
 }
 
+class _Defenses extends TeamDefenseNotifier {
+  @override
+  Future<void> fetch({String? workspace}) async {}
+}
+
 Future<void> _pumpDeliverables(
   WidgetTester tester,
   _PostDeliverablesNotifier notifier, {
@@ -107,6 +115,96 @@ Future<void> _pumpDeliverables(
 }
 
 void main() {
+  for (final dark in [false, true]) {
+    testWidgets(
+      'embedded deliverables follow the ${dark ? 'dark' : 'light'} theme',
+      (tester) async {
+        tester.view.physicalSize = const Size(440, 1100);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final subTab = ValueNotifier(1);
+        addTearDown(subTab.dispose);
+        final stage = _stage();
+        await loadPreviewFonts(force: true);
+        await pumpDefensysWidget(
+          tester,
+          RepaintBoundary(
+            key: const ValueKey('embedded-deliverables-preview'),
+            child: StudentEventsTab(
+              isCapstone: true,
+              subTabNotifier: subTab,
+              studentData: {
+                'team': {'id': 7, 'currentStage': _stageLabel},
+                'stage_options': [_stageLabel],
+                'stages': [stage],
+              },
+            ),
+          ),
+          overrides: [
+            capstoneDeliverablesProvider.overrideWith(
+              () => _PostDeliverablesNotifier(stage),
+            ),
+            teamDefenseProvider.overrideWith(_Defenses.new),
+          ],
+          theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
+        );
+        final context = tester.element(find.byType(StudentEventsTab));
+        final page = tester.widget<Scaffold>(
+          find.descendant(
+            of: find.byType(StudentEventsTab),
+            matching: find.byType(Scaffold),
+          ),
+        );
+        expect(page.backgroundColor, DefensysTokens.backgroundOf(context));
+        final tabSurface = tester
+            .widgetList<Container>(
+              find.ancestor(
+                of: find.byType(TabBar),
+                matching: find.byType(Container),
+              ),
+            )
+            .firstWhere((widget) => widget.decoration is BoxDecoration);
+        expect(
+          (tabSurface.decoration as BoxDecoration).color,
+          DefensysTokens.surfaceHigherOf(context),
+        );
+        final lockCard = tester.widget<Card>(
+          find.ancestor(
+            of: find.text(_lockedMessage),
+            matching: find.byType(Card),
+          ),
+        );
+        expect(lockCard.color, DefensysTokens.surfaceHigherOf(context));
+        expect(
+          tester.widget<Text>(find.text(_lockedMessage)).style?.color,
+          DefensysTokens.textSecondaryOf(context),
+        );
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator),
+              )
+              .backgroundColor,
+          DefensysTokens.surfaceHigherOf(context),
+        );
+        if (dark) {
+          expect(
+            tester.widget<Text>(find.text('Clear for Scheduling')).style?.color,
+            const Color(0xFF6EE7B7),
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await capturePreview(
+          tester,
+          find.byKey(const ValueKey('embedded-deliverables-preview')),
+          'embedded-deliverables-${dark ? 'dark' : 'light'}',
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   for (final isCapstone in [false, true]) {
     for (final shared in [false, true]) {
       testWidgets(
@@ -208,9 +306,11 @@ void main() {
       expect(find.text(_lockedMessage), findsNothing);
       expect(find.text(_postLabel), findsOneWidget);
       expect(find.text('Upload $_postLabel'), findsNothing);
-      final card=find.byKey(const ValueKey('student-requirement-APPROVED'));
+      final card = find.byKey(const ValueKey('student-requirement-APPROVED'));
       await tester.ensureVisible(card);
-      await tester.tap(find.descendant(of: card, matching: find.byType(InkWell)).first);
+      await tester.tap(
+        find.descendant(of: card, matching: find.byType(InkWell)).first,
+      );
       await tester.pumpAndSettle();
       expect(find.text('Upload $_postLabel'), findsOneWidget);
       expect(find.text('0/1 Uploaded'), findsWidgets);

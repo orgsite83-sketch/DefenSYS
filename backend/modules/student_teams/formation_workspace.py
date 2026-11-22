@@ -99,12 +99,14 @@ def roster_preview(user, data):
     if not isinstance(rows, list) or not 0 < len(rows) <= 5000:
         raise ValidationError('Upload a class list containing 1 to 5,000 students.')
     default_section = clean(data.get('section'))
+    from academic_period_management.section_naming import SectionResolver
+    section_resolver = SectionResolver(term.pk)
     records, seen = [], set()
     for index, row in enumerate(rows, 1):
         if not isinstance(row, dict):
             raise ValidationError('Each class-list row must be an object.')
         username = clean(row.get('id_number') or row.get('student_number') or row.get('username'))
-        section = clean(row.get('section') or default_section)
+        section = section_resolver.resolve(row.get('section') or default_section, year)
         issues = []
         if not username or username in seen:
             issues.append('Missing or repeated student number in this file.')
@@ -199,18 +201,42 @@ class SectionRosterCommitView(ImportAPIView):
         return Response(result)
 
 
-def team_import_preview(user, data):
-    from .pit_rosters import replacement_import
+def normalize_team_import_data(user, data):
     if not isinstance(data.get('teams'), list):
         raise ValidationError('Upload a list of prepared teams.')
+    term, _, year, _ = import_context(user, data)
+    from academic_period_management.section_naming import normalize_import_sections, SectionResolver, section_key
+    rows, section = normalize_import_sections(data['teams'], term, section=data.get('section') or '', year=year)
+    data = {**data, 'teams': rows, 'section': section}
+    resolver = SectionResolver(term.pk)
+    normalized_labels = {section_key(row.get('section', '')): row.get('section', '')
+        for row in rows if isinstance(row, dict)}
+    raw_setups = data.get('project_setups', {})
+    if not isinstance(raw_setups, dict):
+        raise ValidationError('Project setup must be configured by section.')
+    setups = {}
+    for label, config in raw_setups.items():
+        label = normalized_labels.get(section_key(label)) or resolver.resolve(label, year)
+        if label in setups and setups[label] != config:
+            raise ValidationError('Conflicting project setup was supplied for the same section.')
+        setups[label] = config
+    data['project_setups'] = setups
+    return data
+
+
+def team_import_preview(user, data):
+    from .pit_rosters import replacement_import
+    data = normalize_team_import_data(user, data)
     _, _, _, event = import_context(user, data)
-    sections = {clean(r.get('section') or data.get('section')) for r in data.get('teams', []) if isinstance(r, dict)}
+    sections = {clean(r.get('section') or data.get('section')) for r in data['teams'] if isinstance(r, dict)}
     with replacement_import(user, event, sections, data.get('roster_override') is True):
         return _team_import_preview(user, data)
 
 
 def _team_import_preview(user, data):
     term, level, year, event = import_context(user, data)
+    from academic_period_management.section_naming import patterns, section_pattern_warning
+    naming_settings = patterns()
     input_rows = data.get('teams', [])
     if not isinstance(input_rows, list) or not 0 < len(input_rows) <= 500:
         raise ValidationError('Upload between 1 and 500 teams.')
@@ -236,6 +262,9 @@ def _team_import_preview(user, data):
         row = {**raw, 'level': level, 'year_level': year,
                'section': clean(raw.get('section') or data.get('section')),
                'current_defense_stage': event.event_name if event else ''}
+        naming_warning = section_pattern_warning(row['section'], year, naming_settings)
+        if naming_warning:
+            warnings.append(naming_warning)
         name = clean(row.get('team_name'))
         if name in seen:
             issues.append('This team name appears more than once in the file.')
@@ -369,7 +398,7 @@ class PreparedTeamsPreviewView(APIView):
         term, event, rows, state = team_import_preview(request.user, request.data)
         ready = import_ready(request.user, request.data, rows)
         return Response({'rows': rows, 'ready': ready,
-            'preview_token': seal(request.user, 'teams', dict(request.data),
+            'preview_token': seal(request.user, 'teams', normalize_team_import_data(request.user, request.data),
                 import_state(term, event, state)) if ready else None})
 
 
@@ -381,6 +410,7 @@ class PreparedTeamsCommitView(ImportAPIView):
         token = request.data.get('preview_token', '')
         preview = open_preview(request.user, token, 'teams')
         term, level, year, event = formation.formation_scope(request.user, preview['data'], lock=True, generation=False)
+        preview['data'] = normalize_team_import_data(request.user, preview['data'])
         list(User.objects.select_for_update().filter(pk=request.user.pk))
         previous = receipt(request.user, token, 'teams.prepared_import')
         if previous:

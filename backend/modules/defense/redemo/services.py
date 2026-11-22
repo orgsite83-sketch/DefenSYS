@@ -34,10 +34,12 @@ def team_progress(source):
     return {
         'state': 'scheduled' if active else 'required' if remaining else 'verified',
         'source_schedule_id': source.schedule_id, 'source_outcome_id': source.pk,
+        'defense_stage_id': source.schedule.defense_stage_id,
         'source_revision': source.revision, 'outstanding_count': len(remaining),
         'requirement_count': len(source.demo_requirements),
         'can_schedule': bool(current and remaining and not active),
         'appointment_id': active.pk if active else None,
+        'latest_appointment_id': max((row.pk for row in source.re_demos.all()), default=None),
         'scheduled_date': active.scheduled_date.isoformat() if active else None,
         'start_time': active.start_time.isoformat() if active else None,
         'room': active.room if active else None,
@@ -55,6 +57,7 @@ def reservations(dates, *, exclude=None):
         start = datetime.combine(row.scheduled_date, row.start_time)
         result.append({'start': start, 'end': start + timedelta(minutes=row.slot_duration),
             'room': row.room.strip().casefold(), 'people': {person.pk for person in row.panelists.all()}
+                | ({row.documenter_id} if row.documenter_id else set())
                 | set(row.source.assessment_snapshot.get('student_ids', []))
                 | ({row.source.schedule.team.adviser_id} if row.source.schedule.team.adviser_id else set()),
             'externals': set(row.external_ids)})
@@ -64,7 +67,7 @@ def reservations(dates, *, exclude=None):
 def token(appointment):
     return digest([appointment.pk, appointment.revision, appointment.source.revision,
         appointment.source_revision, appointment.requirements, appointment.status,
-        appointment.operation_state, appointment.chair_id,
+        appointment.operation_state, appointment.chair_id, appointment.documenter_id,
         sorted(person.pk for person in appointment.panelists.all())])
 
 
@@ -72,7 +75,8 @@ def visible(actor):
     from authentication_access_control.scopes import visible_schedules_for
     base = ReDemoAppointment.objects.select_related('source__schedule__team', 'source__schedule__defense_stage',
         'source__schedule__semester', 'source__grade__team', 'source__grade__semester',
-        'source__confirmed_by', 'chair', 'verified_by').prefetch_related('panelists')
+        'source__confirmed_by', 'chair', 'verified_by', 'documenter', 'recorded_by').prefetch_related(
+            'panelists', 'source__re_demos')
     if not actor or not actor.is_authenticated:
         return base.none()
     if getattr(actor, 'is_guest_panelist', False):
@@ -89,7 +93,21 @@ def visible(actor):
                 allowed |= Q(source_id=decision['id'], source_revision=decision['revision'])
         return base.filter(allowed)
     return base.filter(Q(source__schedule_id__in=visible_schedules_for(actor).values('pk')) |
-                       Q(panelists=actor)).distinct()
+                       Q(panelists=actor) | Q(documenter=actor)).distinct()
+
+
+def can_record(appointment, actor):
+    return bool(not getattr(actor, 'is_guest_panelist', False)
+        and getattr(actor, 'role', None) in ('faculty', 'admin')
+        and getattr(actor, 'is_active', False) and getattr(actor, 'is_documenter', False)
+        and appointment.documenter_id and actor.pk == appointment.documenter_id)
+
+
+def can_verify_legacy(appointment, actor):
+    return bool(not appointment.documenter_id and not getattr(actor, 'is_guest_panelist', False)
+        and getattr(actor, 'role', None) in ('faculty', 'admin')
+        and getattr(actor, 'is_active', False) and getattr(actor, 'is_panelist', False)
+        and actor.pk == appointment.chair_id)
 
 
 def serialize(appointment, actor):
@@ -102,13 +120,22 @@ def serialize(appointment, actor):
         _current(source)
     except ValidationError:
         current = False
-    result = {'id': appointment.pk, 'activity_id': f'redemo:{appointment.pk}', 'activity_type': 're_demo',
+    result = {'id': appointment.pk, 're_demo_id': appointment.pk,
+        'activity_id': f'redemo:{appointment.pk}', 'activity_type': 're_demo',
         'source_schedule_id': source.schedule_id, 'source_outcome_id': source.pk,
         'team_id': schedule.team_id, 'team_name': schedule.team.name,
         'stage_label': schedule.stage_label, 'semester_id': schedule.semester_id,
         'project_version': source.project_version, 'scheduled_date': appointment.scheduled_date.isoformat(),
         'start_time': appointment.start_time.isoformat(), 'slot_duration': appointment.slot_duration,
         'room': appointment.room, 'chair_id': appointment.chair_id,
+        'documenter_id': appointment.documenter_id,
+        'documenter_name': (appointment.documenter.get_full_name() or appointment.documenter.username)
+            if appointment.documenter_id else '',
+        'recorded_by_id': appointment.recorded_by_id,
+        'recorded_by_name': (appointment.recorded_by.get_full_name() or appointment.recorded_by.username)
+            if appointment.recorded_by_id else '',
+        'recorded_at': appointment.verified_at,
+        'progress': team_progress(source),
         'chair_name': appointment.chair.get_full_name() or appointment.chair.username,
         'panelists': [{'id': person.pk, 'name': person.get_full_name() or person.username}
                       for person in appointment.panelists.all()],
@@ -118,16 +145,28 @@ def serialize(appointment, actor):
         'remarks': appointment.remarks, 'verified_at': appointment.verified_at,
         'verification_result': ('verified' if appointment.results and all(row['status'] == 'satisfied'
             for row in appointment.results) else 'needs_work') if appointment.status == 'done' else 'pending',
-        'can_verify': bool(current and not student and actor.pk == appointment.chair_id and appointment.status == 'scheduled'
+        'can_record': bool(current and not student and can_record(appointment, actor)
+            and appointment.status == 'scheduled' and appointment.operation_state == 'normal'
+            and appointment.scheduled_date <= timezone.localdate()
+            and appointment.source_revision == source.revision),
+        'can_verify': bool(current and not student and can_verify_legacy(appointment, actor)
+            and appointment.status == 'scheduled'
             and appointment.operation_state == 'normal' and appointment.scheduled_date <= timezone.localdate()
             and appointment.source_revision == source.revision),
         'outcome': version_payload(source, appointment.source_revision, public=student)}
+    result['semester_starts_on'] = schedule.semester.starts_on.isoformat() if schedule.semester.starts_on else None
+    result['semester_ends_on'] = schedule.semester.ends_on.isoformat() if schedule.semester.ends_on else None
     if student:
         from grading.grades.dissemination_models import OutcomeRelease
         release = OutcomeRelease.objects.filter(control__schedule_id=source.schedule_id,
             recipient_ids__contains=[actor.pk], snapshot__panel_decision__revision=appointment.source_revision).order_by('-pk').first()
         result['outcome'] = release.snapshot['panel_decision'] if release else None
     if not student and not getattr(actor, 'is_guest_panelist', False):
+        from defense.minutes.views import has_minutes_view_permission
+        from defense.minutes.models import DefenseMinutes
+        minutes = DefenseMinutes.objects.filter(schedule=schedule).first()
+        result['can_view_minutes'] = bool(minutes and has_minutes_view_permission(actor, schedule))
+        result['minutes_finalized'] = bool(minutes and minutes.status == 'completed')
         from authentication_access_control.scopes import grade_records_for
         if grade_records_for(actor).filter(pk=source.grade_id).exists():
             result['original_assessment'] = source.assessment_snapshot
@@ -163,13 +202,15 @@ def _booking(attrs, *, exclude=None):
     User = get_user_model()
     from defense.scheduler.services import adviser_panel_conflict
     source = attrs['source']
+    from .planning import source_roster
+    defaults = source_roster(source)
     date = serializers.DateField().run_validation(attrs.get('scheduled_date'))
     from academic_period_management.calendar import validate_defense_date
     validate_defense_date(source.schedule.semester, date, lock=True)
     time = serializers.TimeField().run_validation(attrs.get('start_time'))
     duration = serializers.IntegerField(min_value=10, max_value=240).run_validation(attrs.get('slot_duration', 30))
     room = serializers.CharField(max_length=120, allow_blank=False).run_validation(attrs.get('room'))
-    raw = attrs.get('panelist_ids', list(source.schedule.panel_assignments.values_list('panelist_id', flat=True)))
+    raw = attrs.get('panelist_ids', defaults['panelist_ids'])
     if not isinstance(raw, list) or not raw:
         raise ValidationError('Assign a re-demo panel.')
     ids = [serializers.IntegerField(min_value=1).run_validation(value) for value in raw]
@@ -178,15 +219,26 @@ def _booking(attrs, *, exclude=None):
     people = list(User.objects.filter(pk__in=ids, is_active=True, is_panelist=True, role__in=['faculty', 'admin']))
     if len(people) != len(ids):
         raise ValidationError('Choose active, eligible panelists.')
-    chair_id = serializers.IntegerField(min_value=1).run_validation(attrs.get('chair_id', source.confirmed_by_id))
+    default_chair = defaults['chair_panelist_id']
+    chair_id = serializers.IntegerField(min_value=1).run_validation(attrs.get('chair_id', default_chair))
     if chair_id not in ids:
         raise ValidationError('The assigned re-demo chair must belong to its panel.')
     reason = adviser_panel_conflict(source.schedule.team, ids)
     if reason:
         raise ValidationError(reason)
+    raw_documenter = attrs.get('documenter_id', defaults['documenter_id'])
+    if raw_documenter is None:
+        raise ValidationError('Assign a documenter to record the re-demo results.')
+    documenter_id = serializers.IntegerField(min_value=1).run_validation(raw_documenter)
+    documenter = User.objects.filter(pk=documenter_id, is_active=True,
+        role__in=['faculty', 'admin']).first()
+    if not documenter:
+        raise ValidationError('Choose an active, eligible documenter.')
+    if documenter_id in ids or documenter_id == source.schedule.team.adviser_id:
+        raise ValidationError('The documenter must be separate from the panel and the team’s adviser.')
     from user_management.models import ExternalEvaluator
     entry = {'scheduled_date': date, 'start_time': time, 'slot_duration': duration, 'room': room,
-             'panelists': people, 'external_evaluators': list(ExternalEvaluator.objects.filter(
+             'panelists': people, 'documenter': documenter, 'external_evaluators': list(ExternalEvaluator.objects.filter(
                  pk__in=attrs.get('external_ids', []))), 'team': source.schedule.team}
     # Both services hold the same period locks before checking reservations.
     from defense.scheduler.sessions import validate_plan_conflicts
@@ -214,7 +266,7 @@ def book(source, *, actor, data):
     StudentTeam.objects.select_for_update().get(pk=source.schedule.team_id)
     source = DefenseOutcome.objects.select_for_update(of=('self',)).select_related('schedule__team', 'grade').get(pk=source.pk)
     if set(data) - {'request_id', 'outcome_id', 'source_revision', 'scheduled_date', 'start_time', 'slot_duration',
-                    'room', 'chair_id', 'panelist_ids'}:
+                    'room', 'chair_id', 'panelist_ids', 'external_ids', 'documenter_id'}:
         raise ValidationError('Unsupported re-demo booking fields.')
     request_id = _identity(data.get('request_id'))
     fingerprint = digest([source.pk, actor.pk, data])
@@ -231,22 +283,32 @@ def book(source, *, actor, data):
         raise ValidationError('All required demonstrations have already been verified.')
     if source.re_demos.filter(status='scheduled').exists():
         raise ValidationError('This outcome already has an active re-demo appointment.')
-    entry, chair_id = _booking({**data, 'source': source})
-    from user_management.models import GuestPanelistCode
-    invitation_ids = list(GuestPanelistCode.objects.filter(Q(schedules=source.schedule) | Q(defense_schedule=source.schedule),
-        is_active=True).exclude(evaluator_id=None).values_list('evaluator_id', flat=True).distinct())
+    from .planning import source_roster
+    invitation_ids = source_roster(source)['external_evaluator_ids']
+    if 'external_ids' in data:
+        from rest_framework import serializers
+        from user_management.external_evaluators import resolve_evaluators
+        external_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=30).run_validation(data['external_ids'])
+        if len(external_ids) != len(set(external_ids)):
+            raise ValidationError('Assign each external evaluator once.')
+        invitation_ids = [person.pk for person in resolve_evaluators(external_ids, actor)]
+    entry, chair_id = _booking({**data, 'external_ids': invitation_ids, 'source': source})
     # Include the source's active external roster in resource conflicts.
     from user_management.models import ExternalEvaluator
     from defense.scheduler.sessions import validate_plan_conflicts
     entry['external_evaluators'] = list(ExternalEvaluator.objects.filter(pk__in=invitation_ids))
     validate_plan_conflicts([entry])
+    from defense.scheduler.serializers import DefenseScheduleWriteSerializer
+    DefenseScheduleWriteSerializer()._ensure_documenter_role(entry['documenter'], changed_by=actor)
     appointment = ReDemoAppointment.objects.create(source=source, source_revision=source.revision,
         requirements=required, scheduled_date=entry['scheduled_date'], start_time=entry['start_time'],
         slot_duration=entry['slot_duration'], room=entry['room'], chair_id=chair_id,
-        external_ids=invitation_ids, created_by=actor, request_id=request_id, request_digest=fingerprint)
+        external_ids=invitation_ids, documenter=entry['documenter'], created_by=actor,
+        request_id=request_id, request_digest=fingerprint)
     appointment.panelists.set(entry['panelists'])
     _audit(appointment, actor, 'redemo.scheduled', date=str(appointment.scheduled_date), room=appointment.room,
-           chair_id=chair_id, panelist_ids=[person.pk for person in entry['panelists']], external_ids=invitation_ids,
+           chair_id=chair_id, documenter_id=appointment.documenter_id,
+           panelist_ids=[person.pk for person in entry['panelists']], external_ids=invitation_ids,
            source_revision=source.revision, requirement_ids=[row['id'] for row in required])
     return appointment
 
@@ -260,14 +322,14 @@ def operate(appointment, *, actor, data):
     appointment = ReDemoAppointment.objects.select_for_update(of=('self',)).select_related(
         'source__schedule__team', 'source__grade').prefetch_related('panelists').get(pk=appointment.pk)
     if set(data) - {'revision', 'action', 'reason', 'scheduled_date', 'start_time', 'slot_duration',
-                    'room', 'chair_id', 'panelist_ids'}:
+                    'room', 'chair_id', 'panelist_ids', 'documenter_id'}:
         raise ValidationError('Unsupported re-demo operation fields.')
     if data.get('revision') != appointment.revision:
         raise ValidationError('This appointment changed. Refresh before applying the operation.')
     if appointment.status != 'scheduled':
         raise ValidationError('Completed and cancelled appointments retain their recorded history.')
     before = {name: str(getattr(appointment, name)) for name in
-              ('scheduled_date', 'start_time', 'slot_duration', 'room', 'chair_id', 'operation_state', 'status')}
+              ('scheduled_date', 'start_time', 'slot_duration', 'room', 'chair_id', 'documenter_id', 'operation_state', 'status')}
     before['panelist_ids'] = [person.pk for person in appointment.panelists.all()]
     reason = data.get('reason')
     if not isinstance(reason, str) or not 1 <= len(reason.strip()) <= 2000:
@@ -288,11 +350,15 @@ def operate(appointment, *, actor, data):
             raise ValidationError('The source requirements changed. Review and rebook this appointment.')
         entry, chair_id = _booking({**data, 'source': appointment.source,
             'external_ids': appointment.external_ids,
+            'documenter_id': data.get('documenter_id', appointment.documenter_id or appointment.source.schedule.documenter_id),
             'panelist_ids': data.get('panelist_ids', [person.pk for person in appointment.panelists.all()]),
             'chair_id': data.get('chair_id', appointment.chair_id)}, exclude=appointment.pk)
         for name in ('scheduled_date', 'start_time', 'slot_duration', 'room'):
             setattr(appointment, name, entry[name])
         appointment.chair_id = chair_id
+        from defense.scheduler.serializers import DefenseScheduleWriteSerializer
+        DefenseScheduleWriteSerializer()._ensure_documenter_role(entry['documenter'], changed_by=actor)
+        appointment.documenter = entry['documenter']
         appointment.panelists.set(entry['panelists'])
         appointment.operation_state = 'normal'
     else:
@@ -302,7 +368,7 @@ def operate(appointment, *, actor, data):
     appointment.save()
     _audit(appointment, actor, f'redemo.{action}', reason=reason.strip(), before=before,
         after={**{name: str(getattr(appointment, name)) for name in
-            ('scheduled_date', 'start_time', 'slot_duration', 'room', 'chair_id', 'operation_state', 'status')},
+            ('scheduled_date', 'start_time', 'slot_duration', 'room', 'chair_id', 'documenter_id', 'operation_state', 'status')},
             'panelist_ids': [person.pk for person in appointment.panelists.all()]})
     return appointment
 
@@ -315,9 +381,9 @@ def verify(appointment, *, actor, data):
     DefenseOutcome.objects.select_for_update().get(pk=appointment.source_id)
     appointment = ReDemoAppointment.objects.select_for_update(of=('self',)).select_related('source__grade',
         'source__schedule__team', 'chair').prefetch_related('panelists').get(pk=appointment.pk)
-    if (actor.pk != appointment.chair_id or getattr(actor, 'is_guest_panelist', False)
-            or not actor.is_active or not getattr(actor, 'is_panelist', False)):
-        raise PermissionError('Only the assigned re-demo chair can confirm verification.')
+    recorder = can_record(appointment, actor)
+    if not recorder and not can_verify_legacy(appointment, actor):
+        raise PermissionError('Only the assigned documenter can record the panel’s re-demo results.')
     if set(data) - {'request_id', 'review_token', 'results', 'remarks'}:
         raise ValidationError('Re-demo verification accepts requirement results and remarks, not scores or verdicts.')
     request_id = _identity(data.get('request_id'))
@@ -351,10 +417,13 @@ def verify(appointment, *, actor, data):
     if any(row['status'] == 'needs_work' for row in normalized) and not remarks.strip():
         raise ValidationError('Describe the remaining corrections before confirming.')
     appointment.results, appointment.remarks = normalized, remarks.strip()
-    appointment.status, appointment.verified_by = 'done', actor
+    appointment.status = 'done'
+    appointment.recorded_by = actor if recorder else None
+    appointment.verified_by = None if recorder else actor
     appointment.verified_at = timezone.now()
     appointment.verification_request_id, appointment.verification_digest = request_id, fingerprint
     appointment.revision += 1
     appointment.save()
-    _audit(appointment, actor, 'redemo.verified', results=normalized, remarks=appointment.remarks)
+    _audit(appointment, actor, 'redemo.verified', results=normalized, remarks=appointment.remarks,
+        recorded_by_id=appointment.recorded_by_id, announcing_chair_id=appointment.chair_id)
     return appointment

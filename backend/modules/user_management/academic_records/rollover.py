@@ -118,6 +118,8 @@ def confirm_rollover(actions, default_semester):
     ).select_related('school_year').order_by('pk')}
     created, skipped = [], []
     applied_defaults = {}
+    from academic_period_management.section_naming import SectionResolver
+    section_resolvers = {pk: SectionResolver(pk) for pk in targets}
     seen = set()
     from student_teams.continuation_sections import section_decisions
     section_groups = {}
@@ -203,6 +205,7 @@ def confirm_rollover(actions, default_semester):
                 target_section = ''
         if target_year not in YEAR_LEVELS:
             invalid('Year level must be 1st Year, 2nd Year, 3rd Year or 4th Year.')
+        target_section = section_resolvers[target.pk].resolve(target_section, target_year)
         if user is None:
             if not username or not (clean_spaces(item.get('first_name')) or clean_spaces(item.get('last_name'))):
                 invalid('New students require a student ID and name.')

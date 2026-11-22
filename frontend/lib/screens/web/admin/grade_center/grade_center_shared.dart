@@ -1883,352 +1883,381 @@ Widget gradeCenterHeroSummaryCard({required Map<String, dynamic> grade}) {
       ? (grade['panelists'] as List)
       : [];
 
-  return DefensysCard(
-    padding: const EdgeInsets.all(24),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 720;
-            final headerInfo = Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: const Color(0xFFBFDBFE)),
-                      ),
-                      child: Text(
-                        isPit ? 'PIT EVENT' : 'CAPSTONE DEFENSE',
-                        style: const TextStyle(
-                          color: Color(0xFF1D4ED8),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                    if (stageLabel.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Text(
-                          stageLabel,
-                          style: const TextStyle(
-                            color: Color(0xFF334155),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    if (semester.isNotEmpty)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 9,
-                          vertical: 3.5,
-                        ),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFF1F5F9),
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: Text(
-                          semester,
-                          style: const TextStyle(
-                            color: Color(0xFF64748B),
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    if (!isPit &&
-                        asInt(grade['attempt_count']) != null &&
-                        (asInt(grade['attempt_count']) ?? 1) > 1)
-                      attemptBadgeWidget(asInt(grade['attempt_count']) ?? 1),
-                    if (!isPit) defenseMinutesStatusBadgeWidget(grade),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  grade['team_name']?.toString() ?? 'Team',
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF0F172A),
-                    letterSpacing: -0.4,
-                  ),
-                ),
-                if ((grade['project_title']?.toString() ?? '').isNotEmpty) ...[
-                  const SizedBox(height: 4),
-                  Text(
-                    grade['project_title']?.toString() ?? '',
-                    style: const TextStyle(
-                      fontSize: 14,
-                      color: Color(0xFF64748B),
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 14,
-                  runSpacing: 6,
-                  children: [
-                    if (adviserName.isNotEmpty && !isPit)
-                      _metaIconLabel(
-                        Icons.school_outlined,
-                        'Adviser: $adviserName',
-                      ),
-                    if (panelistsList.isNotEmpty)
-                      _metaIconLabel(
-                        Icons.gavel_outlined,
-                        '${panelistsList.length} Panelists Assigned',
-                      ),
-                    _metaIconLabel(
-                      Icons.flag_outlined,
-                      'Academic passing mark: 75.00%',
-                    ),
-                    if (isPit)
-                      _metaIconLabel(
-                        Icons.info_outline,
-                        'Event score indicator only',
-                      ),
-                  ],
-                ),
-              ],
-            );
-
-            final scoreCallout = Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Column(
-                crossAxisAlignment: isWide
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
+  return Builder(
+    builder: (context) => DefensysCard(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 720;
+              final headerInfo = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'FINAL GRADE',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Color(0xFF64748B),
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Text(
-                        finalGrade == null
-                            ? '--'
-                            : finalGrade.toStringAsFixed(2),
-                        style: TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.8,
-                          color: finalGrade == null
-                              ? const Color(0xFF94A3B8)
-                              : finalGrade >= 75
-                              ? const Color(0xFF0F172A)
-                              : const Color(0xFFDC2626),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3.5,
                         ),
-                      ),
-                      if (finalGrade != null)
-                        const Text(
-                          '%',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w700,
-                            color: Color(0xFF64748B),
+                        decoration: BoxDecoration(
+                          color: DefensysTokens.surfaceHigherOf(context),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: DefensysTokens.borderOf(context),
                           ),
                         ),
+                        child: Text(
+                          isPit ? 'PIT EVENT' : 'CAPSTONE DEFENSE',
+                          style: TextStyle(
+                            fontFamily: DefensysTokens.fontFamilyInter,
+                            color: DefensysTokens.textSecondaryOf(context),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                      if (stageLabel.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3.5,
+                          ),
+                          child: Text(
+                            stageLabel,
+                            style: TextStyle(
+                              fontFamily: DefensysTokens.fontFamilyInter,
+                              color: DefensysTokens.textSecondaryOf(context),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      if (semester.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 3.5,
+                          ),
+                          child: Text(
+                            semester,
+                            style: TextStyle(
+                              fontFamily: DefensysTokens.fontFamilyInter,
+                              color: DefensysTokens.textSecondaryOf(context),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      if (!isPit &&
+                          asInt(grade['attempt_count']) != null &&
+                          (asInt(grade['attempt_count']) ?? 1) > 1)
+                        attemptBadgeWidget(asInt(grade['attempt_count']) ?? 1),
                     ],
                   ),
-                  const SizedBox(height: 8),
-                  statusChipWidget(status),
-                ],
-              ),
-            );
-
-            if (isWide) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: headerInfo),
-                  const SizedBox(width: 24),
-                  scoreCallout,
-                ],
-              );
-            } else {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  headerInfo,
-                  const SizedBox(height: 16),
-                  scoreCallout,
-                ],
-              );
-            }
-          },
-        ),
-
-        const SizedBox(height: 20),
-        const Divider(height: 1, color: Color(0xFFF1F5F9)),
-        const SizedBox(height: 16),
-
-        const Text(
-          'WEIGHT FORMULA & CONTRIBUTIONS',
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: Color(0xFF64748B),
-            letterSpacing: 0.6,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _formulaPill(
-              label: 'Panel',
-              weight: '${panelWeight.toStringAsFixed(0)}%',
-              score: panelScore != null
-                  ? '${panelScore.toStringAsFixed(2)}%'
-                  : 'Pending',
-              contrib: panelContrib != null
-                  ? '+${panelContrib.toStringAsFixed(2)}'
-                  : null,
-              icon: Icons.gavel_rounded,
-              accentColor: const Color(0xFF2563EB),
-              badgeBg: const Color(0xFFEFF6FF),
-              badgeBorder: const Color(0xFFDBEAFE),
-            ),
-            if (!isPit && adviserWeight > 0) ...[
-              const Icon(Icons.add_rounded, size: 16, color: Color(0xFF94A3B8)),
-              _formulaPill(
-                label: 'Adviser',
-                weight: '${adviserWeight.toStringAsFixed(0)}%',
-                score: adviserScore != null
-                    ? '${adviserScore.toStringAsFixed(2)}%'
-                    : 'Pending',
-                contrib: adviserContrib != null
-                    ? '+${adviserContrib.toStringAsFixed(2)}'
-                    : null,
-                icon: Icons.school_rounded,
-                accentColor: const Color(0xFF059669),
-                badgeBg: const Color(0xFFECFDF5),
-                badgeBorder: const Color(0xFFA7F3D0),
-              ),
-            ],
-            if (peerWeight > 0) ...[
-              const Icon(Icons.add_rounded, size: 16, color: Color(0xFF94A3B8)),
-              _formulaPill(
-                label: 'Peer',
-                weight: '${peerWeight.toStringAsFixed(0)}%',
-                score: peerScore != null
-                    ? '${peerScore.toStringAsFixed(2)}%'
-                    : 'Pending',
-                contrib: peerContrib != null
-                    ? '+${peerContrib.toStringAsFixed(2)}'
-                    : null,
-                icon: Icons.groups_rounded,
-                accentColor: const Color(0xFF7C3AED),
-                badgeBg: const Color(0xFFF5F3FF),
-                badgeBorder: const Color(0xFFDDD6FE),
-              ),
-            ],
-            const Icon(
-              Icons.drag_handle_rounded,
-              size: 16,
-              color: Color(0xFF94A3B8),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF8FAFC),
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: const Color(0xFFE2E8F0)),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'Final: ',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: Color(0xFF64748B),
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                   Text(
-                    finalGrade != null
-                        ? '${finalGrade.toStringAsFixed(2)}%'
-                        : 'Incomplete',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF0F172A),
+                    grade['team_name']?.toString() ?? 'Team',
+                    style: TextStyle(
+                      fontFamily: DefensysTokens.fontFamilyInter,
+                      fontSize: 26,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                      color: DefensysTokens.textPrimaryOf(context),
+                      letterSpacing: -0.4,
                     ),
                   ),
+                  if ((grade['project_title']?.toString() ?? '')
+                      .isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      grade['project_title']?.toString() ?? '',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 14,
+                        height: 1.5,
+                        color: DefensysTokens.textSecondaryOf(context),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 14,
+                    runSpacing: 6,
+                    children: [
+                      if (adviserName.isNotEmpty && !isPit)
+                        _metaIconLabel(
+                          Icons.school_outlined,
+                          'Adviser: $adviserName',
+                        ),
+                      if (panelistsList.isNotEmpty)
+                        _metaIconLabel(
+                          Icons.gavel_outlined,
+                          '${panelistsList.length} Panelists Assigned',
+                        ),
+                      _metaIconLabel(
+                        Icons.flag_outlined,
+                        'Academic passing mark: 75.00%',
+                      ),
+                      if (isPit)
+                        _metaIconLabel(
+                          Icons.info_outline,
+                          'Event score indicator only',
+                        ),
+                      if (!isPit) defenseMinutesStatusBadgeWidget(grade),
+                    ],
+                  ),
                 ],
-              ),
-            ),
-          ],
-        ),
-        if (!isPit &&
-            (grade['verdict'] != null ||
-                (grade['verdict_remarks']?.toString() ?? '').isNotEmpty)) ...[
+              );
+
+              final scoreCallout = Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 16,
+                ),
+                decoration: BoxDecoration(
+                  color: DefensysTokens.backgroundOf(context),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: DefensysTokens.borderOf(context)),
+                ),
+                child: Column(
+                  crossAxisAlignment: isWide
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'FINAL GRADE',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: DefensysTokens.textSecondaryOf(context),
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Text(
+                          finalGrade == null
+                              ? '--'
+                              : finalGrade.toStringAsFixed(2),
+                          style: TextStyle(
+                            fontFamily: DefensysTokens.fontFamilyInter,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                            fontSize: 40,
+                            height: 1.2,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.8,
+                            color: finalGrade == null
+                                ? DefensysTokens.textSecondaryOf(context)
+                                : finalGrade >= 75
+                                ? DefensysTokens.textPrimaryOf(context)
+                                : const Color(0xFFDC2626),
+                          ),
+                        ),
+                        if (finalGrade != null)
+                          Text(
+                            '%',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontFamily: DefensysTokens.fontFamilyInter,
+                              fontWeight: FontWeight.w700,
+                              color: DefensysTokens.textSecondaryOf(context),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    statusChipWidget(status),
+                  ],
+                ),
+              );
+
+              if (isWide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: headerInfo),
+                    const SizedBox(width: 24),
+                    scoreCallout,
+                  ],
+                );
+              } else {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    headerInfo,
+                    const SizedBox(height: 16),
+                    scoreCallout,
+                  ],
+                );
+              }
+            },
+          ),
+
+          const SizedBox(height: 20),
+          Divider(height: 1, color: DefensysTokens.borderOf(context)),
           const SizedBox(height: 16),
-          _verdictDirectivesCard(grade),
+
+          Text(
+            'Grade calculation',
+            style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: DefensysTokens.textSecondaryOf(context),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _formulaPill(
+                label: 'Panel',
+                weight: '${panelWeight.toStringAsFixed(0)}%',
+                score: panelScore != null
+                    ? '${panelScore.toStringAsFixed(2)}%'
+                    : 'Pending',
+                contrib: panelContrib != null
+                    ? '+${panelContrib.toStringAsFixed(2)}'
+                    : null,
+                icon: Icons.gavel_rounded,
+                accentColor: DefensysTokens.textPrimaryOf(context),
+                badgeBg: DefensysTokens.backgroundOf(context),
+                badgeBorder: DefensysTokens.borderOf(context),
+              ),
+              if (!isPit && adviserWeight > 0) ...[
+                const Icon(
+                  Icons.add_rounded,
+                  size: 16,
+                  color: Color(0xFF94A3B8),
+                ),
+                _formulaPill(
+                  label: 'Adviser',
+                  weight: '${adviserWeight.toStringAsFixed(0)}%',
+                  score: adviserScore != null
+                      ? '${adviserScore.toStringAsFixed(2)}%'
+                      : 'Pending',
+                  contrib: adviserContrib != null
+                      ? '+${adviserContrib.toStringAsFixed(2)}'
+                      : null,
+                  icon: Icons.school_rounded,
+                  accentColor: DefensysTokens.textPrimaryOf(context),
+                  badgeBg: DefensysTokens.backgroundOf(context),
+                  badgeBorder: DefensysTokens.borderOf(context),
+                ),
+              ],
+              if (peerWeight > 0) ...[
+                const Icon(
+                  Icons.add_rounded,
+                  size: 16,
+                  color: Color(0xFF94A3B8),
+                ),
+                _formulaPill(
+                  label: 'Peer',
+                  weight: '${peerWeight.toStringAsFixed(0)}%',
+                  score: peerScore != null
+                      ? '${peerScore.toStringAsFixed(2)}%'
+                      : 'Pending',
+                  contrib: peerContrib != null
+                      ? '+${peerContrib.toStringAsFixed(2)}'
+                      : null,
+                  icon: Icons.groups_rounded,
+                  accentColor: DefensysTokens.textPrimaryOf(context),
+                  badgeBg: DefensysTokens.backgroundOf(context),
+                  badgeBorder: DefensysTokens.borderOf(context),
+                ),
+              ],
+              const Icon(
+                Icons.drag_handle_rounded,
+                size: 16,
+                color: Color(0xFF94A3B8),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: DefensysTokens.backgroundOf(context),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: DefensysTokens.borderOf(context)),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Final: ',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: DefensysTokens.textSecondaryOf(context),
+                      ),
+                    ),
+                    Text(
+                      finalGrade != null
+                          ? '${finalGrade.toStringAsFixed(2)}%'
+                          : 'Incomplete',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: DefensysTokens.textPrimaryOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          if (!isPit &&
+              ((grade['verdict_remarks']?.toString() ?? '').isNotEmpty ||
+                  (grade['revision_deadline']?.toString() ?? '')
+                      .isNotEmpty)) ...[
+            const SizedBox(height: 16),
+            _verdictDirectivesCard(grade),
+          ],
         ],
-      ],
+      ),
     ),
   );
 }
 
 Widget _metaIconLabel(IconData icon, String text) {
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, size: 14, color: const Color(0xFF64748B)),
-      const SizedBox(width: 4),
-      Text(
-        text,
-        style: const TextStyle(
-          fontSize: 12,
-          color: Color(0xFF64748B),
-          fontWeight: FontWeight.w500,
+  return Builder(
+    builder: (context) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 14, color: DefensysTokens.textSecondaryOf(context)),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            text,
+            style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
+              fontSize: 12,
+              color: DefensysTokens.textSecondaryOf(context),
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
-      ),
-    ],
+      ],
+    ),
   );
 }
 
@@ -2242,56 +2271,61 @@ Widget _formulaPill({
   Color badgeBg = const Color(0xFFF8FAFC),
   Color badgeBorder = const Color(0xFFE2E8F0),
 }) {
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-    decoration: BoxDecoration(
-      color: badgeBg,
-      borderRadius: BorderRadius.circular(8),
-      border: Border.all(color: badgeBorder),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 15, color: accentColor),
-        const SizedBox(width: 6),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: accentColor,
+  return Builder(
+    builder: (context) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: badgeBg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: badgeBorder),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: accentColor),
+          const SizedBox(width: 6),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontFamily: DefensysTokens.fontFamilyInter,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: accentColor,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  '($weight)',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF64748B),
+                  const SizedBox(width: 4),
+                  Text(
+                    '($weight)',
+                    style: TextStyle(
+                      fontFamily: DefensysTokens.fontFamilyInter,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: DefensysTokens.textSecondaryOf(context),
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 1),
-            Text(
-              contrib != null ? '$score → $contrib pts' : score,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: Color(0xFF334155),
+                ],
               ),
-            ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 1),
+              Text(
+                contrib != null ? '$score → $contrib pts' : score,
+                style: TextStyle(
+                  fontFamily: DefensysTokens.fontFamilyInter,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
+                  color: DefensysTokens.textSecondaryOf(context),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -4186,40 +4220,46 @@ Widget defenseMinutesStatusBadgeWidget(Map<String, dynamic> grade) {
       ? 'Minutes: Awaiting Adviser Sign'
       : 'Minutes: In Progress by Documenter';
 
-  final color = isCompleted
-      ? const Color(0xFF047857)
-      : minutesStatus == 'adviser_signed' || minutesStatus == 'submitted'
-      ? const Color(0xFF2563EB)
-      : const Color(0xFF64748B);
-
   final icon = isCompleted
       ? Icons.verified_outlined
       : minutesStatus == 'adviser_signed' || minutesStatus == 'submitted'
       ? Icons.draw_outlined
       : Icons.edit_note_outlined;
 
-  return Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
-    decoration: BoxDecoration(
-      color: color.withValues(alpha: 0.08),
-      borderRadius: BorderRadius.circular(6),
-      border: Border.all(color: color.withValues(alpha: 0.25)),
-    ),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 13, color: color),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
-            color: color,
-          ),
+  return Builder(
+    builder: (context) {
+      final color = isCompleted
+          ? (DefensysTokens.isDark(context)
+                ? DefensysTokens.successBorder
+                : DefensysTokens.successText)
+          : DefensysTokens.textSecondaryOf(context);
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
         ),
-      ],
-    ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 13, color: color),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontFamily: DefensysTokens.fontFamilyInter,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 

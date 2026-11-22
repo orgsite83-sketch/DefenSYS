@@ -153,6 +153,74 @@ class ImportTemplateExportTests(APITestCase):
         self.assertEqual(sheet['L7'].value, 'Mia Cruz')
         self.fixture('capstone-schedules.xlsx', response)
 
+    def test_session_export_uses_full_canonical_session_for_every_format(self):
+        import pdfplumber
+
+        teammate = StudentTeam.objects.create(
+            name='Partner', project_title='Session project', semester=self.semester,
+            level=StudentTeam.LEVEL_4_CAPSTONE, year_level='4th Year', leader=self.students[2])
+        DefenseSchedule.objects.create(
+            team=teammate, semester=self.semester, defense_stage=self.stage,
+            session_id=self.schedule.session_id, scope='capstone',
+            scheduled_date=self.schedule.scheduled_date, start_time=time(12, 30), room='Room 301',
+            status='cancelled')
+        outsider = StudentTeam.objects.create(
+            name='Outsider', project_title='Other project', semester=self.semester,
+            level=StudentTeam.LEVEL_4_CAPSTONE, year_level='4th Year', leader=self.students[3])
+        DefenseSchedule.objects.create(
+            team=outsider, semester=self.semester, defense_stage=self.stage, scope='capstone',
+            scheduled_date=self.schedule.scheduled_date, start_time=time(14), room='Room 301')
+        # Even a reused UUID in another stage/event or scope is a separate session.
+        other_stage = DefenseStage.objects.create(label='Session Export Other Stage', display_order=99)
+        DefenseSchedule.objects.create(
+            team=outsider, semester=self.semester, defense_stage=other_stage,
+            session_id=self.schedule.session_id, scope='capstone',
+            scheduled_date=self.schedule.scheduled_date, start_time=time(15), room='Room 301')
+        DefenseSchedule.objects.filter(pk=self.pit_schedule.pk).update(session_id=self.schedule.session_id)
+        params = {
+            'session_anchor_id': self.schedule.pk, 'source_context': 'defense-board',
+            'search': self.team.name, 'status': 'scheduled', 'semester_id': self.semester.pk,
+        }
+        endpoint = '/api/reports/defense-schedules/'
+        preview = self.client.get(endpoint, {**params, 'export_format': 'json'})
+        self.assertEqual(preview.status_code, 200, preview.data)
+        self.assertEqual([row['team_name'] for row in preview.data['rows']],
+                         [self.team.name, teammate.name])
+        with pdfplumber.open(io.BytesIO(base64.b64decode(preview.data['pdf_base64']))) as pdf:
+            text = '\n'.join(page.extract_text() or '' for page in pdf.pages)
+        self.assertIn(teammate.name, ' '.join(text.split()))
+        self.assertNotIn(outsider.name, text)
+        self.assertNotIn(self.pit.name, text)
+        response, workbook = self.export('defense-schedules', **params)
+        cells = [str(cell.value) for sheet in workbook for row in sheet for cell in row]
+        self.assertIn(teammate.name, cells)
+        self.assertNotIn(outsider.name, cells)
+        self.assertNotIn(self.pit.name, cells)
+        self.assertIn(f'Session_{self.schedule.session_id}', response['Content-Disposition'])
+        pdf = self.client.get(endpoint, {**params, 'export_format': 'pdf'})
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b'%PDF'))
+
+    def test_pit_and_historical_session_exports_resolve_the_anchors_period(self):
+        self.semester.is_active = False
+        self.semester.save(update_fields=['is_active'])
+        for anchor, expected_team in [(self.schedule, self.team), (self.pit_schedule, self.pit)]:
+            with self.subTest(scope=anchor.scope):
+                response = self.client.get('/api/reports/defense-schedules/', {
+                    'session_anchor_id': anchor.pk, 'export_format': 'json'})
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual([row['team_name'] for row in response.data['rows']], [expected_team.name])
+
+    def test_session_export_rejects_invalid_or_inaccessible_anchors(self):
+        endpoint = '/api/reports/defense-schedules/'
+        for value in ['nope', '0', '-1']:
+            response = self.client.get(endpoint, {'session_anchor_id': value})
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.get(endpoint, {'session_anchor_id': 99999999}).status_code, 404)
+        self.client.force_authenticate(self.instructor)
+        response = self.client.get(endpoint, {'session_anchor_id': self.schedule.pk})
+        self.assertEqual(response.status_code, 404)
+
     def test_pit_timetable_keeps_instructor_and_omits_capstone_documenter(self):
         response, workbook = self.export('defense-schedules', scope='pit')
         sheet = workbook.active

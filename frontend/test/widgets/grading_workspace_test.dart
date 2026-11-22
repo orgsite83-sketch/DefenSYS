@@ -266,6 +266,65 @@ void main() {
     await loadPreviewFonts(force: true);
   });
 
+  for (final dark in [false, true]) {
+    for (final width in [320.0, 1200.0]) {
+      testWidgets(
+        'documenter-led grade sheet stays on evaluation at $width dark=$dark',
+        (tester) async {
+          final team = _team(posted: true, chair: width > 320);
+          team.workflowGrade!['workflow']['deliberation'] = {
+            'revision_mode': 'documenter',
+            'decision': null,
+          };
+          await _show(tester, team, width: width, dark: dark, scale: 1.3);
+          expect(_key('grading-evaluation-tab'), findsNothing);
+          expect(_key('grading-outcome-tab'), findsNothing);
+          expect(_key('outcome-footer'), findsNothing);
+          expect(
+            find.text('Evaluation submitted · Outcome pending'),
+            findsOneWidget,
+          );
+          expect(_key('evaluation-scroll'), findsOneWidget);
+          await capturePreview(
+            tester,
+            find.byType(GradeSheetTab),
+            'documenter-grade-sheet-${width.toInt()}-${dark ? 'dark' : 'light'}',
+            viewport: true,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('documenter-led shared hearing retains shared-system actions', (
+    tester,
+  ) async {
+    final team = _team(shared: true, posted: true);
+    team.workflowGrade!['workflow']['deliberation'] = {
+      'revision_mode': 'documenter',
+    };
+    await _show(tester, team);
+    expect(_key('grading-evaluation-tab'), findsOneWidget);
+    expect(_key('grading-outcome-tab'), findsNothing);
+    await _tap(tester, _key('grading-shared-tab'));
+    expect(_key('shared-system-option-c2'), findsOneWidget);
+    expect(_key('confirm-inline-shared-system'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('PIT chair retains the Outcome workspace and decision controls', (
+    tester,
+  ) async {
+    final team = _team(capstone: false, posted: true, complete: true);
+    await _show(tester, team);
+    expect(team.usesDocumenterOutcome, isFalse);
+    await _tap(tester, _key('grading-outcome-tab'));
+    expect(_key('outcome-footer'), findsOneWidget);
+    expect(find.text('Choose the official concept'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final target in ['team', 'individual', 'both']) {
     testWidgets(
       'section contribution preserves rubric weights for $target scoring',

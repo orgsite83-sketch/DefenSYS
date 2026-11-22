@@ -211,6 +211,11 @@ class EnrollmentSectionPreviewView(APIView):
         serializer = EnrollmentSectionPreviewRowSerializer(data=students, many=True)
         serializer.is_valid(raise_exception=True)
         validated_students = serializer.validated_data
+        from academic_period_management.section_naming import SectionResolver
+        section_resolver = SectionResolver(semester.pk)
+        for row in validated_students:
+            row['section'] = section_resolver.resolve(row.get('section', ''),
+                _normalize_year_level(row.get('year_level', '')))
 
         names = [_clean_spaces(s.get('id_number')) for s in validated_students]
         all_users = {u.username: u for u in User.objects.filter(username__in=names)}
@@ -384,6 +389,9 @@ class EnrollmentSectionPreviewView(APIView):
             base['blocking'] = blocking
             base['status_code'] = status_code
             base['status_label'] = status_label
+            from academic_period_management.section_naming import section_pattern_warning
+            base['section_warning'] = section_pattern_warning(base.get('section', ''), norm_year,
+                section_resolver.settings)
             results.append(base)
 
         return Response({'sections': results})

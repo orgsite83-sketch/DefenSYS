@@ -103,6 +103,44 @@ class DocumenterDecisionTests(APITestCase):
         self.grade.refresh_from_db()
         self.assertEqual(self.grade.panel_score, 82)
 
+    def test_panelist_results_show_only_the_recorded_documenter_outcome(self):
+        self.submit(8.2)
+        self.assertEqual(self.save_draft().status_code, 200)
+        self.client.force_authenticate(self.panelist)
+        endpoint = '/api/defense/schedules/panelist-results/'
+        response = self.client.get(endpoint)
+        self.assertEqual(response.status_code, 200, response.data)
+        row = next(item for item in response.data['results']
+                   if item['schedule_id'] == self.capstone_schedule.pk)
+        self.assertEqual(row['documenter_outcome'], {'decision': None})
+
+        self.client.force_authenticate(self.doc)
+        self.assertEqual(self.submit_minutes().status_code, 200)
+        self.client.force_authenticate(self.panelist)
+        response = self.client.get(endpoint)
+        self.assertEqual(response.status_code, 200, response.data)
+        row = next(item for item in response.data['results']
+                   if item['schedule_id'] == self.capstone_schedule.pk)
+        decision = row['documenter_outcome']['decision']
+        source = source_for(self.capstone_schedule)
+        self.assertEqual(decision['revision_entries'], source.revision_entries)
+        self.assertEqual(decision['demo_requirements'], source.demo_requirements)
+        self.assertEqual(decision['recorded_by'], self.doc.pk)
+        self.assertIsNone(decision['confirmed_by'])
+        self.assertEqual(decision['schedule_id'], self.capstone_schedule.pk)
+
+        self.client.force_authenticate(self.student)
+        self.assertEqual(self.client.get(endpoint).status_code, 403)
+
+    def test_pit_and_legacy_hearings_keep_their_existing_result_context(self):
+        from grading.grades.services import _documenter_result_context
+        from grading.grades.outcome_rules import documenter_policy
+        self.assertFalse(documenter_policy(self.pit_schedule))
+        self.assertEqual(_documenter_result_context(self.pit_schedule), {})
+        for version in (1, 2):
+            self.capstone_schedule.assessment_policy['deliberation_version'] = version
+            self.assertEqual(_documenter_result_context(self.capstone_schedule), {})
+
     def test_only_assigned_documenter_records_the_outcome(self):
         self.submit(8.2)
         for actor in (self.panelist, self.adviser, self.admin, self.student):
@@ -167,7 +205,7 @@ class DocumenterDecisionTests(APITestCase):
         counts = (TeamGrade.objects.count(), DefenseSchedule.objects.count())
         appointment = self.booking(source)
         self.assertEqual(appointment.requirements, source.demo_requirements)
-        verify(appointment, actor=self.panelist, data={'request_id': str(uuid.uuid4()),
+        verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
             'review_token': token(appointment), 'results': [
                 {'requirement_id': row['id'], 'status': 'satisfied'} for row in appointment.requirements], 'remarks': ''})
         self.assertEqual(outstanding(source), [])
@@ -250,6 +288,16 @@ class DocumenterDecisionTests(APITestCase):
         self.assertEqual(payload(grade, self.panelist)['revision_mode'], 'documenter')
         source.refresh_from_db()
         self.assertEqual(source.verdict, 'for_redefense')
+
+        self.client.force_authenticate(self.panelist)
+        result = self.client.get('/api/defense/schedules/panelist-results/')
+        self.assertEqual(result.status_code, 200, result.data)
+        by_schedule = {row['schedule_id']: row for row in result.data['results']}
+        self.assertEqual(by_schedule[repeat.pk]['documenter_outcome'], {'decision': None})
+        previous = by_schedule[self.capstone_schedule.pk]['documenter_outcome']['decision']
+        self.assertEqual(previous['id'], source.pk)
+        self.assertEqual(previous['verdict'], 'for_redefense')
+        self.assertEqual(previous['schedule_id'], self.capstone_schedule.pk)
 
 
 class DocumenterConceptDecisionTests(APITestCase):

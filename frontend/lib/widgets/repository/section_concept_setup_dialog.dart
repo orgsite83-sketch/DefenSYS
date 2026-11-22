@@ -1,3 +1,4 @@
+import 'package:defensys/widgets/pickers/people_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -133,40 +134,26 @@ class _SectionConceptSetupDialogState
                     },
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<int>(
-              initialValue: manager,
-              isExpanded: true,
-              decoration: const InputDecoration(
-                labelText: 'Section project manager',
-              ),
-              items: [
-                for (final s in _maps(widget.details['students']))
-                  DropdownMenuItem(
-                    value: s['id'] as int,
-                    child: Text('${s['name']}'),
-                  ),
-              ],
-              onChanged: busy ? null : (v) => setState(() => manager = v),
+            PeoplePicker(
+              label: 'Section project manager',
+              people: _maps(widget.details['students']),
+              selected: {if (manager != null) manager!},
+              enabled: !busy,
+              showClearButton: false,
+              onChanged: (ids) => setState(() => manager = ids.firstOrNull),
             ),
             const SizedBox(height: 12),
             if (widget.scope == 'pit' && reviewers.length == 1)
               Text('Section instructor: ${reviewers.single['name']}')
             else if (reviewers.isNotEmpty)
-              DropdownButtonFormField<int>(
+              PeoplePicker(
                 key: ValueKey('reviewer-$reviewer'),
-                initialValue: reviewer,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'System faculty reviewer',
-                ),
-                items: [
-                  for (final r in reviewers)
-                    DropdownMenuItem(
-                      value: r['id'] as int,
-                      child: Text('${r['name']}'),
-                    ),
-                ],
-                onChanged: busy ? null : (v) => setState(() => reviewer = v),
+                label: 'System faculty reviewer',
+                people: reviewers,
+                selected: {if (reviewer != null) reviewer!},
+                enabled: !busy,
+                showClearButton: false,
+                onChanged: (ids) => setState(() => reviewer = ids.firstOrNull),
               ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(

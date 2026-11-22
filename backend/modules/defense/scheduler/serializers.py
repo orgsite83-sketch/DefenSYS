@@ -130,7 +130,8 @@ class PanelistOptionSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'name', 'email', 'is_panelist']
+        fields = ['id', 'username', 'name', 'email', 'avatar', 'is_panelist']
+        read_only_fields = ['avatar']
 
     def get_name(self, obj):
         return display_name(obj)
@@ -485,10 +486,11 @@ class SchedulePanelistSerializer(serializers.ModelSerializer):
     username = serializers.CharField(source='panelist.username', read_only=True)
     name = serializers.SerializerMethodField()
     email = serializers.EmailField(source='panelist.email', read_only=True)
+    avatar = serializers.ImageField(source='panelist.avatar', read_only=True)
 
     class Meta:
         model = SchedulePanelist
-        fields = ['id', 'username', 'name', 'email', 'order', 'is_chair']
+        fields = ['id', 'username', 'name', 'email', 'avatar', 'order', 'is_chair']
 
     def get_name(self, obj):
         return display_name(obj.panelist)

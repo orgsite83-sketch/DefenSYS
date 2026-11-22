@@ -12,6 +12,15 @@ SCHOOL_YEAR_LOCK_REASON = (
 )
 
 
+class SectionNamingPattern(models.Model):
+    """An empty year is the school default; other rows override one cohort."""
+    year_level = models.CharField(max_length=20, primary_key=True, blank=True, default='')
+    pattern = models.CharField(max_length=80, default='BSIT-{year}{section}')
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True,
+        on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+
 def validate_school_year_label(value):
     if not SCHOOL_YEAR_PATTERN.fullmatch(value or ''):
         raise ValidationError('School year must use YYYY-YYYY format.')

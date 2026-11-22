@@ -140,7 +140,7 @@ class GradeCenterEventTeamsScreen extends ConsumerWidget {
                       }
                     : const {},
                 onBack: onBack,
-                headerActions: [
+                headerStatus: [
                   if (canManage && scope == 'pit')
                     Row(
                       mainAxisSize: MainAxisSize.min,
@@ -180,6 +180,8 @@ class GradeCenterEventTeamsScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
+                ],
+                headerActions: [
                   if (canManage)
                     Builder(
                       builder: (actionContext) {
@@ -228,11 +230,8 @@ class GradeCenterEventTeamsScreen extends ConsumerWidget {
                                       : 'Reopen Stage',
                                 ),
                               )
-                            : ShadButton(
+                            : ShadButton.outline(
                                 onPressed: busy ? null : changeCompletion,
-                                backgroundColor: DefensysTokens.successText,
-                                hoverBackgroundColor: const Color(0xFF065F46),
-                                foregroundColor: Colors.white,
                                 leading: busy && !state.isLoading
                                     ? const SizedBox(
                                         width: 16,
