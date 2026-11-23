@@ -55,4 +55,5 @@ void invalidateSessionProviders(Ref ref) {
   ref.invalidate(repositoryProvider);
   ref.invalidate(dashboardProvider);
   ref.invalidate(documenterProvider);
+  ref.invalidate(reDemoDocumenterProvider);
 }

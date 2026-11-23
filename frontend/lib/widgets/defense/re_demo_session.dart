@@ -15,6 +15,7 @@ import '../../navigation/admin_route_paths.dart';
 import '../../theme/defensys_tokens.dart';
 import '../../utils/operation_request_id.dart';
 import '../minutes/minutes_pdf_dialog.dart';
+import '../../screens/web/faculty/documenter/minutes_form_screen.dart';
 import '../shadcn/defensys_shadcn_scope.dart';
 
 String reDemoProgressLabel(Map progress) => switch (progress['state']) {
@@ -51,7 +52,7 @@ Future<void> showReDemoSessionDialog(
             Align(
               alignment: Alignment.centerRight,
               child: ShadButton.ghost(
-                onPressed: () => Navigator.pop(dialogContext),
+                onPressed: () => Navigator.maybePop(dialogContext),
                 child: const Text('Close'),
               ),
             ),
@@ -133,7 +134,7 @@ class _ReDemoSessionState extends ConsumerState<ReDemoSession> {
       }
       if (!mounted) return;
       final restore =
-          (item['can_record'] == true || item['can_verify'] == true) &&
+          item['can_verify'] == true &&
           draft?['review_token'] == item['review_token'];
       setState(() {
         _item = item;
@@ -263,8 +264,16 @@ class _ReDemoSessionState extends ConsumerState<ReDemoSession> {
             ),
           );
         }
-        final canRecord = item['can_record'] == true;
-        final canVerify = canRecord || item['can_verify'] == true;
+        if (item['can_review_re_demo_minutes'] == true) {
+          return MinutesFormScreen(
+            key: ValueKey('re-demo-minutes-${widget.appointmentId}'),
+            scheduleId: widget.appointmentId,
+            isReDemo: true,
+            embedded: true,
+            onBack: () => Navigator.of(context).pop(),
+          );
+        }
+        final canVerify = item['can_verify'] == true;
         final requirements = (item['requirements'] as List? ?? [])
             .whereType<Map>()
             .toList();
@@ -347,6 +356,23 @@ class _ReDemoSessionState extends ConsumerState<ReDemoSession> {
                                 teamName: '${item['team_name']}',
                               ),
                               child: const Text('View original minutes'),
+                            ),
+                          ),
+                        ],
+                        if (item['minutes_status'] == 'completed' &&
+                            item['can_view_re_demo_minutes'] == true) ...[
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: ShadButton.outline(
+                              onPressed: () => MinutesPdfDialog.show(
+                                context,
+                                scheduleId: widget.appointmentId,
+                                isReDemo: true,
+                                finalized: true,
+                                teamName: '${item['team_name']}',
+                              ),
+                              child: const Text('View signed re-demo minutes'),
                             ),
                           ),
                         ],
@@ -484,11 +510,7 @@ class _ReDemoSessionState extends ConsumerState<ReDemoSession> {
                           onPressed: _confirm,
                           child: Flexible(
                             child: Text(
-                              _busy
-                                  ? 'Saving…'
-                                  : canRecord
-                                  ? 'Record panel results'
-                                  : 'Confirm verification',
+                              _busy ? 'Saving…' : 'Confirm verification',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

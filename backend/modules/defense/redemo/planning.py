@@ -71,7 +71,7 @@ def assigned_teams(actor):
     rows = []
     for appointment in query.select_related('source__schedule__team__adviser').prefetch_related(
             'source__schedule__team__memberships__student'):
-        item = services.serialize(appointment, actor)
+        item = services.serialize(appointment, actor, include_panel_review=True)
         schedule, team = appointment.source.schedule, appointment.source.schedule.team
         end = datetime.combine(appointment.scheduled_date, appointment.start_time) + timedelta(minutes=appointment.slot_duration)
         rows.append({'id': team.pk, 'schedule_id': item['activity_id'],
@@ -151,8 +151,11 @@ def board_rows(request, base):
             'chair_panelist_id': appointment.chair_id, 'external_evaluator_ids': appointment.external_ids,
             'external_evaluators': external, 'documenter': appointment.documenter_id,
             'documenter_id': appointment.documenter_id,
-            'documenter_name': item['documenter_name'], 'minutes_required': False, 'minutes_status': None,
+            'documenter_name': item['documenter_name'], 'minutes_required': item['uses_minutes'],
+            'minutes_status': item['minutes_status'],
             'assessment': {'activity_type': 're_demo', 'requirements': appointment.requirements},
-            'can_manage': can_manage, 'can_edit': appointment.status == 'scheduled',
-            'can_reschedule': appointment.status == 'scheduled', 'can_delete': False})
+            'can_manage': can_manage,
+            'can_edit': appointment.status == 'scheduled' and item['minutes_status'] in (None, 'draft'),
+            'can_reschedule': appointment.status == 'scheduled' and item['minutes_status'] in (None, 'draft'),
+            'can_delete': False})
     return rows

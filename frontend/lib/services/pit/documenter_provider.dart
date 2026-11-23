@@ -12,6 +12,11 @@ final documenterProvider =
       DocumenterNotifier.new,
     );
 
+final reDemoDocumenterProvider =
+    NotifierProvider<DocumenterNotifier, DocumenterState>(
+      () => DocumenterNotifier(isReDemo: true),
+    );
+
 class DocumenterState {
   final bool isLoading;
   final List<Map<String, dynamic>> assignments;
@@ -65,7 +70,10 @@ class DocumenterState {
 }
 
 class DocumenterNotifier extends Notifier<DocumenterState> {
-  static String get minutesUrl => ApiConfig.defenseMinutesUrl;
+  DocumenterNotifier({this.isReDemo = false});
+  final bool isReDemo;
+  String get minutesUrl =>
+      '${ApiConfig.defenseMinutesUrl}${isReDemo ? '/re-demos' : ''}';
 
   /// HTTP request timeout – prevents the UI from hanging indefinitely.
   static const _requestTimeout = Duration(seconds: 30);
@@ -423,10 +431,13 @@ class DocumenterNotifier extends Notifier<DocumenterState> {
   }
 
   void _markDependentsChanged() {
-    ref.read(dataRefreshProvider.notifier).markChanged(const [
+    ref.read(dataRefreshProvider.notifier).markChanged([
       DataArea.dashboard,
       DataArea.documenter,
       DataArea.defenseBoard,
+      if (isReDemo) DataArea.scheduler,
+      if (isReDemo) DataArea.grades,
+      if (isReDemo) DataArea.teams,
     ]);
   }
 

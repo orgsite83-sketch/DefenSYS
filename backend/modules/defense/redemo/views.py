@@ -8,6 +8,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from authentication_access_control.scopes import manageable_schedules_for
+from authentication_access_control.guest_authentication import GuestJWTAuthentication
+from authentication_access_control.workspace_authentication import WorkspaceJWTAuthentication
 from grading.grades.outcome_models import DefenseOutcome
 from user_management.permissions import CanManageModule
 from . import services
@@ -104,11 +106,53 @@ class ReDemoListView(APIView):
 
 
 class ReDemoDetailView(APIView):
+    authentication_classes = [GuestJWTAuthentication, WorkspaceJWTAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request, appointment_id):
         appointment = get_object_or_404(services.visible(request.user), pk=appointment_id)
-        return Response({'appointment': services.serialize(appointment, request.user)})
+        return Response({'appointment': services.serialize(appointment, request.user, include_my_feedback=True)})
+
+
+class ReDemoFeedbackView(APIView):
+    authentication_classes = [GuestJWTAuthentication, WorkspaceJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request, appointment_id):
+        return self._save(request, appointment_id, finish_review=False)
+
+    def _save(self, request, appointment_id, *, finish_review):
+        appointment = get_object_or_404(services.visible(request.user), pk=appointment_id)
+        try:
+            result = services.save_panel_feedback(appointment, actor=request.user,
+                data=request.data, finish_review=finish_review)
+        except (DjangoValidationError, PermissionError) as exc:
+            return failure(exc)
+        return Response({'appointment': services.serialize(result, request.user, include_my_feedback=True)})
+
+
+class ReDemoReviewView(ReDemoFeedbackView):
+    http_method_names = ['post', 'options']
+
+    def post(self, request, appointment_id):
+        return self._save(request, appointment_id, finish_review=True)
+
+
+class ReDemoOriginalMinutesView(APIView):
+    authentication_classes = [GuestJWTAuthentication, WorkspaceJWTAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, appointment_id):
+        from django.http import FileResponse
+        from defense.minutes.models import DefenseMinutes
+        appointment = get_object_or_404(services.visible(request.user), pk=appointment_id)
+        if not services.feedback_author(appointment, request.user):
+            return Response({'detail': 'Only assigned panelists can use this link.'}, status=403)
+        minutes = get_object_or_404(DefenseMinutes.objects.exclude(pdf_file=''),
+            schedule_id=appointment.source.schedule_id, status='completed', pdf_file__isnull=False)
+        response = FileResponse(minutes.pdf_file.open('rb'), content_type='application/pdf', filename='original_minutes.pdf')
+        response['Cache-Control'] = 'no-store'
+        return response
 
 
 class ReDemoVerifyView(APIView):

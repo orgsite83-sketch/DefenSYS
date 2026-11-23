@@ -19,6 +19,8 @@ class MinutesPdfDialog extends ConsumerStatefulWidget {
   const MinutesPdfDialog({
     super.key,
     required this.scheduleId,
+    this.isReDemo = false,
+    this.originalReDemoId,
     required this.finalized,
     this.teamName = 'Defense',
     this.allowAdviserSigning = false,
@@ -26,6 +28,8 @@ class MinutesPdfDialog extends ConsumerStatefulWidget {
   }) : assert(!finalized || !(allowAdviserSigning || allowChairmanSigning)),
        assert(!(allowAdviserSigning && allowChairmanSigning));
   final int scheduleId;
+  final bool isReDemo;
+  final int? originalReDemoId;
   final bool finalized;
   final String teamName;
   final bool allowAdviserSigning;
@@ -36,6 +40,8 @@ class MinutesPdfDialog extends ConsumerStatefulWidget {
   static Future<bool?> show(
     BuildContext context, {
     required int scheduleId,
+    bool isReDemo = false,
+    int? originalReDemoId,
     required bool finalized,
     String teamName = 'Defense',
     bool allowAdviserSigning = false,
@@ -44,6 +50,8 @@ class MinutesPdfDialog extends ConsumerStatefulWidget {
     context: context,
     builder: (_) => MinutesPdfDialog(
       scheduleId: scheduleId,
+      isReDemo: isReDemo,
+      originalReDemoId: originalReDemoId,
       finalized: finalized,
       teamName: teamName,
       allowAdviserSigning: allowAdviserSigning,
@@ -108,7 +116,7 @@ class _MinutesPdfDialogState extends ConsumerState<MinutesPdfDialog> {
           : 'sign-adviser';
       final client = ref.read(authenticatedHttpClientProvider);
       final uri = Uri.parse(
-        '${ApiConfig.defenseMinutesUrl}/${widget.scheduleId}/$endpoint/',
+        '${ApiConfig.defenseMinutesUrl}${widget.isReDemo ? '/re-demos' : ''}/${widget.scheduleId}/$endpoint/',
       );
       final response =
           await ((_minutesReviewToken ?? '').isEmpty
@@ -151,6 +159,8 @@ class _MinutesPdfDialogState extends ConsumerState<MinutesPdfDialog> {
   void didUpdateWidget(covariant MinutesPdfDialog oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.scheduleId != widget.scheduleId ||
+        oldWidget.originalReDemoId != widget.originalReDemoId ||
+        oldWidget.isReDemo != widget.isReDemo ||
         oldWidget.finalized != widget.finalized ||
         oldWidget.allowAdviserSigning != widget.allowAdviserSigning ||
         oldWidget.allowChairmanSigning != widget.allowChairmanSigning) {
@@ -177,7 +187,9 @@ class _MinutesPdfDialogState extends ConsumerState<MinutesPdfDialog> {
           .read(authenticatedHttpClientProvider)
           .get(
             Uri.parse(
-              '${ApiConfig.defenseMinutesUrl}/${widget.scheduleId}/$endpoint/',
+              widget.originalReDemoId != null
+                  ? '${ApiConfig.baseUrl}/defense/re-demos/${widget.originalReDemoId}/original-minutes/'
+                  : '${ApiConfig.defenseMinutesUrl}${widget.isReDemo ? '/re-demos' : ''}/${widget.scheduleId}/$endpoint/',
             ),
           )
           .timeout(const Duration(seconds: 30));

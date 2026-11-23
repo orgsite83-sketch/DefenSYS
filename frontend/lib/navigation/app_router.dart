@@ -273,6 +273,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               }
               return MinutesFormScreen(
                 scheduleId: id,
+                isReDemo: state.uri.queryParameters['activity'] == 're_demo',
                 onBack: () => context.go(AppRoutes.documenter),
               );
             },

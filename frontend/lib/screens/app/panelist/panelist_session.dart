@@ -40,7 +40,13 @@ class PanelistSession {
   bool isHistory(List<PanelistSession> sessions) =>
       sessions
           .where((session) => session.day == day)
-          .every((session) => session.finished) &&
+          .every(
+            (session) =>
+                session.finished &&
+                session.teams.every(
+                  (team) => !team.usesReDemoMinutes || team.isCompleted,
+                ),
+          ) &&
       sessions.any((session) => session.day.isAfter(day));
 
   DefenseSessionWindow get window => DefenseSessionWindow(

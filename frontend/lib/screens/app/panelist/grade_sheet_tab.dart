@@ -27,6 +27,7 @@ import 'widgets/evaluation_navigation.dart';
 import 'widgets/team_grade_chooser.dart';
 import 'widgets/defense_team_summary.dart';
 import '../../../widgets/defense/re_demo_session.dart';
+import 'widgets/re_demo_review_card.dart';
 import 'widgets/defense_materials_card.dart';
 import 'widgets/grading_workspace_navigation.dart';
 import 'widgets/shared_system_assessment_review.dart';
@@ -37,6 +38,7 @@ class GradeSheetTab extends ConsumerStatefulWidget {
   final void Function(int) onTeamChanged;
   final VoidCallback? onGradesSubmitted;
   final VoidCallback? onEvaluationChanged;
+  final VoidCallback? onReturnToAssignments;
   final Future<void> Function()? onRefresh;
   final String emptyMessage;
   final bool stageScoped;
@@ -48,6 +50,7 @@ class GradeSheetTab extends ConsumerStatefulWidget {
     required this.onTeamChanged,
     this.onGradesSubmitted,
     this.onEvaluationChanged,
+    this.onReturnToAssignments,
     this.onRefresh,
     this.emptyMessage = 'No teams available',
     this.stageScoped = false,
@@ -920,7 +923,11 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
         (team) => _identity(team) == _identity(chosen),
       );
       if (index < 0) return false;
-      setState(() => _verifiedTeamIdentity = _identity(widget.teams[index]));
+      setState(
+        () => _verifiedTeamIdentity = widget.teams[index].isReDemo
+            ? null
+            : _identity(widget.teams[index]),
+      );
       widget.onTeamChanged(index);
       if (_scrollController.hasClients) _scrollController.jumpTo(0);
       return true;
@@ -939,20 +946,60 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
     final team = widget.teams[widget.selectedTeamIndex];
     final unavailable = !team.gradingAvailable && !team.isPosted;
     if (team.isReDemo) {
+      final next = _nextReviewAssignment();
       return DefensysShadcnScope(
         child: Column(
           children: [
             _buildGradingContext(team),
             Expanded(
-              child: ReDemoSession(
-                key: ValueKey(team.scheduleId),
-                appointmentId: team.reDemoId!,
-                draft: team.reDemoDraft,
-                onVerified: widget.onRefresh,
-                onBusyChanged: (busy) {
-                  if (mounted) setState(() => _isSubmittingVerdict = busy);
-                },
-              ),
+              child: team.usesReDemoMinutes
+                  ? SingleChildScrollView(
+                      key: ValueKey(team.scheduleId),
+                      controller: _scrollController,
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          DefenseTeamSummary(
+                            key: const ValueKey('team-defense-brief'),
+                            team: team,
+                            showDetailsInitially: !_isVerified(team),
+                          ),
+                          const SizedBox(height: 16),
+                          if (_isVerified(team) ||
+                              team.isCompleted ||
+                              team.reDemoReviewed)
+                            ReDemoReviewCard(
+                              key: ValueKey(team.reDemoId),
+                              team: team,
+                              onReviewed: (reviewedAt) {
+                                team.reDemo['reviewed_at'] = reviewedAt;
+                                team.reDemo['can_finish_review'] = false;
+                                setState(() {});
+                                widget.onEvaluationChanged?.call();
+                              },
+                              onNextTeam: next == null
+                                  ? null
+                                  : _goToNextReviewAssignment,
+                              onReturnToAssignments:
+                                  widget.onReturnToAssignments,
+                            )
+                          else
+                            _buildTeamEntry(team),
+                        ],
+                      ),
+                    )
+                  : ReDemoSession(
+                      key: ValueKey(team.scheduleId),
+                      appointmentId: team.reDemoId!,
+                      draft: team.reDemoDraft,
+                      onVerified: widget.onRefresh,
+                      onBusyChanged: (busy) {
+                        if (mounted) {
+                          setState(() => _isSubmittingVerdict = busy);
+                        }
+                      },
+                    ),
             ),
           ],
         ),
@@ -1083,6 +1130,33 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
         ],
       ),
     );
+  }
+
+  int? _nextReviewAssignment() {
+    final current = widget.selectedTeamIndex;
+    final teams = widget.teams;
+    for (var offset = 1; offset < teams.length; offset++) {
+      final index = (current + offset) % teams.length;
+      final team = teams[index];
+      if (team.panelWorkFinished || team.isLockedByDate) continue;
+      if (team.usesReDemoMinutes
+          ? team.canFinishReDemoReview
+          : team.isReDemo || team.gradingAvailable || team.needsChairDecision) {
+        return index;
+      }
+    }
+    return null;
+  }
+
+  void _goToNextReviewAssignment() {
+    final next = _nextReviewAssignment();
+    if (next == null) {
+      widget.onReturnToAssignments?.call();
+      return;
+    }
+    setState(() => _verifiedTeamIdentity = null);
+    widget.onTeamChanged(next);
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
   }
 
   Widget _buildEvaluationLayout(TeamData team, Widget content) {
@@ -1542,13 +1616,15 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text(
-          'Ready to evaluate?',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        Text(
+          team.isReDemo ? 'Ready for the re-demo?' : 'Ready to evaluate?',
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 8),
         Text(
-          'Match the project and presenting members above before starting. These scores will belong to ${team.name}.',
+          team.isReDemo
+              ? 'Match the project and presenting members before starting.'
+              : 'Match the project and presenting members above before starting. These scores will belong to ${team.name}.',
           style: TextStyle(
             fontSize: 12,
             height: 1.5,
@@ -1566,7 +1642,9 @@ class GradeSheetTabState extends ConsumerState<GradeSheetTab> {
           onPressed: () =>
               setState(() => _verifiedTeamIdentity = _identity(team)),
           child: Text(
-            '${team.hasDraft ? 'Resume grading' : 'Start grading'} ${team.name}',
+            team.isReDemo
+                ? 'Start re-demo'
+                : '${team.hasDraft ? 'Resume grading' : 'Start grading'} ${team.name}',
             textAlign: TextAlign.center,
           ),
         ),

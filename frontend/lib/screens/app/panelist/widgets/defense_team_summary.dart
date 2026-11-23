@@ -237,7 +237,9 @@ class DefenseTeamSummary extends StatelessWidget {
                               ),
                               const SizedBox(height: 3),
                               Text(
-                                'Attempt #${team.attemptCount}',
+                                team.isReDemo
+                                    ? 'Re-demo'
+                                    : 'Attempt #${team.attemptCount}',
                                 style: TextStyle(
                                   fontSize: 11,
                                   color: DefensysTokens.textSecondaryOf(

@@ -109,15 +109,15 @@ class SharedReDemoSchedulingTests(APITestCase):
         self.assert_scheduling_attention(1)
         self.confirm(self.preview())
         appointment = ReDemoAppointment.objects.get(status='scheduled')
-        verify(appointment, actor=self.documenter, data={'request_id': str(uuid.uuid4()),
-            'review_token': token(appointment), 'remarks': 'OCR needs another correction.',
-            'results': [{'requirement_id': 'ocr', 'status': 'needs_work'}]})
+        from defense.minutes.test_redemo_minutes import complete_minutes
+        complete_minutes(self, appointment, results=[{'requirement_id': 'ocr', 'status': 'needs_work'}],
+            remarks='OCR needs another correction.')
+        self.client.force_authenticate(self.admin)
         self.assert_scheduling_attention(1)
         self.confirm(self.preview())
         appointment = ReDemoAppointment.objects.get(status='scheduled')
-        verify(appointment, actor=self.documenter, data={'request_id': str(uuid.uuid4()),
-            'review_token': token(appointment),
-            'results': [{'requirement_id': 'ocr', 'status': 'satisfied'}]})
+        complete_minutes(self, appointment, results=[{'requirement_id': 'ocr', 'status': 'satisfied'}])
+        self.client.force_authenticate(self.admin)
         self.assert_scheduling_attention(0)
 
     def test_demo_and_assessed_defense_share_one_scheduling_action(self):
@@ -200,7 +200,14 @@ class SharedReDemoSchedulingTests(APITestCase):
         self.assertEqual(demo['re_demo_id'], ReDemoAppointment.objects.get().pk)
         self.assertTrue(all(p['name'] for p in demo['panelists']))
         self.assertIsNone(demo.get('grade_id'))
-        self.assertFalse(demo['minutes_required'])
+        self.assertTrue(demo['minutes_required'])
+        self.assertIsNone(demo['minutes_status'])
+        original = next(row for row in response.data['schedules'] if row['id'] == self.original.pk)
+        self.assertEqual(original['display_status'], 're_demo_required')
+        self.assertEqual(demo['display_status'], 're_demo_scheduled')
+        for status, expected_id in [('re_demo_required', self.original.pk), ('re_demo_scheduled', demo['id'])]:
+            filtered = self.client.get('/api/defense/board/', {'workspace': 'operations', 'status': status})
+            self.assertEqual([row['id'] for row in filtered.data['schedules']], [expected_id])
         result = self.client.post(self.url + 'generate-plan/', self.inputs(), format='json')
         self.assertEqual(result.status_code, 400, result.data)
 
@@ -276,12 +283,13 @@ class SharedReDemoSchedulingTests(APITestCase):
         payload = {'request_id': str(uuid.uuid4()), 'review_token': token(first), 'results': [
             {'requirement_id': 'ocr', 'status': 'satisfied'},
             {'requirement_id': 'export', 'status': 'needs_work'}], 'remarks': 'Report export still omits a page.'}
-        recorded = self.client.post(f'/api/defense/re-demos/{first.pk}/verify/', payload, format='json')
+        from defense.minutes.test_redemo_minutes import complete_minutes
+        recorded = complete_minutes(self, first, results=payload['results'], remarks=payload['remarks'])
         self.assertEqual(recorded.status_code, 200, recorded.data)
         self.assertEqual(recorded.data['appointment']['recorded_by_id'], self.documenter.pk)
         self.assertEqual(recorded.data['appointment']['progress']['outstanding_count'], 1)
         self.assertEqual(self.client.post(f'/api/defense/re-demos/{first.pk}/verify/', payload,
-            format='json').status_code, 200)
+            format='json').status_code, 400)
         first.refresh_from_db()
         self.assertIsNone(first.verified_by_id)
         self.assertEqual(first.recorded_by_id, self.documenter.pk)
@@ -292,9 +300,7 @@ class SharedReDemoSchedulingTests(APITestCase):
         self.confirm(next_preview)
         second = ReDemoAppointment.objects.get(status='scheduled')
         self.client.force_authenticate(self.documenter)
-        response = self.client.post(f'/api/defense/re-demos/{second.pk}/verify/', {
-            'request_id': str(uuid.uuid4()), 'review_token': token(second),
-            'results': [{'requirement_id': 'export', 'status': 'satisfied'}], 'remarks': ''}, format='json')
+        response = complete_minutes(self, second, results=[{'requirement_id': 'export', 'status': 'satisfied'}])
         self.assertEqual(response.status_code, 200, response.data)
         history = self.client.get('/api/defense/re-demos/', {'source_schedule_id': self.original.pk})
         self.assertEqual(history.data['progress']['state'], 'verified')

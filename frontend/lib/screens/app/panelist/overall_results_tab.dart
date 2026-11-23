@@ -3,7 +3,6 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../models/defense_workflow_labels.dart';
 import '../../../widgets/shadcn/defensys_shadcn_scope.dart';
 import '../../../widgets/defense/re_demo_session.dart';
-import '../../../widgets/defense/re_demo_follow_up.dart';
 import '../../../widgets/grading/panel_deliberation_panel.dart';
 import 'widgets/panelist_segmented_tabs.dart';
 
@@ -326,17 +325,6 @@ class _OverallResultsTabState extends State<OverallResultsTab> {
             DefenseDecisionSummary(
               decision: Map<String, dynamic>.from(decision),
             ),
-            if ((decision['demo_requirements'] as List? ?? []).isNotEmpty &&
-                int.tryParse('${result['schedule_id']}') != null) ...[
-              const SizedBox(height: 12),
-              ShadButton.outline(
-                onPressed: () => showReDemoFollowUpDialog(
-                  context,
-                  scheduleId: int.parse('${result['schedule_id']}'),
-                ),
-                child: const Text('Re-demo follow-up'),
-              ),
-            ],
           ],
         ],
       ),

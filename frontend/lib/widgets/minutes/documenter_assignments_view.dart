@@ -8,16 +8,18 @@ import '../../theme/defensys_tokens.dart';
 import 'documenter_assignment_tile.dart';
 import 'minutes_pdf_dialog.dart';
 import '../defense/re_demo_session.dart';
-import '../defense/re_demo_follow_up.dart';
+import '../../screens/web/faculty/documenter/minutes_form_screen.dart';
 
 class DocumenterAssignmentsView extends ConsumerStatefulWidget {
   const DocumenterAssignmentsView({
     super.key,
     required this.onOpenMinutes,
+    this.onOpenReDemoMinutes,
     this.recordsOnly = false,
     this.showHeader = true,
   });
   final ValueChanged<int> onOpenMinutes;
+  final ValueChanged<int>? onOpenReDemoMinutes;
   final bool recordsOnly, showHeader;
   @override
   ConsumerState<DocumenterAssignmentsView> createState() =>
@@ -323,20 +325,6 @@ class _DocumenterAssignmentsViewState
                       wide: constraints.maxWidth >= 900,
                       onOpen: () => _open(visible[index]),
                       onPreview: () => _preview(visible[index]),
-                      onFollowUp:
-                          visible[index].isReDemo ||
-                              ((visible[index].data['assessment']
-                                      as Map?)?['re_demo']
-                                  is Map)
-                          ? () => showReDemoFollowUpDialog(
-                              context,
-                              scheduleId: visible[index].isReDemo
-                                  ? (visible[index].data['source_schedule_id']
-                                            as num)
-                                        .toInt()
-                                  : visible[index].id,
-                            )
-                          : null,
                     ),
                   ],
                 ],
@@ -349,11 +337,26 @@ class _DocumenterAssignmentsViewState
   }
 
   Future<void> _open(DocumenterAssignment assignment) async {
-    if (assignment.isReDemo) {
+    if (assignment.minutesStatus == 'completed') {
+      await _preview(assignment);
+    } else if (assignment.isReDemo && assignment.usesMinutes) {
+      if (widget.onOpenReDemoMinutes != null) {
+        widget.onOpenReDemoMinutes!(assignment.id);
+      } else {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (routeContext) => MinutesFormScreen(
+              scheduleId: assignment.id,
+              isReDemo: true,
+              onBack: () => Navigator.of(routeContext).pop(),
+            ),
+          ),
+        );
+        if (mounted) await _refresh();
+      }
+    } else if (assignment.isReDemo) {
       await showReDemoSessionDialog(context, appointmentId: assignment.id);
       if (mounted) await _refresh();
-    } else if (assignment.minutesStatus == 'completed') {
-      await _preview(assignment);
     } else {
       widget.onOpenMinutes(assignment.id);
     }
@@ -510,6 +513,7 @@ class _DocumenterAssignmentsViewState
       MinutesPdfDialog.show(
         context,
         scheduleId: assignment.id,
+        isReDemo: assignment.isReDemo && assignment.usesMinutes,
         finalized: assignment.minutesStatus == 'completed',
         teamName: assignment.team,
       );

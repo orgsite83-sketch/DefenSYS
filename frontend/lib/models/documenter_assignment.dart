@@ -13,30 +13,29 @@ class DocumenterAssignment {
   String? get minutesStatus => data['minutes_status']?.toString();
   bool get cancelled => data['status'] == 'cancelled';
   bool get locked => cancelled || data['status'] == 'archived';
+  bool get usesMinutes => !isReDemo || data['uses_minutes'] == true;
   bool get signed =>
-      (isReDemo && data['status'] == 'done') ||
+      (isReDemo && !usesMinutes && data['status'] == 'done') ||
       ['submitted', 'adviser_signed', 'completed'].contains(minutesStatus);
   bool get hasComments => data['minutes_has_comments'] == true;
   DateTime? get date =>
       DateTime.tryParse(data['scheduled_date']?.toString() ?? '');
-  String get statusLabel => isReDemo
+  String get statusLabel => isReDemo && !usesMinutes
       ? data['status'] == 'done'
             ? data['verification_result'] == 'verified'
                   ? 'Demonstrations verified'
                   : 'Another re-demo required'
             : cancelled
             ? 'Cancelled'
-            : 'Results to record'
+            : 'Re-demo scheduled'
       : switch (minutesStatus) {
           'completed' => 'Finalized',
           'adviser_signed' => 'Awaiting chairman signature',
           'submitted' => 'Awaiting adviser signature',
           _ => hasComments ? 'Minutes in progress' : 'Minutes not started',
         };
-  String get actionLabel => isReDemo
-      ? signed || locked
-            ? 'View re-demo record'
-            : 'Record panel results'
+  String get actionLabel => isReDemo && !usesMinutes
+      ? 'View re-demo record'
       : locked || signed
       ? (minutesStatus == 'completed' ? 'View signed PDF' : 'View minutes')
       : hasComments

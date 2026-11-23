@@ -109,6 +109,9 @@ class _DocumenterDashboardState extends ConsumerState<DocumenterDashboard>
                 child: DocumenterAssignmentsView(
                   recordsOnly: _tab == 1,
                   showHeader: DefensysMobileBrand.usesMobileHeader(context),
+                  onOpenReDemoMinutes: (id) => context.go(
+                    '${AppRoutes.documenter}/minutes/$id?activity=re_demo',
+                  ),
                   onOpenMinutes: (id) =>
                       context.go('${AppRoutes.documenter}/minutes/$id'),
                 ),

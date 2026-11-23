@@ -205,9 +205,9 @@ class DocumenterDecisionTests(APITestCase):
         counts = (TeamGrade.objects.count(), DefenseSchedule.objects.count())
         appointment = self.booking(source)
         self.assertEqual(appointment.requirements, source.demo_requirements)
-        verify(appointment, actor=appointment.documenter, data={'request_id': str(uuid.uuid4()),
-            'review_token': token(appointment), 'results': [
-                {'requirement_id': row['id'], 'status': 'satisfied'} for row in appointment.requirements], 'remarks': ''})
+        from .test_redemo_minutes import complete_minutes
+        complete_minutes(self, appointment, results=[
+            {'requirement_id': row['id'], 'status': 'satisfied'} for row in appointment.requirements])
         self.assertEqual(outstanding(source), [])
         self.assertEqual(counts, (TeamGrade.objects.count(), DefenseSchedule.objects.count()))
         self.grade.refresh_from_db()

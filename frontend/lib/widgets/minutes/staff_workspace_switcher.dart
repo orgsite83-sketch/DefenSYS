@@ -52,6 +52,7 @@ void clearStaffWorkspaceData(WidgetRef ref) {
   ref.invalidate(adviserGradingProvider);
   ref.invalidate(weeklyProgressProvider);
   ref.invalidate(documenterProvider);
+  ref.invalidate(reDemoDocumenterProvider);
   ref.read(authenticatedHttpClientProvider).clearFileCache();
 }
 

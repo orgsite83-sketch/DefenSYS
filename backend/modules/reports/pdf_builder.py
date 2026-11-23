@@ -245,10 +245,13 @@ class DefensysPdfReportBuilder:
         custom_style: TableStyle = None,
         space_after: float = 0.10 * inch,
         repeat_headers: bool = False,
+        split_in_row: bool = False,
     ):
         """
         Adds a fully formatted institutional table.
         Automatically converts strings / numbers into Paragraphs with appropriate cell styles.
+        With split_in_row, fill the available page before repeating the header.
+        Callers must top-align split cells to avoid large continuation padding.
         """
         bold_cols_set = set(bold_cols or [])
         num_cols = len(headers) if headers else (len(rows[0]) if rows else 0)
@@ -292,7 +295,12 @@ class DefensysPdfReportBuilder:
         if not formatted_table_data:
             return self
 
-        t = Table(formatted_table_data, colWidths=col_widths, repeatRows=1 if headers and repeat_headers else 0)
+        # Prefer splitting within a row when enabled. Splitting between rows
+        # first can leave enough room to draw a second header on the same page.
+        t = Table(formatted_table_data, colWidths=col_widths,
+                  repeatRows=1 if headers and repeat_headers else 0,
+                  splitByRow=0 if split_in_row else 1,
+                  splitInRow=int(split_in_row))
         t.setStyle(custom_style or defensys_table_style())
         self.story.append(t)
         if space_after:

@@ -13,13 +13,13 @@ class MinutesReviewDialog extends StatelessWidget {
     this.outcomeReadyLabel = 'Panel decision confirmed',
   });
   final Uint8List pdfBytes;
-  final Map<String, bool> panelists;
+  final List<({String label, bool done})> panelists;
   final bool hasSignature;
   final bool outcomeReady;
   final String outcomeReadyLabel;
   bool get ready =>
       panelists.isNotEmpty &&
-      panelists.values.every((done) => done) &&
+      panelists.every((entry) => entry.done) &&
       hasSignature &&
       outcomeReady;
 
@@ -34,8 +34,7 @@ class MinutesReviewDialog extends StatelessWidget {
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 12),
-        for (final panelist in panelists.entries)
-          _check(panelist.key, panelist.value),
+        for (final panelist in panelists) _check(panelist.label, panelist.done),
         _check('E-signature uploaded', hasSignature),
         if (!outcomeReady) _check(outcomeReadyLabel, false),
         const SizedBox(height: 12),

@@ -45,15 +45,34 @@ def missing_panelist_comments(minutes, comments):
     faculty_ids = {comment.panelist_id for comment in comments if comment.panelist_id is not None}
     guest_ids = {comment.guest_invitation_id for comment in comments if comment.guest_invitation_id is not None}
     missing = []
-    for order, member in enumerate(minutes_panel_roster(minutes.schedule)):
+    external_ids = {row.external_evaluator_id for row in comments if row.external_evaluator_id is not None}
+    for order, member in enumerate(roster_for_minutes(minutes)):
         if ((member['panelist_id'] is not None and member['panelist_id'] in faculty_ids)
-                or (member['guest_invitation_id'] is not None and member['guest_invitation_id'] in guest_ids)):
+                or (member['guest_invitation_id'] is not None and member['guest_invitation_id'] in guest_ids)
+                or (member.get('external_evaluator_id') in external_ids)):
             continue
         missing.append(MinutesPanelistComment(
             minutes=minutes, panelist_id=member['panelist_id'], guest_invitation_id=member['guest_invitation_id'],
+            external_evaluator_id=member.get('external_evaluator_id'),
             panelist_name_snapshot=member['name'], panelist_role_snapshot=member['role'], display_order=order,
         ))
     return missing
+
+
+def roster_for_minutes(minutes):
+    if not minutes.re_demo_id:
+        return minutes_panel_roster(minutes.schedule)
+    appointment = minutes.re_demo
+    people = sorted(appointment.panelists.all(), key=lambda person: (person.pk != appointment.chair_id, person.pk))
+    roster = [{'panelist_id': person.pk, 'guest_invitation_id': None,
+        'name': person.get_full_name() or person.username,
+        'role': 'Chair' if person.pk == appointment.chair_id else 'Panel Member',
+        'is_chair': person.pk == appointment.chair_id, 'is_external': False} for person in people]
+    from user_management.models import ExternalEvaluator
+    roster.extend({'panelist_id': None, 'guest_invitation_id': None, 'external_evaluator_id': person.pk, 'name': person.name,
+        'role': 'External Panelist', 'is_chair': False, 'is_external': True}
+        for person in ExternalEvaluator.objects.filter(pk__in=appointment.external_ids).order_by('pk'))
+    return roster
 
 
 @transaction.atomic

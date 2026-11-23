@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from defense.scheduler.serializers import DefenseScheduleSerializer, display_name
 from .models import DefenseMinutes, MinutesPanelistComment
-from .services import minutes_panel_roster
+from .services import roster_for_minutes
 
 User = get_user_model()
 
@@ -26,15 +26,17 @@ class MinutesPanelistCommentSerializer(serializers.ModelSerializer):
             'id',
             'panelist',
             'guest_invitation',
+            'external_evaluator',
             'panelist_name_snapshot',
             'panelist_role_snapshot',
             'comments',
             'display_order',
         ]
-        read_only_fields = ['id', 'panelist', 'guest_invitation', 'panelist_name_snapshot', 'panelist_role_snapshot', 'display_order']
+        read_only_fields = ['id', 'panelist', 'guest_invitation', 'external_evaluator', 'panelist_name_snapshot', 'panelist_role_snapshot', 'display_order']
 
 
 class DefenseMinutesSerializer(serializers.ModelSerializer):
+    re_demo_context = serializers.SerializerMethodField()
     decision_context = serializers.SerializerMethodField()
     official_outcome = serializers.SerializerMethodField()
     outcome_required = serializers.SerializerMethodField()
@@ -48,6 +50,7 @@ class DefenseMinutesSerializer(serializers.ModelSerializer):
     class Meta:
         model = DefenseMinutes
         fields = [
+            're_demo_context',
             'official_outcome', 'outcome_required', 'decision_context',
             'id',
             'revisions',
@@ -87,14 +90,20 @@ class DefenseMinutesSerializer(serializers.ModelSerializer):
         return display_name(obj.documenter_signed_by)
 
     def get_official_outcome(self, obj):
+        if obj.re_demo_id:
+            return None
         from grading.grades.deliberation import source_for, decision_payload
         return obj.outcome_snapshot or decision_payload(source_for(obj.schedule), public=True)
 
     def get_decision_context(self, obj):
+        if obj.re_demo_id:
+            return None
         from .decision import context
         return context(obj)
 
     def get_outcome_required(self, obj):
+        if obj.re_demo_id:
+            return False
         from grading.grades.outcome_rules import deliberation_policy
         return deliberation_policy(obj.schedule)
 
@@ -113,9 +122,9 @@ class DefenseMinutesSerializer(serializers.ModelSerializer):
         return display_name(obj.chairman_signed_by)
 
     def get_schedule(self, obj):
-        schedule = obj.schedule
+        schedule = obj.source_schedule
         panelists = []
-        for order, member in enumerate(minutes_panel_roster(schedule)):
+        for order, member in enumerate(roster_for_minutes(obj)):
             panelists.append({
                 'id': member['panelist_id'],
                 'guest_invitation_id': member['guest_invitation_id'],
@@ -126,9 +135,34 @@ class DefenseMinutesSerializer(serializers.ModelSerializer):
             })
         panelists.sort(key=lambda p: (not p['is_chair'], p.get('order') or 0))
         return {
-            'id': schedule.id,
-            'documenter': schedule.documenter_id,
+            'id': obj.re_demo_id or schedule.id,
+            'activity_type': 're_demo' if obj.re_demo_id else 'defense',
+            'documenter': obj.re_demo.documenter_id if obj.re_demo_id else schedule.documenter_id,
             'team_adviser_id': schedule.team.adviser_id if (schedule.team and schedule.team.adviser) else None,
-            'status': schedule.status,
+            'status': obj.re_demo.status if obj.re_demo_id else schedule.status,
             'panelists': panelists,
         }
+
+    def get_re_demo_context(self, obj):
+        if not obj.re_demo_id:
+            return None
+        from .redemo import draft_ready, require_available
+        from defense.redemo.services import token, can_record, current_panel_feedback
+        from django.core.exceptions import ValidationError
+        appointment = obj.re_demo
+        from .views import has_minutes_view_permission
+        actor = getattr(self.context.get('request'), 'user', None)
+        can_edit = bool(actor and can_record(appointment, actor) and obj.status == 'draft')
+        if can_edit:
+            try:
+                require_available(appointment)
+            except ValidationError:
+                can_edit = False
+        return {'appointment_id': appointment.pk, 'source_schedule_id': appointment.source.schedule_id,
+            'can_edit': can_edit,
+            'panel_feedback': current_panel_feedback(appointment),
+            'can_view_original_minutes': bool(actor and has_minutes_view_permission(actor, appointment.source.schedule)
+                and DefenseMinutes.objects.filter(schedule=appointment.source.schedule).exists()),
+            'requirements': appointment.requirements, 'draft': obj.decision_draft or {'appointment_token': token(appointment)},
+            'recorded': obj.outcome_snapshot, 'draft_ready': draft_ready(obj),
+            'operation_state': appointment.operation_state}

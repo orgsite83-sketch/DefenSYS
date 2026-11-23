@@ -536,17 +536,87 @@ void main() {
             },
           ],
         );
-        expect(find.text('Review demonstrations'), findsOneWidget);
+        expect(find.text('Review demonstrations'), findsNothing);
+        expect(find.text('Re-demo'), findsNothing);
         expect(find.text('Schedule re-demo'), findsNothing);
         final menu = find.byKey(const ValueKey('defense-actions-redemo:7'));
-        await tester.ensureVisible(menu);
-        await tester.tap(menu);
+        final trigger = find.descendant(
+          of: menu,
+          matching: find.byIcon(LucideIcons.ellipsis),
+        );
+        await tester.ensureVisible(trigger);
         await tester.pumpAndSettle();
+        await tester.tap(trigger);
+        await tester.pumpAndSettle();
+        expect(find.text('Review demonstrations'), findsOneWidget);
         expect(find.text('Evaluation & grades'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
   }
+  testWidgets('Progress keeps both the defense and booked re-demo', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      external: _External(),
+      width: 1400,
+      schedules: [
+        {
+          ..._defense(1, display: 're_demo_required'),
+          'assessment': {
+            're_demo': {
+              'state': 'scheduled',
+              'appointment_id': 7,
+              'room': 'Duplicated room',
+            },
+          },
+        },
+        {
+          ..._defense(1, days: 2, display: 're_demo_scheduled'),
+          'id': 'redemo:7',
+          'activity_type': 're_demo',
+          're_demo_id': 7,
+          'source_schedule_id': 1,
+          'session_id': 'redemo-session',
+        },
+      ],
+    );
+    expect(find.byKey(const ValueKey('defense-actions-1')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('defense-actions-redemo:7')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('2 sessions · 2 defenses shown'),
+      findsOneWidget,
+    );
+    expect(find.text('Re-demo scheduled'), findsOneWidget);
+    expect(find.text('Re-demo required'), findsOneWidget);
+    expect(find.textContaining('Duplicated room'), findsNothing);
+    expect(find.text('Re-demo'), findsNothing);
+    expect(find.text('View re-demo'), findsNothing);
+    expect(find.text('Review demonstrations'), findsNothing);
+    final actions = find.descendant(
+      of: find.byKey(const ValueKey('defense-actions-1')),
+      matching: find.byIcon(LucideIcons.ellipsis),
+    );
+    await tester.ensureVisible(actions);
+    await tester.pumpAndSettle();
+    await tester.tap(actions);
+    await tester.pumpAndSettle();
+    expect(find.text('View re-demo'), findsOneWidget);
+    await tester.tap(actions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('board-view-assignments')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('defense-actions-1')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('defense-actions-redemo:7')),
+      findsOneWidget,
+    );
+  });
+
   for (final width in [390.0, 1400.0]) {
     testWidgets('team re-demo status exposes scheduling at $width', (
       tester,
@@ -571,8 +641,16 @@ void main() {
         ],
       );
       expect(find.text('Re-demo required'), findsWidgets);
+      expect(find.text('Schedule re-demo'), findsNothing);
+      final actions = find.descendant(
+        of: find.byKey(const ValueKey('defense-actions-1')),
+        matching: find.byIcon(LucideIcons.ellipsis),
+      );
+      await tester.ensureVisible(actions);
+      await tester.pumpAndSettle();
+      await tester.tap(actions);
+      await tester.pumpAndSettle();
       expect(find.text('Schedule re-demo'), findsOneWidget);
-      expect(find.text('2 required demonstrations'), findsOneWidget);
       expect(find.text('Re-demo appointments'), findsNothing);
       expect(tester.takeException(), isNull);
       await capturePreview(

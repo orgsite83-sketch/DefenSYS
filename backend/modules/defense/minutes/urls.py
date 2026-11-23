@@ -1,5 +1,6 @@
 from django.urls import path
 from .documenter_pool import DocumenterPoolView
+from .redemo import ReDemoMinutesView
 from .views import (
     MyDocumenterAssignmentsView,
     MinutesDetailView,
@@ -12,6 +13,9 @@ from .views import (
 )
 
 urlpatterns = [
+    path('re-demos/<int:appointment_id>/', ReDemoMinutesView.as_view()),
+    *[path('re-demos/<int:appointment_id>/' + action + '/', ReDemoMinutesView.as_view(action=action))
+      for action in ('submit', 'sign-adviser', 'sign-chairman', 'preview', 'pdf')],
     path('documenter-pool/', DocumenterPoolView.as_view(), name='documenter_pool'),
     path('my-assignments/', MyDocumenterAssignmentsView.as_view(), name='my_documenter_assignments'),
     path('<int:schedule_id>/', MinutesDetailView.as_view(), name='minutes_detail'),

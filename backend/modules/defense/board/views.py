@@ -27,17 +27,23 @@ def board_queryset_for_user(user, *, workspace=''):
     return schedule_queryset(workspace_schedules_for(user, workspace))
 
 
-def display_status_for(schedule, actor=None):
+def operations_status(status, workspace):
+    # An assessed defense records the requirement; its re-demo booking has its own row.
+    return 're_demo_required' if workspace == 'operations' and status == 're_demo_scheduled' else status
+
+
+def display_status_for(schedule, actor=None, *, workspace=''):
     from defense.scheduler.progress import schedule_progress
     from grading.grades.student_visibility import student_assessment_payload
-    return student_assessment_payload(schedule_progress(schedule, reconcile_status=False),
+    status = student_assessment_payload(schedule_progress(schedule, reconcile_status=False),
         actor, schedule=schedule)['display_status']
+    return operations_status(status, workspace)
 
 
-def counts_payload(base_queryset, current_queryset=None, *, actor=None):
+def counts_payload(base_queryset, current_queryset=None, *, actor=None, workspace=''):
     current = current_queryset if current_queryset is not None else base_queryset
     from collections import Counter
-    counts = Counter(display_status_for(s, actor) for s in current)
+    counts = Counter(display_status_for(s, actor, workspace=workspace) for s in current)
     return {'all': base_queryset.count(), 'filtered': len(current),
             **{key: counts[key] for key in DISPLAY_STATUSES},
             **({'awaiting_release': counts['awaiting_release']} if counts['awaiting_release'] else {}),
@@ -156,7 +162,7 @@ def filter_board_queryset(request, queryset):
         queryset = queryset.filter(team__section__iexact=section)
     if status_filter:
         expected = {'ongoing': 'evaluating', 'done': 'completed'}.get(status_filter, status_filter)
-        ids = [s.pk for s in queryset if display_status_for(s, request.user) == expected]
+        ids = [s.pk for s in queryset if display_status_for(s, request.user, workspace=workspace) == expected]
         queryset = queryset.filter(pk__in=ids)
     if scope:
         queryset = queryset.filter(scope=scope)
@@ -212,12 +218,13 @@ def board_payload(request, queryset=None, *, workspace=None):
     }).data
     for row in schedules:
         row['can_manage'] = row['id'] in manageable_ids
+        row['display_status'] = operations_status(row['display_status'], workspace)
     semester = active_semester()
     # Summary totals and picker options share the selected program, while
     # legacy `all` retains its authorized-workspace meaning for other callers.
     scope = request.query_params.get('scope', '').strip()
     scoped = base.filter(scope=scope) if scope in ('capstone', 'pit') else base
-    counts = counts_payload(base, current, actor=request.user)
+    counts = counts_payload(base, current, actor=request.user, workspace=workspace)
     counts['scope_total'] = scoped.count() if scope else counts['all']
     from defense.redemo.planning import board_rows
     demo_rows = board_rows(request, base)

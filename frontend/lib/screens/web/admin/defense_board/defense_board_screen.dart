@@ -136,6 +136,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
 
   int? _lastPanelistRequest;
   int? _lastMinutesRequest;
+  int? _lastReDemoRequest;
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -179,6 +180,19 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
                 adviser: '',
                 section: '',
               );
+        });
+      }
+    }
+    final reDemoId = int.tryParse(uri.queryParameters['re_demo'] ?? '');
+    if (reDemoId != _lastReDemoRequest) {
+      _lastReDemoRequest = reDemoId;
+      if (reDemoId != null && reDemoId > 0) {
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted) return;
+          await showReDemoSessionDialog(context, appointmentId: reDemoId);
+          if (mounted) {
+            await ref.read(defenseBoardProvider.notifier).fetchBoard();
+          }
         });
       }
     }
@@ -2816,6 +2830,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       );
     }
     final canReschedule = editable && schedule['can_reschedule'] != false;
+    final demo = (schedule['assessment'] as Map?)?['re_demo'] as Map?;
     void edit(String task) =>
         showScheduleOperationsDialog(context, schedule, tab: task);
     return DefensysActionMenu(
@@ -2828,6 +2843,18 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
           icon: LucideIcons.info,
           onPressed: () => _showDefenseDetailsDialog(schedule, group),
         ),
+        if (canManage && demo?['can_schedule'] == true)
+          DefensysMenuItem(
+            label: 'Schedule re-demo',
+            icon: LucideIcons.calendarPlus,
+            onPressed: () => _openReDemo(schedule, scheduleNow: true),
+          ),
+        if ((demo?['appointment_id'] ?? demo?['latest_appointment_id']) != null)
+          DefensysMenuItem(
+            label: 'View re-demo',
+            icon: LucideIcons.listChecks,
+            onPressed: () => _openReDemo(schedule),
+          ),
         DefensysMenuItem(
           label: 'Review deliverables',
           icon: LucideIcons.folderCheck,
@@ -3494,39 +3521,16 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
   }
 
   Widget _progressCell(Map<String, dynamic> schedule) {
-    if (schedule['activity_type'] == 're_demo') {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _statusChip('${schedule['display_status']}'),
-          const SizedBox(height: 6),
-          const Text(
-            'Re-demo',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 6),
-          ShadButton.outline(
-            size: ShadButtonSize.sm,
-            onPressed: () => _openReDemo(schedule),
-            child: const Text('Review demonstrations'),
-          ),
-        ],
-      );
-    }
     final status = (schedule['display_status'] ?? schedule['status'] ?? '')
         .toString();
+    if (schedule['activity_type'] == 're_demo') return _statusChip(status);
+    if (status.startsWith('re_demo_')) return _statusChip('re_demo_required');
     final assessment = schedule['assessment'];
-    final demo = assessment is Map ? assessment['re_demo'] as Map? : null;
     String? detail;
     if (assessment is Map) {
       final required = _asInt(assessment['panel_evaluators_required']);
       final submitted = _asInt(assessment['panel_evaluators_submitted']);
-      if (demo != null && status.startsWith('re_demo_')) {
-        detail = demo['state'] == 'scheduled'
-            ? '${demo['scheduled_date']} · ${demo['start_time']?.toString().split(':').take(2).join(':')} · ${demo['room']}'
-            : '${demo['outstanding_count']} required demonstrations';
-      } else if (required != null &&
+      if (required != null &&
           required > 0 &&
           submitted != null &&
           const [
@@ -3553,22 +3557,6 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
           Text(
             detail,
             style: DefensysTokens.caption.copyWith(color: _textSecondaryColor),
-          ),
-        ],
-        if (demo != null && status.startsWith('re_demo_')) ...[
-          const SizedBox(height: 8),
-          ShadButton.outline(
-            size: ShadButtonSize.sm,
-            onPressed: () => _openReDemo(
-              schedule,
-              scheduleNow:
-                  _canManageSchedule(schedule) && demo['can_schedule'] == true,
-            ),
-            child: Text(
-              _canManageSchedule(schedule) && demo['can_schedule'] == true
-                  ? 'Schedule re-demo'
-                  : 'View re-demo',
-            ),
           ),
         ],
       ],
@@ -3602,8 +3590,6 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       case 'needs_review':
       case 'awaiting_completion':
       case 'revisions_pending':
-      case 're_demo_required':
-      case 're_demo_scheduled':
       case 'grading_incomplete':
       case 'pending_post_defense':
       case 'awaiting_endorsement':
@@ -3615,6 +3601,22 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
             : DefensysTokens.warningBg;
         fg = _isDark ? const Color(0xFFFDE68A) : DefensysTokens.warningText;
         iconData = Icons.play_circle_rounded;
+        text = _statusLabel(normalized);
+        break;
+      case 're_demo_required':
+        bg = _isDark
+            ? const Color(0xFF78350F).withValues(alpha: 0.12)
+            : DefensysTokens.warningBg;
+        fg = _isDark ? const Color(0xFFFDE68A) : DefensysTokens.warningText;
+        iconData = LucideIcons.listChecks;
+        text = _statusLabel(normalized);
+        break;
+      case 're_demo_scheduled':
+        bg = _isDark
+            ? DefensysTokens.infoText.withValues(alpha: 0.12)
+            : DefensysTokens.infoBg;
+        fg = _isDark ? const Color(0xFF93C5FD) : DefensysTokens.infoText;
+        iconData = LucideIcons.calendarClock;
         text = _statusLabel(normalized);
         break;
       case 'evaluating':
@@ -3965,7 +3967,10 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
 
   Widget _minutesStatusChip(Map<String, dynamic> schedule) {
     final status = schedule['minutes_status']?.toString();
-    final scheduleId = _asInt(schedule['id']);
+    final isReDemo = schedule['activity_type'] == 're_demo';
+    final scheduleId = _asInt(
+      isReDemo ? schedule['re_demo_id'] : schedule['id'],
+    );
     if (scheduleId == null || schedule['scope'] != 'capstone') {
       return const SizedBox.shrink();
     }
@@ -3991,7 +3996,8 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       foregroundColor: status == 'completed'
           ? (_isDark ? const Color(0xFF6EE7B7) : DefensysTokens.successText)
           : _textSecondaryColor,
-      onPressed: () => _previewMinutes(schedule),
+      onPressed: () =>
+          isReDemo ? _openReDemo(schedule) : _previewMinutes(schedule),
       child: Flexible(
         child: Text(
           label,

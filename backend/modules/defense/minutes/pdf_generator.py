@@ -1,7 +1,7 @@
 from xml.sax.saxutils import escape
 from reportlab.lib.units import inch
-from reportlab.platypus import Paragraph
 from reports.pdf_builder import DefensysPdfReportBuilder
+from reports.pdf_styles import defensys_table_style
 from .models import DefenseMinutes
 from .services import missing_panelist_comments
 
@@ -53,7 +53,7 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
         [f"{c.panelist_name_snapshot} ({c.panelist_role_snapshot})" for c in comments]
     ) or 'N/A'
 
-    team = minutes.schedule.team
+    team = minutes.source_schedule.team
     students = {m.student_id: m.student for m in team.memberships.select_related('student').all()}
     if team.leader_id:
         students.setdefault(team.leader_id, team.leader)
@@ -73,7 +73,27 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
     from grading.grades.outcome_rules import deliberation_policy, documenter_policy
     from grading.grades.deliberation import source_for
     official = for_minutes(minutes)
-    if official or deliberation_policy(minutes.schedule):
+    if minutes.re_demo_id:
+        builder.add_section_header('RE-DEMO PANEL DECISION')
+        builder.add_metadata_grid([('Original defense', str(minutes.source_schedule.scheduled_date)),
+            ('Panel chair', escape(minutes.re_demo.chair.get_full_name() or minutes.re_demo.chair.username))])
+        recorded = minutes.outcome_snapshot or minutes.decision_draft
+        results = {row['requirement_id']: row['status'] for row in recorded.get('results', [])}
+        labels = {'satisfied': 'Satisfied', 'needs_work': 'Needs further demonstration'}
+        builder.add_metadata_grid([(escape(row['text']), labels.get(results.get(row['id']), 'Not recorded'))
+            for row in minutes.re_demo.requirements], split_in_row=True)
+        if recorded.get('remarks'):
+            builder.add_subsection_header('Panel remarks')
+            builder.add_paragraph(escape(recorded['remarks']).replace('\n', '<br/>'))
+        from defense.redemo.services import current_panel_feedback
+        feedback = current_panel_feedback(minutes.re_demo)
+        if feedback:
+            builder.add_section_header('COMMENTS SUBMITTED BY PANELISTS')
+            builder.add_metadata_grid([
+                (escape(row['name']), escape(row['comment']).replace('\n', '<br/>'))
+                for row in feedback
+            ], split_in_row=True)
+    elif official or deliberation_policy(minutes.schedule):
         documented = documenter_policy(minutes.schedule)
         builder.add_section_header(('PANEL DECISION' if not source_for(minutes.schedule)
             else 'RECORDED PANEL DECISION') if documented else 'OFFICIAL PANEL DECISION')
@@ -113,25 +133,10 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
 
     rows = []
     for c in comments:
-        role_tag = f" ({c.panelist_role_snapshot})" if c.panelist_role_snapshot else ""
+        role_tag = f" ({escape(c.panelist_role_snapshot)})" if c.panelist_role_snapshot else ""
         panelist_label = f"<b>{escape(c.panelist_name_snapshot or 'Panelist')}</b>{role_tag}"
         comments_html = escape(c.comments).replace('\n', '<br/>') if c.comments else "<i>Not recorded yet.</i>"
-        # Keep rows small enough to fit a page. Splitting oversized table rows
-        # in ReportLab can duplicate headers and leave empty continuation pages.
-        remaining = Paragraph(comments_html, builder.styles['TableCell'])
-        comment_width = builder.usable_width - 1.8 * inch - 12
-        continued = False
-        while remaining is not None:
-            _, height = remaining.wrap(comment_width, 100000)
-            if height <= 1.2 * inch:
-                chunk, remaining = remaining, None
-            else:
-                pieces = remaining.split(comment_width, 1.2 * inch)
-                chunk = pieces[0]
-                remaining = pieces[1] if len(pieces) > 1 else None
-            label = panelist_label + ('<br/><i>(continued)</i>' if continued else '')
-            rows.append([label, chunk])
-            continued = True
+        rows.append([panelist_label, comments_html])
 
     if not rows:
         rows.append([
@@ -139,12 +144,19 @@ def generate_minutes_pdf(minutes, signatories=None, include_signatures=True, dra
             "<i>Panelist comments have not been recorded.</i>",
         ])
 
+    # One logical row per panelist. Top alignment keeps the name at the start
+    # when a page-sized comment must split, without ReportLab carrying large
+    # middle-alignment padding into otherwise empty continuation pages.
+    comments_style = defensys_table_style()
+    comments_style.add('VALIGN', (0, 1), (-1, -1), 'TOP')
     builder.add_table(
         headers=headers,
         rows=rows,
         col_widths=[1.8 * inch, builder.usable_width - 1.8 * inch],
         bold_cols=[0],
         repeat_headers=True,
+        split_in_row=True,
+        custom_style=comments_style,
     )
 
     # 4. Certification & Signatures Section

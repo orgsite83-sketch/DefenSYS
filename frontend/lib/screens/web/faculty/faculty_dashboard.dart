@@ -109,6 +109,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
   String _activeSection = 'dashboard';
   WorkspaceOption? _activeWorkspaceOption;
   int? _selectedMinutesScheduleId;
+  bool _selectedMinutesIsReDemo = false;
   String? _selectedMinutesSection;
   int _navigationEpoch = 0;
   int _minutesRevision = 0;
@@ -606,6 +607,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
     ref.invalidate(adviserGradingProvider);
     ref.invalidate(weeklyProgressProvider);
     ref.invalidate(documenterProvider);
+    ref.invalidate(reDemoDocumenterProvider);
   }
 
   void _goToSection(
@@ -756,11 +758,8 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
             IconButton(
               icon: const Icon(Icons.edit_note_rounded),
               tooltip: 'Open documenter app workspace',
-              onPressed: () => switchStaffWorkspace(
-                context,
-                ref,
-                AppRoutes.documenter,
-              ),
+              onPressed: () =>
+                  switchStaffWorkspace(context, ref, AppRoutes.documenter),
             ),
           if (WorkspaceAccess.canEvaluate(
             ref.watch(authProvider).user ?? widget.userData ?? {},
@@ -1638,6 +1637,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
         _selectedMinutesScheduleId != null) {
       return MinutesFormScreen(
         scheduleId: _selectedMinutesScheduleId!,
+        isReDemo: _selectedMinutesIsReDemo,
         onBack: () {
           setState(() {
             _selectedMinutesScheduleId = null;
@@ -1680,6 +1680,8 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
             facultyName: facultyName,
             recordsOnly: true,
             onOpenMinutes: (id) => _openDocumenterMinutes(id, activeSection),
+            onOpenReDemoMinutes: (id) =>
+                _openDocumenterMinutes(id, activeSection, isReDemo: true),
           ),
         );
       case 'deliverables':
@@ -2045,13 +2047,20 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
           data: dashState.data,
           facultyName: facultyName,
           onOpenMinutes: (id) => _openDocumenterMinutes(id, 'dashboard'),
+          onOpenReDemoMinutes: (id) =>
+              _openDocumenterMinutes(id, 'dashboard', isReDemo: true),
         );
     }
   }
 
-  void _openDocumenterMinutes(int scheduleId, String section) {
+  void _openDocumenterMinutes(
+    int scheduleId,
+    String section, {
+    bool isReDemo = false,
+  }) {
     setState(() {
       _selectedMinutesScheduleId = scheduleId;
+      _selectedMinutesIsReDemo = isReDemo;
       _selectedMinutesSection = section;
       _minutesRevision++;
     });

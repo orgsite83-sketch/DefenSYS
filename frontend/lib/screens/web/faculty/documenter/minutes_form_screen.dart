@@ -6,23 +6,28 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../../widgets/shadcn/defensys_shadcn_scope.dart';
 import '../../../../services/documenter_provider.dart';
+import '../../../../services/app/data_refresh_provider.dart';
 import '../../../../services/auth_provider.dart';
 import '../../../../theme/defensys_tokens.dart';
 import '../../../../utils/universal_file_viewer.dart';
 import '../e_signature_upload_dialog.dart';
 import '../../../../toasts/feedback_toast.dart';
 import '../../../../widgets/minutes/minutes_review_dialog.dart';
+import '../../../../widgets/minutes/minutes_pdf_dialog.dart';
+import '../../../../widgets/minutes/re_demo_decision_fields.dart';
 import '../../../../widgets/minutes/documenter_decision_fields.dart';
 import '../../../../widgets/minutes/documenter_outcome_correction.dart';
-import '../../../../widgets/defense/re_demo_follow_up.dart';
 
 class MinutesFormScreen extends ConsumerStatefulWidget {
   final int scheduleId;
+  final bool isReDemo, embedded;
   final VoidCallback onBack;
 
   const MinutesFormScreen({
     super.key,
     required this.scheduleId,
+    this.isReDemo = false,
+    this.embedded = false,
     required this.onBack,
   });
 
@@ -32,6 +37,8 @@ class MinutesFormScreen extends ConsumerStatefulWidget {
 
 class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     with WidgetsBindingObserver {
+  NotifierProvider<DocumenterNotifier, DocumenterState> get _provider =>
+      widget.isReDemo ? reDemoDocumenterProvider : documenterProvider;
   final Map<int, TextEditingController> _controllers = {};
   bool _isSavingDraft = false;
   bool _isSubmitting = false;
@@ -52,7 +59,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
 
   Future<void> _autoSave() async {
     if (_autoSavePending != null || _isSavingDraft || _isSubmitting) return;
-    final minutes = ref.read(documenterProvider).activeMinutes;
+    final minutes = ref.read(_provider).activeMinutes;
     final schedule = minutes?['schedule'] as Map?;
     if (minutes?['status'] != 'draft' ||
         schedule?['documenter'] != ref.read(authProvider).user?['id']) {
@@ -64,7 +71,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         .map((e) => {'id': e.key, 'comments': e.value.text})
         .toList();
     final pending = ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .autoSaveComments(scheduleId, payload);
     _autoSavePending = pending;
     if (mounted) setState(() {});
@@ -81,6 +88,11 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     if (saved && _editVersion > _savedVersion) {
       _autoSaveTimer = Timer(const Duration(seconds: 1), _autoSave);
     }
+  }
+
+  Future<void> _refreshRecord() async {
+    if (_editVersion > _savedVersion && !await _saveDraft(silent: true)) return;
+    if (mounted) await _fetchDetail();
   }
 
   Future<void> _leaveForm() async {
@@ -114,7 +126,8 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
   @override
   void didUpdateWidget(covariant MinutesFormScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.scheduleId != widget.scheduleId) {
+    if (oldWidget.scheduleId != widget.scheduleId ||
+        oldWidget.isReDemo != widget.isReDemo) {
       _cancelTimers();
       for (final controller in _controllers.values) {
         controller.dispose();
@@ -168,9 +181,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     });
 
     try {
-      await ref
-          .read(documenterProvider.notifier)
-          .fetchMinutesDetail(scheduleId);
+      await ref.read(_provider.notifier).fetchMinutesDetail(scheduleId);
     } catch (_) {
       // Error is caught and stored in provider state
     } finally {
@@ -185,7 +196,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
   }
 
   void _initializeControllers() {
-    final minutes = ref.read(documenterProvider).activeMinutes;
+    final minutes = ref.read(_provider).activeMinutes;
     if (minutes == null) return;
 
     final comments = minutes['panelist_comments'] as List?;
@@ -193,8 +204,16 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
 
     _hydrating = true;
     _decisionDraft = Map<String, dynamic>.from(
-      (minutes['decision_context'] as Map?)?['draft'] as Map? ?? {},
+      (minutes[widget.isReDemo ? 're_demo_context' : 'decision_context']
+                  as Map?)?['draft']
+              as Map? ??
+          {},
     );
+    if (widget.isReDemo) {
+      ref
+          .read(_provider.notifier)
+          .updateDecisionDraft(widget.scheduleId, _decisionDraft);
+    }
     for (final comment in comments) {
       final id = comment['id'] as int;
       final text = comment['comments']?.toString() ?? '';
@@ -225,7 +244,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     }).toList();
 
     final ok = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .saveComments(scheduleId, commentsPayload);
     if (!mounted || widget.scheduleId != scheduleId) return false;
 
@@ -265,9 +284,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         }
         return;
       }
-      final bytes = await ref
-          .read(documenterProvider.notifier)
-          .previewPdf(scheduleId);
+      final bytes = await ref.read(_provider.notifier).previewPdf(scheduleId);
       if (!mounted || scheduleId != widget.scheduleId) return;
       if (bytes == null) {
         showErrorToast(
@@ -277,33 +294,39 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         return;
       }
       final comments =
-          ref.read(documenterProvider).activeMinutes?['panelist_comments']
-              as List? ??
+          ref.read(_provider).activeMinutes?['panelist_comments'] as List? ??
           [];
       final user = ref.read(authProvider).user;
       final sign = await showDialog<bool>(
         context: context,
         builder: (_) => MinutesReviewDialog(
           pdfBytes: bytes,
-          panelists: {
+          panelists: [
             for (final comment in comments)
-              '${comment['panelist_role_snapshot']}: ${comment['panelist_name_snapshot']}':
-                  _controllers[comment['id']]?.text.trim().isNotEmpty == true,
-          },
+              (
+                label:
+                    '${comment['panelist_role_snapshot']}: ${comment['panelist_name_snapshot']}',
+                done:
+                    _controllers[comment['id']]?.text.trim().isNotEmpty == true,
+              ),
+          ],
           hasSignature: user?['e_signature']?.toString().isNotEmpty == true,
           outcomeReadyLabel:
-              ref.read(documenterProvider).activeMinutes?['decision_context'] !=
-                  null
+              widget.isReDemo ||
+                  ref.read(_provider).activeMinutes?['decision_context'] != null
               ? 'Panel decision entered in the draft'
               : 'Panel decision confirmed',
-          outcomeReady:
-              ref.read(documenterProvider).activeMinutes?['outcome_required'] !=
-                  true ||
-              ref.read(documenterProvider).activeMinutes?['official_outcome'] !=
-                  null ||
-              (ref.read(documenterProvider).activeMinutes?['decision_context']
-                      as Map?)?['draft_ready'] ==
-                  true,
+          outcomeReady: widget.isReDemo
+              ? ((ref.read(_provider).activeMinutes?['re_demo_context']
+                        as Map?)?['draft_ready'] ==
+                    true)
+              : ref.read(_provider).activeMinutes?['outcome_required'] !=
+                        true ||
+                    ref.read(_provider).activeMinutes?['official_outcome'] !=
+                        null ||
+                    (ref.read(_provider).activeMinutes?['decision_context']
+                            as Map?)?['draft_ready'] ==
+                        true,
         ),
       );
       if (sign == true && mounted && scheduleId == widget.scheduleId) {
@@ -358,7 +381,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
 
     // 2. Submit minutes (signs as documenter)
     final ok = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .submitMinutes(widget.scheduleId);
 
     if (mounted) {
@@ -369,7 +392,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
         showSuccessToast(context, 'Minutes submitted and signed successfully.');
         _fetchDetail();
       } else {
-        final error = ref.read(documenterProvider).error ?? 'Submission failed';
+        final error = ref.read(_provider).error ?? 'Submission failed';
         showDialog(
           context: context,
           builder: (context) => AlertDialog(
@@ -388,12 +411,16 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
   }
 
   Future<void> _signAsAdviser() async {
+    if (widget.isReDemo) {
+      await _reviewReDemoSignature(adviser: true);
+      return;
+    }
     setState(() {
       _isSubmitting = true;
     });
 
     final ok = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .adviserSign(widget.scheduleId);
 
     if (mounted) {
@@ -408,12 +435,16 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
   }
 
   Future<void> _signAsChairman() async {
+    if (widget.isReDemo) {
+      await _reviewReDemoSignature(adviser: false);
+      return;
+    }
     setState(() {
       _isSubmitting = true;
     });
 
     final ok = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .chairmanSign(widget.scheduleId);
 
     if (mounted) {
@@ -430,8 +461,30 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     }
   }
 
+  Future<void> _reviewReDemoSignature({required bool adviser}) async {
+    final signed = await MinutesPdfDialog.show(
+      context,
+      scheduleId: widget.scheduleId,
+      isReDemo: true,
+      finalized: false,
+      allowAdviserSigning: adviser,
+      allowChairmanSigning: !adviser,
+    );
+    if (signed == true && mounted) {
+      ref.read(dataRefreshProvider.notifier).markChanged(const [
+        DataArea.dashboard,
+        DataArea.documenter,
+        DataArea.defenseBoard,
+        DataArea.scheduler,
+        DataArea.grades,
+        DataArea.teams,
+      ]);
+      await _fetchDetail();
+    }
+  }
+
   Future<void> _previewPdf() async {
-    final minutes = ref.read(documenterProvider).activeMinutes;
+    final minutes = ref.read(_provider).activeMinutes;
     final schedule = minutes?['schedule'] as Map?;
     if (minutes?['status'] == 'draft' &&
         schedule?['documenter'] == ref.read(authProvider).user?['id']) {
@@ -446,7 +499,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
       }
     }
     final bytes = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .previewPdf(widget.scheduleId);
     if (!mounted) return;
     if (bytes == null) {
@@ -462,10 +515,10 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
 
   Future<void> _viewPdf({int? revisionId}) async {
     final bytes = await ref
-        .read(documenterProvider.notifier)
+        .read(_provider.notifier)
         .downloadPdf(widget.scheduleId, revisionId: revisionId);
     if (bytes != null && mounted) {
-      final minutes = ref.read(documenterProvider).activeMinutes;
+      final minutes = ref.read(_provider).activeMinutes;
       final team = minutes?['team_name']?.toString() ?? 'team';
       final stage = minutes?['defense_stage_label']?.toString() ?? 'defense';
       await viewPdfInDialog(
@@ -606,7 +659,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(documenterProvider);
+    final state = ref.watch(_provider);
     final user = ref.watch(authProvider).user;
     final userHasSignature =
         user?['e_signature'] != null && user?['e_signature'] != '';
@@ -639,6 +692,10 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
       final schedule = minutes['schedule'] as Map<String, dynamic>?;
       final documenterId = schedule?['documenter'] as int?;
       final isDocumenter = user?['id'] == documenterId;
+      final canDocument =
+          isDocumenter &&
+          (!widget.isReDemo ||
+              (minutes['re_demo_context'] as Map?)?['can_edit'] != false);
 
       final isAdviser =
           schedule?['team_adviser_id'] == user?['id'] ||
@@ -657,7 +714,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
             _buildNoSignatureBanner(),
 
           // Horizontal Progress Step Header
-          _buildSigningFlowStepper(status),
+          _buildSigningFlowStepper(status, isDocumenter: isDocumenter),
           const SizedBox(height: 24),
           if (minutes['outcome_required'] == true &&
               minutes['decision_context'] == null) ...[
@@ -727,6 +784,56 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          if (minutes['re_demo_context'] is Map) ...[
+                            if ((minutes['re_demo_context']
+                                    as Map)['can_view_original_minutes'] ==
+                                true) ...[
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: ShadButton.outline(
+                                  onPressed: () => MinutesPdfDialog.show(
+                                    context,
+                                    scheduleId:
+                                        ((minutes['re_demo_context']
+                                                    as Map)['source_schedule_id']
+                                                as num)
+                                            .toInt(),
+                                    finalized: false,
+                                  ),
+                                  child: const Text('View original minutes'),
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+                            ReDemoDecisionFields(
+                              key: ValueKey(
+                                're-demo-decision-${widget.scheduleId}-$status',
+                              ),
+                              contextData: Map<String, dynamic>.from(
+                                minutes['re_demo_context'] as Map,
+                              ),
+                              value: _decisionDraft,
+                              status: status,
+                              enabled:
+                                  canDocument &&
+                                  status == 'draft' &&
+                                  !isCancelled &&
+                                  !_isSavingDraft &&
+                                  !_isSubmitting &&
+                                  !_isReviewing,
+                              onChanged: (value) {
+                                setState(() => _decisionDraft = value);
+                                ref
+                                    .read(_provider.notifier)
+                                    .updateDecisionDraft(
+                                      widget.scheduleId,
+                                      value,
+                                    );
+                                _queueAutoSave();
+                              },
+                            ),
+                            const SizedBox(height: 24),
+                          ],
                           if (minutes['decision_context'] is Map) ...[
                             if (minutes['official_outcome'] is Map)
                               DefenseDecisionSummary(
@@ -751,7 +858,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
                                 onChanged: (value) {
                                   _decisionDraft = value;
                                   ref
-                                      .read(documenterProvider.notifier)
+                                      .read(_provider.notifier)
                                       .updateDecisionDraft(
                                         widget.scheduleId,
                                         value,
@@ -796,19 +903,12 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
                                 child: const Text('Request outcome correction'),
                               ),
                             ],
-                            if (minutes['official_outcome'] is Map &&
-                                ((minutes['official_outcome']
-                                                as Map)['demo_requirements']
-                                            as List? ??
-                                        [])
-                                    .isNotEmpty)
-                              ReDemoFollowUp(scheduleId: widget.scheduleId),
                             const SizedBox(height: 24),
                           ],
                           _buildCommentsSection(
                             minutes,
                             status,
-                            isDocumenter,
+                            canDocument,
                             isCancelled,
                           ),
                         ],
@@ -818,7 +918,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
                   const SizedBox(height: 24),
                   _buildActionButtons(
                     status,
-                    isDocumenter,
+                    canDocument,
                     isAdviser,
                     isAdmin,
                     userHasSignature,
@@ -845,6 +945,59 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
       );
     }
 
+    if (widget.embedded) {
+      return PopScope(
+        canPop:
+            _editVersion <= _savedVersion &&
+            !_isSavingDraft &&
+            !_isSubmitting &&
+            !_isReviewing,
+        onPopInvokedWithResult: (didPop, result) {
+          if (!didPop && !_isSavingDraft && !_isSubmitting && !_isReviewing) {
+            _leaveForm();
+          }
+        },
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: DefensysShadcnScope(
+                  child: Wrap(
+                    spacing: 8,
+                    children: [
+                      ShadButton.ghost(
+                        onPressed:
+                            _isSavingDraft || _isSubmitting || _isReviewing
+                            ? null
+                            : _refreshRecord,
+                        child: const Text('Refresh minutes'),
+                      ),
+                      ShadButton.outline(
+                        onPressed: minutes == null
+                            ? null
+                            : minutes['status'] == 'completed'
+                            ? _viewPdf
+                            : _previewPdf,
+                        child: Text(
+                          minutes?['status'] == 'completed'
+                              ? 'View signed PDF'
+                              : 'Preview minutes',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              body,
+            ],
+          ),
+        ),
+      );
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -861,7 +1014,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
           scrolledUnderElevation: 0,
           elevation: 0,
           title: Text(
-            'Minutes of defense',
+            widget.isReDemo ? 'Re-demo minutes' : 'Minutes of defense',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -989,7 +1142,7 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     ),
   );
 
-  Widget _buildSigningFlowStepper(String? status) {
+  Widget _buildSigningFlowStepper(String? status, {bool isDocumenter = true}) {
     final activeStep = switch (status) {
       'submitted' => 1,
       'adviser_signed' => 2,
@@ -1006,7 +1159,10 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
       'submitted' => 'Awaiting the project adviser’s signature.',
       'adviser_signed' => 'Awaiting the administrator’s signature as chairman.',
       'completed' => 'Finalized · All three signatures recorded.',
-      _ => 'Record comments, review the PDF, then sign and submit.',
+      _ =>
+        isDocumenter
+            ? 'Record comments, review the PDF, then sign and submit.'
+            : 'The documenter is preparing these minutes.',
     };
     return Container(
       padding: const EdgeInsets.all(16),
@@ -1165,6 +1321,10 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     bool isCancelled,
   ) {
     final comments = minutes['panelist_comments'] as List? ?? [];
+    final feedback =
+        ((minutes['re_demo_context'] as Map?)?['panel_feedback'] as List? ?? [])
+            .whereType<Map>()
+            .toList();
     final editable = status == 'draft' && isDocumenter && !isCancelled;
     final completed = _controllers.values
         .where((c) => c.text.trim().isNotEmpty)
@@ -1211,6 +1371,21 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
                 color: DefensysTokens.textSecondaryOf(context),
               ),
             ),
+          ],
+          if (feedback.isNotEmpty) ...[
+            const Divider(height: 28),
+            Text(
+              'Comments submitted by panelists',
+              style: DefensysTokens.sectionTitle,
+            ),
+            for (final row in feedback) ...[
+              const SizedBox(height: 10),
+              Text(
+                row['name'].toString(),
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              Text(row['comment'].toString()),
+            ],
           ],
           const Divider(height: 28),
           for (final comment in comments) ...[
@@ -1304,6 +1479,8 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
           child: Text(
             status == 'completed'
                 ? 'Finalized · Minutes are locked.'
+                : status == 'draft'
+                ? 'Draft · Awaiting documenter submission.'
                 : 'Submitted · Waiting for the remaining signatures.',
           ),
         ),

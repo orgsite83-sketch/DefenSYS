@@ -41,7 +41,7 @@ class MyDocumenterAssignmentsView(APIView):
                 'defense_stage_label': f"Re-demo · {item['stage_label']}",
                 'project_title': appointment.source.schedule.project_title_snapshot or
                     appointment.source.schedule.team.project_title or '',
-                'minutes_status': None})
+                'minutes_status': item['minutes_status']})
         return Response([*serializer.data, *rows])
 
 

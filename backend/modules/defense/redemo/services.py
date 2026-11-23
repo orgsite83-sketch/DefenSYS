@@ -110,10 +110,100 @@ def can_verify_legacy(appointment, actor):
         and actor.pk == appointment.chair_id)
 
 
-def serialize(appointment, actor):
+def feedback_author(appointment, actor):
+    if getattr(actor, 'is_guest_panelist', False):
+        from user_management.models import GuestPanelistCode
+        invitation = GuestPanelistCode.objects.filter(pk=actor.guest_code_id, is_active=True,
+            evaluator_id__in=appointment.external_ids).first()
+        if invitation and appointment.source.schedule_id in actor.schedule_ids:
+            return f'external:{invitation.evaluator_id}', invitation.guest_name
+    elif (getattr(actor, '_workspace', '') in ('', 'panelist')
+            and getattr(actor, 'role', None) in ('faculty', 'admin') and actor.is_active
+            and actor.is_panelist and any(person.pk == actor.pk for person in appointment.panelists.all())):
+        return f'panelist:{actor.pk}', actor.get_full_name() or actor.username
+    return None
+
+
+def current_panel_feedback(appointment):
+    identities = [f'panelist:{person.pk}' for person in appointment.panelists.all()]
+    identities.extend(f'external:{pk}' for pk in appointment.external_ids)
+    return [appointment.panel_feedback[key] for key in sorted(set(identities))
+            if key in appointment.panel_feedback]
+
+
+def feedback_open(appointment, minutes):
+    return (appointment.status == 'scheduled' and appointment.operation_state == 'normal'
+            and appointment.scheduled_date <= timezone.localdate()
+            and appointment.source_revision == appointment.source.revision
+            and (minutes is None or minutes.status == 'draft'))
+
+
+def review_open(appointment):
+    return (bool(appointment.documenter_id) and appointment.status in ('scheduled', 'done')
+            and appointment.operation_state == 'normal'
+            and appointment.scheduled_date <= timezone.localdate()
+            and appointment.source_revision == appointment.source.revision)
+
+
+def _record_panel_comment(appointment, author, comment):
+    key, name = author
+    if comment:
+        appointment.panel_feedback[key] = {'name': name, 'comment': comment}
+    else:
+        appointment.panel_feedback.pop(key, None)
+
+
+@transaction.atomic
+def save_panel_feedback(appointment, *, actor, data, finish_review=False):
+    from student_teams.models import StudentTeam
+    from defense.minutes.models import DefenseMinutes
+    StudentTeam.objects.select_for_update().get(pk=appointment.source.schedule.team_id)
+    appointment = ReDemoAppointment.objects.select_for_update().select_related('source__schedule').get(pk=appointment.pk)
+    author = feedback_author(appointment, actor)
+    if not author:
+        raise PermissionError('Only an assigned panelist can record their re-demo review.')
+    if author[0] in appointment.panel_reviews:
+        if finish_review:
+            return appointment
+        raise ValidationError('Your re-demo review is already complete.')
+    _current(appointment.source)
+    minutes = DefenseMinutes.objects.filter(re_demo=appointment).first()
+    if finish_review and not review_open(appointment):
+        raise ValidationError('Review is unavailable for this re-demo.')
+    comments_open = bool(appointment.documenter_id and feedback_open(appointment, minutes))
+    if not finish_review and not comments_open:
+        raise ValidationError('Comments are closed for this re-demo.')
+    if (not isinstance(data, dict) or set(data) - {'comment', 'review_token'}
+            or (not finish_review and 'comment' not in data)
+            or ('comment' in data and (not isinstance(data['comment'], str) or len(data['comment']) > 5000))):
+        raise ValidationError('Enter a comment of up to 5000 characters.')
+    if data.get('review_token') != token(appointment):
+        raise ValidationError('The appointment changed. Refresh it and try again.')
+    fields = []
+    if 'comment' in data:
+        comment = data['comment'].strip()
+        if comments_open:
+            _record_panel_comment(appointment, author, comment)
+            fields.append('panel_feedback')
+        elif comment != appointment.panel_feedback.get(author[0], {}).get('comment', ''):
+            raise ValidationError('Comments are closed. Refresh to finish your review with the saved comment.')
+    if finish_review:
+        appointment.panel_reviews[author[0]] = timezone.now().isoformat()
+        fields.append('panel_reviews')
+    appointment.save(update_fields=fields)
+    return appointment
+
+
+def serialize(appointment, actor, *, include_my_feedback=False, include_panel_review=False):
     source = appointment.source
     schedule = source.schedule
     student = getattr(actor, 'role', None) == 'student'
+    from defense.minutes.models import DefenseMinutes
+    minutes = DefenseMinutes.objects.filter(re_demo=appointment).first()
+    from authentication_access_control.scopes import is_admin_user
+    from authentication_access_control.workspace_roles import is_adviser
+    can_review_minutes = bool(minutes and not student and not getattr(actor, 'is_guest_panelist', False)
+        and (can_record(appointment, actor) or is_admin_user(actor) or is_adviser(actor, schedule.team)))
     from grading.grades.deliberation import version_payload
     current = True
     try:
@@ -140,6 +230,11 @@ def serialize(appointment, actor):
         'panelists': [{'id': person.pk, 'name': person.get_full_name() or person.username}
                       for person in appointment.panelists.all()],
         'status': appointment.status, 'operation_state': appointment.operation_state,
+        'uses_minutes': bool(minutes or (appointment.documenter_id and appointment.status == 'scheduled')),
+        'can_view_re_demo_minutes': not student and not getattr(actor, 'is_guest_panelist', False),
+        'can_review_re_demo_minutes': can_review_minutes,
+        'minutes_status': minutes.status if minutes else None,
+        'minutes_has_comments': bool(minutes and any(row.comments.strip() for row in minutes.current_panelist_comments)),
         'revision': appointment.revision, 'review_token': token(appointment) if not student else None,
         'requirements': appointment.requirements, 'results': appointment.results,
         'remarks': appointment.remarks, 'verified_at': appointment.verified_at,
@@ -164,12 +259,24 @@ def serialize(appointment, actor):
     if not student and not getattr(actor, 'is_guest_panelist', False):
         from defense.minutes.views import has_minutes_view_permission
         from defense.minutes.models import DefenseMinutes
-        minutes = DefenseMinutes.objects.filter(schedule=schedule).first()
-        result['can_view_minutes'] = bool(minutes and has_minutes_view_permission(actor, schedule))
-        result['minutes_finalized'] = bool(minutes and minutes.status == 'completed')
+        source_minutes = DefenseMinutes.objects.filter(schedule=schedule).first()
+        result['can_view_minutes'] = bool(source_minutes and has_minutes_view_permission(actor, schedule))
+        result['minutes_finalized'] = bool(source_minutes and source_minutes.status == 'completed')
         from authentication_access_control.scopes import grade_records_for
         if grade_records_for(actor).filter(pk=source.grade_id).exists():
             result['original_assessment'] = source.assessment_snapshot
+    if include_my_feedback or include_panel_review:
+        author = feedback_author(appointment, actor)
+        reviewed_at = appointment.panel_reviews.get(author[0]) if author else None
+        result['reviewed_at'] = reviewed_at
+        result['can_finish_review'] = bool(author and not reviewed_at and current and review_open(appointment))
+    if include_my_feedback:
+        result['can_comment'] = bool(author and not reviewed_at and current and appointment.documenter_id
+            and feedback_open(appointment, minutes))
+        result['my_comment'] = appointment.panel_feedback.get(author[0], {}).get('comment', '') if author else ''
+        if author and not result.get('can_view_minutes'):
+            result['can_view_original_signed_minutes'] = DefenseMinutes.objects.filter(
+                schedule=schedule, status='completed', pdf_file__isnull=False).exclude(pdf_file='').exists()
     return result
 
 
@@ -328,6 +435,9 @@ def operate(appointment, *, actor, data):
         raise ValidationError('This appointment changed. Refresh before applying the operation.')
     if appointment.status != 'scheduled':
         raise ValidationError('Completed and cancelled appointments retain their recorded history.')
+    from defense.minutes.models import DefenseMinutes
+    if DefenseMinutes.objects.filter(re_demo=appointment).exclude(status='draft').exists():
+        raise ValidationError('This re-demo has signed minutes. Its reviewed appointment and panel are locked.')
     before = {name: str(getattr(appointment, name)) for name in
               ('scheduled_date', 'start_time', 'slot_duration', 'room', 'chair_id', 'documenter_id', 'operation_state', 'status')}
     before['panelist_ids'] = [person.pk for person in appointment.panelists.all()]
@@ -374,7 +484,7 @@ def operate(appointment, *, actor, data):
 
 
 @transaction.atomic
-def verify(appointment, *, actor, data):
+def verify(appointment, *, actor, data, from_minutes=False):
     from student_teams.models import StudentTeam
     from grading.grades.outcome_models import DefenseOutcome
     StudentTeam.objects.select_for_update().get(pk=appointment.source.schedule.team_id)
@@ -384,6 +494,8 @@ def verify(appointment, *, actor, data):
     recorder = can_record(appointment, actor)
     if not recorder and not can_verify_legacy(appointment, actor):
         raise PermissionError('Only the assigned documenter can record the panel’s re-demo results.')
+    if recorder and not from_minutes:
+        raise ValidationError('Record the panel decision in the re-demo minutes and complete the required signatures.')
     if set(data) - {'request_id', 'review_token', 'results', 'remarks'}:
         raise ValidationError('Re-demo verification accepts requirement results and remarks, not scores or verdicts.')
     request_id = _identity(data.get('request_id'))
@@ -414,7 +526,7 @@ def verify(appointment, *, actor, data):
     remarks = data.get('remarks', '')
     if not isinstance(remarks, str) or len(remarks) > 5000:
         raise ValidationError('Verification remarks must be text of up to 5000 characters.')
-    if any(row['status'] == 'needs_work' for row in normalized) and not remarks.strip():
+    if not from_minutes and any(row['status'] == 'needs_work' for row in normalized) and not remarks.strip():
         raise ValidationError('Describe the remaining corrections before confirming.')
     appointment.results, appointment.remarks = normalized, remarks.strip()
     appointment.status = 'done'

@@ -13,7 +13,6 @@ import 'package:http/http.dart' as http;
 import 'package:mocktail/mocktail.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:defensys/widgets/defense/re_demo_follow_up.dart';
 import 'package:defensys/widgets/minutes/documenter_assignments_view.dart';
 import 'package:defensys/services/documenter_provider.dart';
 import '../helpers/capture_preview.dart';
@@ -29,7 +28,7 @@ class _ReDemoAssignments extends DocumenterNotifier {
       {
         ...appointment(chair: false),
         'activity_type': 're_demo',
-        'can_record': true,
+        'uses_minutes': true,
         'documenter_id': 9,
         'documenter_name': 'Prof. Rivera',
         'defense_stage_label': 'Re-demo · Concept Proposal',
@@ -69,12 +68,20 @@ Map<String, dynamic> appointment({bool chair = true, bool done = false}) => {
       : [],
 };
 
-TeamData assignedDemo({bool done = false}) => TeamData(
+TeamData assignedDemo({
+  bool done = false,
+  bool documented = false,
+  int id = 7,
+}) => TeamData(
   activityType: 're_demo',
-  reDemoId: 7,
+  reDemoId: id,
   sourceScheduleId: 10,
-  reDemo: appointment(done: done),
-  scheduleId: 'redemo:7',
+  reDemo: {
+    ...appointment(done: done),
+    if (documented) 'uses_minutes': true,
+    if (documented) 'can_finish_review': true,
+  },
+  scheduleId: 'redemo:$id',
   name: 'Team EcoSort',
   project: 'Waste classification system',
   defenseDate: 'Concept Proposal',
@@ -222,23 +229,24 @@ void main() {
   });
 
   testWidgets(
-    'documenter records announced results and retains a partial follow-up',
+    're-demo review saves an optional comment and advances through assignments',
     (tester) async {
-      tester.view.physicalSize = const Size(390, 900);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
       final client = _Client();
-      final item = appointment(chair: false)
-        ..addAll({
-          'documenter_id': 9,
-          'documenter_name': 'Prof. Rivera',
-          'can_record': true,
-        });
+      final item = {
+        ...appointment(chair: false),
+        'uses_minutes': true,
+        'can_comment': true,
+        'can_finish_review': true,
+        'my_comment': '',
+        'can_view_minutes': true,
+      };
       when(() => client.get(any())).thenAnswer(
         (_) async => http.Response(jsonEncode({'appointment': item}), 200),
       );
-      Map? sent;
+      final saved = <String, Map>{};
+      var reject = true;
       when(
         () => client.post(
           any(),
@@ -246,157 +254,107 @@ void main() {
           body: any(named: 'body'),
         ),
       ).thenAnswer((call) async {
-        sent = jsonDecode(call.namedArguments[#body] as String) as Map;
+        final path = (call.positionalArguments.first as Uri).path;
+        final data = jsonDecode(call.namedArguments[#body] as String) as Map;
+        if (reject) {
+          return http.Response(jsonEncode({'detail': 'Please retry.'}), 400);
+        }
+        saved[path] = data;
         return http.Response(
           jsonEncode({
             'appointment': {
               ...item,
-              'status': 'done',
-              'can_record': false,
-              'verification_result': 'needs_work',
-              'results': sent!['results'],
-              'remarks': sent!['remarks'],
-              'recorded_by_name': 'Prof. Rivera',
-              'recorded_at': '2026-11-22T10:00:00Z',
-              'progress': {'state': 'required', 'outstanding_count': 1},
+              'my_comment': data['comment'],
+              'reviewed_at': '2026-11-23T08:15:00Z',
+              'can_comment': false,
+              'can_finish_review': false,
             },
           }),
           200,
         );
       });
+      final teams = [
+        assignedDemo(documented: true),
+        assignedDemo(documented: true, id: 8),
+      ];
+      var selected = 0;
+      var assignmentsOpened = false;
       await pumpDefensysWidget(
         tester,
-        const ReDemoSession(appointmentId: 7),
-        theme: AppTheme.mistDarkTheme,
+        StatefulBuilder(
+          builder: (context, refresh) => GradeSheetTab(
+            teams: teams,
+            selectedTeamIndex: selected,
+            onTeamChanged: (index) => refresh(() => selected = index),
+            onReturnToAssignments: () => assignmentsOpened = true,
+          ),
+        ),
         overrides: [
           ...authTestOverrides(),
           authenticatedHttpClientProvider.overrideWithValue(client),
         ],
       );
-      expect(find.text('Documenter: Prof. Rivera'), findsOneWidget);
+      Future<void> tapVisible(String label) async {
+        final target = find.text(label);
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('Your comment (optional)'), findsNothing);
+      await tapVisible('Start re-demo');
+      expect(find.text('View original minutes'), findsOneWidget);
+      expect(find.text('Your comment (optional)'), findsOneWidget);
+      expect(find.text('Save comment'), findsNothing);
       expect(find.text('Confirm verification'), findsNothing);
-      await tester.tap(find.text('Not checked'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Needs work').last);
-      await tester.pumpAndSettle();
       await tester.enterText(
         find.byType(ShadInput),
-        'The panel requested another OCR demonstration.',
+        'OCR identified the label correctly.',
       );
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Record panel results'));
-      await tester.tap(find.text('Record panel results'));
-      await tester.pumpAndSettle();
-      expect(sent!['results'], [
-        {'requirement_id': 'ocr', 'status': 'needs_work'},
-      ]);
-      expect(sent!.keys, isNot(contains('verdict')));
-      expect(
-        find.text('Another re-demo required · 1 outstanding'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Recorded by Prof. Rivera'), findsOneWidget);
-      expect(find.byType(ShadSelect<String>), findsNothing);
-      await tester.ensureVisible(find.text('Team EcoSort'));
-      await tester.pumpAndSettle();
-      await capturePreview(
-        tester,
-        find.byType(ReDemoSession),
-        'redemo-recorded-partial',
-        viewport: true,
-      );
+      await tapVisible('Finish review');
+      expect(find.text('Please retry.'), findsOneWidget);
+      expect(find.text('OCR identified the label correctly.'), findsOneWidget);
+      expect(teams.first.reDemoReviewed, isFalse);
+      reject = false;
+      await tapVisible('Finish review');
+      expect(saved.entries.first.key, endsWith('/re-demos/7/review/'));
+      expect(saved.entries.first.value, {
+        'comment': 'OCR identified the label correctly.',
+        'review_token': 'review',
+      });
+      expect(find.text('Reviewed'), findsOneWidget);
+      expect(teams.first.evaluationStatus, 'Reviewed');
+      expect(teams.first.isCompleted, isFalse);
+      await tapVisible('Next team');
+      expect(selected, 1);
+      await tapVisible('Start re-demo');
+      await tapVisible('Finish review');
+      expect(saved.entries.last.key, endsWith('/re-demos/8/review/'));
+      expect(saved.entries.last.value['comment'], '');
+      expect(assignmentsOpened, isTrue);
     },
   );
 
   testWidgets(
     'documenter desk opens typed re-demo results instead of original minutes',
     (tester) async {
-      final client = _Client();
-      when(() => client.get(any())).thenAnswer(
-        (_) async => http.Response(
-          jsonEncode({
-            'appointment': {
-              ...appointment(chair: false),
-              'can_record': true,
-              'documenter_id': 9,
-              'documenter_name': 'Prof. Rivera',
-            },
-          }),
-          200,
-        ),
-      );
-      var minutesOpened = false;
+      int? appointmentOpened;
       await pumpDefensysWidget(
         tester,
         SingleChildScrollView(
           child: DocumenterAssignmentsView(
-            onOpenMinutes: (_) => minutesOpened = true,
+            onOpenMinutes: (_) => fail('Opened original defense minutes'),
+            onOpenReDemoMinutes: (id) => appointmentOpened = id,
           ),
         ),
-        overrides: [
-          ...authTestOverrides(),
-          documenterProvider.overrideWith(_ReDemoAssignments.new),
-          authenticatedHttpClientProvider.overrideWithValue(client),
-        ],
+        overrides: [documenterProvider.overrideWith(_ReDemoAssignments.new)],
       );
-      expect(find.text('Re-demo · Concept Proposal'), findsOneWidget);
-      await tester.ensureVisible(find.text('Record panel results'));
-      await tester.tap(find.text('Record panel results'));
-      await tester.pumpAndSettle();
-      expect(find.byType(ReDemoSession), findsOneWidget);
-      expect(find.text('Documenter: Prof. Rivera'), findsOneWidget);
-      expect(minutesOpened, isFalse);
-      final calls = verify(() => client.get(captureAny())).captured.cast<Uri>();
-      expect(calls.every((uri) => uri.path.endsWith('/re-demos/7/')), isTrue);
-    },
-  );
-
-  testWidgets(
-    'Outcome follow-up preserves each re-demo beside current outstanding progress',
-    (tester) async {
-      final client = _Client();
-      when(() => client.get(any())).thenAnswer(
-        (_) async => http.Response(
-          jsonEncode({
-            'total': 2,
-            'progress': {'state': 'scheduled', 'outstanding_count': 1},
-            'appointments': [
-              {
-                ...appointment(done: true),
-                'verification_result': 'needs_work',
-                'remarks': 'Correct the OCR.',
-              },
-              {
-                ...appointment(chair: false),
-                'id': 8,
-                'scheduled_date': '2026-11-23',
-              },
-            ],
-          }),
-          200,
-        ),
-      );
-      await pumpDefensysWidget(
-        tester,
-        const ReDemoFollowUp(scheduleId: 10),
-        overrides: [
-          ...authTestOverrides(),
-          authenticatedHttpClientProvider.overrideWithValue(client),
-        ],
-      );
-      expect(find.text('Re-demo scheduled · 1 outstanding'), findsOneWidget);
-      expect(find.textContaining('Re-demo 1 ·'), findsOneWidget);
-      expect(find.textContaining('Re-demo 2 ·'), findsOneWidget);
-      expect(find.text('Another re-demo required'), findsOneWidget);
-      expect(find.text('Correct the OCR.'), findsOneWidget);
-      expect(find.text('View re-demo'), findsNWidgets(2));
-      expect(find.byType(ShadSelect<String>), findsNothing);
-      await capturePreview(
-        tester,
-        find.byType(ReDemoFollowUp),
-        'redemo-outcome-history',
-        viewport: true,
-      );
+      expect(find.text('Re-demo follow-up'), findsNothing);
+      await tester.ensureVisible(find.text('Start minutes'));
+      await tester.tap(find.text('Start minutes'));
+      expect(appointmentOpened, 7);
     },
   );
 
@@ -475,15 +433,10 @@ void main() {
   );
 
   testWidgets(
-    'documenter result drafts survive reopening and reject a changed review token',
+    'legacy chair drafts survive reopening and reject a changed review token',
     (tester) async {
       final client = _Client();
-      final item = {
-        ...appointment(chair: false),
-        'can_record': true,
-        'documenter_id': 9,
-        'documenter_name': 'Prof. Rivera',
-      };
+      final item = {...appointment()};
       when(() => client.get(any())).thenAnswer(
         (_) async => http.Response(jsonEncode({'appointment': item}), 200),
       );

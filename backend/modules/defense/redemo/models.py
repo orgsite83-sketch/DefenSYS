@@ -26,6 +26,8 @@ class ReDemoAppointment(models.Model):
     revision = models.PositiveIntegerField(default=1)
     results = models.JSONField(default=list)
     remarks = models.TextField(blank=True)
+    panel_feedback = models.JSONField(default=dict, blank=True)
+    panel_reviews = models.JSONField(default=dict, blank=True)
     verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                     related_name='verified_re_demos')
     verified_at = models.DateTimeField(null=True, blank=True)

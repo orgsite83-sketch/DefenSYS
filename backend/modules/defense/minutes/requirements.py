@@ -91,20 +91,21 @@ def signed_minutes_archive_entries():
 
     minutes_list = list(DefenseMinutes.objects.filter(
         Q(status=DefenseMinutes.STATUS_COMPLETED) | Q(revisions__pdf_file__isnull=False),
-    ).select_related('schedule__team', 'schedule__semester__school_year').prefetch_related('revisions').distinct())
+    ).select_related('schedule__team', 'schedule__semester__school_year',
+        're_demo__source__schedule__team', 're_demo__source__schedule__semester__school_year').prefetch_related('revisions').distinct())
     # A continuing team moves terms and year levels; its earlier minutes do not.
     # Batch the same closed-term snapshots used by historical team readers.
     term_snapshots = {
         (row['team_id'], row['semester_id']): row['snapshot']
         for row in TeamTermParticipation.objects.filter(
-            team_id__in={minutes.schedule.team_id for minutes in minutes_list},
-            semester_id__in={minutes.schedule.semester_id for minutes in minutes_list},
+            team_id__in={minutes.source_schedule.team_id for minutes in minutes_list},
+            semester_id__in={minutes.source_schedule.semester_id for minutes in minutes_list},
             closed_at__isnull=False,
         ).values('team_id', 'semester_id', 'snapshot')
     }
     entries = []
     for minutes in minutes_list:
-        schedule = minutes.schedule
+        schedule = minutes.source_schedule
         team = schedule.team
         semester = schedule.semester
         snapshot = term_snapshots.get((team.pk, semester.pk), {})
@@ -116,16 +117,20 @@ def signed_minutes_archive_entries():
                 versions.append((revision.pk, revision.created_at, revision.snapshot.get('project_title', minutes.project_title)))
         for revision_id, finalized_at, project_title in versions:
             suffix = f'-revision-{revision_id}' if revision_id else ''
-            url = f'/api/defense/minutes/{schedule.pk}/pdf/'
+            url = (f'/api/defense/minutes/re-demos/{minutes.re_demo_id}/pdf/' if minutes.re_demo_id
+                   else f'/api/defense/minutes/{schedule.pk}/pdf/')
             if revision_id:
                 url += f'?revision_id={revision_id}'
             entries.append({
                 **empty_ml_fields(),
                 'id': f'minutes-{minutes.pk}{suffix}', 'source_id': minutes.pk, 'file_id': None,
                 'type': 'capstone', 'source': 'defense_minutes', 'submission_kind': 'post',
-                'file_name': f'signed_minutes_{schedule.pk}{suffix}.pdf', 'file_url': url, 'file_size': '', 'has_file': True,
+                'file_name': (f're_demo_minutes_{minutes.re_demo_id}.pdf' if minutes.re_demo_id
+                              else f'signed_minutes_{schedule.pk}{suffix}.pdf'),
+                'file_url': url, 'file_size': '', 'has_file': True,
                 'deliverable_id': schedule.minutes_deliverable_id or 'MINUTES',
-                'deliverable_label': schedule.minutes_deliverable_label or f'Signed Minutes - {minutes.defense_stage_label}',
+                'deliverable_label': (f'Signed Minutes - {minutes.defense_stage_label}' if minutes.re_demo_id
+                                     else schedule.minutes_deliverable_label or f'Signed Minutes - {minutes.defense_stage_label}'),
                 'team_id': team.pk, 'team_name': minutes.team_name, 'project_title': project_title,
                 'year_level': snapshot.get('year_level', team.year_level),
                 'level': snapshot.get('level', team.level),

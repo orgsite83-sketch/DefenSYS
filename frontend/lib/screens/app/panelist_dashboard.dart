@@ -1417,6 +1417,7 @@ class _PanelistDashboardState extends ConsumerState<PanelistDashboard>
                   ),
                   onGradesSubmitted: () => _loadData(showLoading: false),
                   onEvaluationChanged: () => setState(() {}),
+                  onReturnToAssignments: () => _selectDestination(0),
                   onRefresh: () => _loadData(showLoading: false),
                   emptyMessage: 'No active assignments for this session',
                   stageScoped: true,

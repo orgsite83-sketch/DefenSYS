@@ -153,17 +153,73 @@ class SignedMinutesRequirementTests(APITestCase):
         self.assertFalse(self.minutes.pdf_file)
 
     def test_long_comments_paginate(self):
+        self.comment.panelist_name_snapshot = 'Dr. Calibration'
         self.comment.comments = 'Detailed sensor calibration recommendation. ' * 900
         self.comment.save()
         self.client.force_authenticate(self.doc)
         response = self.client.get(f'/api/defense/minutes/{self.schedule.pk}/preview/')
         self.assertEqual(response.status_code, 200)
-        document = pdfplumber.open(BytesIO(response.content))
-        self.assertGreater(len(document.pages), 1)
-        for page in document.pages:
-            self.assertLessEqual(page.extract_text().count('PANELIST COMMENTS / SUGGESTIONS'), 1)
-        text = '\n'.join(page.extract_text() for page in document.pages)
-        self.assertEqual(text.count('Detailed sensor calibration recommendation.'), 900)
+        with pdfplumber.open(BytesIO(response.content)) as document:
+            self.assertGreater(len(document.pages), 1)
+            for page in document.pages:
+                text = page.extract_text()
+                self.assertLessEqual(text.count('COMMENTS / SUGGESTIONS'), 1)
+                if 'COMMENTS / SUGGESTIONS' in text:
+                    self.assertIn('Detailed sensor calibration recommendation.', text)
+            text = '\n'.join(page.extract_text() for page in document.pages)
+            self.assertEqual(text.count('Detailed sensor calibration recommendation.'), 900)
+            self.assertEqual(text.count('Dr. Calibration'), 2)  # Metadata and one comment entry.
+            self.assertNotIn('(continued)', text)
+
+    def test_multiline_comments_stay_in_one_panelist_row(self):
+        self.comment.panelist_name_snapshot = 'Dr. Calibration'
+        self.comment.panelist_role_snapshot = 'Chair & Reviewer'
+        self.comment.comments = '\n'.join(f'- Recommendation {index:02}: check <sensor> & readings.'
+                                          for index in range(1, 15))
+        self.comment.save()
+        MinutesPanelistComment.objects.create(minutes=self.minutes, panelist=self.doc,
+            panelist_name_snapshot='Dr. Documentation', panelist_role_snapshot='Panel Member 1',
+            comments='Include the final test results.', display_order=1)
+        self.client.force_authenticate(self.doc)
+        response = self.client.get(f'/api/defense/minutes/{self.schedule.pk}/preview/')
+        self.assertEqual(response.status_code, 200)
+        with pdfplumber.open(BytesIO(response.content)) as document:
+            tables = [table for page in document.pages for table in page.extract_tables()
+                      if table and table[0] == ['PANELIST', 'COMMENTS / SUGGESTIONS']]
+            self.assertEqual(len(tables), 1)
+            self.assertEqual(len(tables[0]), 3)  # Header and one row per panelist.
+            self.assertEqual(' '.join(tables[0][1][0].split()), 'Dr. Calibration (Chair & Reviewer)')
+            for index in range(1, 15):
+                self.assertIn(f'Recommendation {index:02}: check <sensor> & readings.', tables[0][1][1])
+            self.assertEqual(tables[0][2][1], 'Include the final test results.')
+            self.assertNotIn('(continued)', '\n'.join(page.extract_text() for page in document.pages))
+
+    def test_multiple_page_spanning_panelists_do_not_duplicate_headers_or_names(self):
+        self.comment.panelist_name_snapshot = 'Dr. Opening'
+        self.comment.comments = 'Opening recommendation.'
+        self.comment.save()
+        for order, panelist in enumerate((self.doc, self.admin), start=1):
+            MinutesPanelistComment.objects.create(minutes=self.minutes, panelist=panelist,
+                panelist_name_snapshot=f'Dr. Reviewer {order}', display_order=order,
+                comments='\n'.join(f'- Review {order}, item {index:03}: check <sensor> & readings.'
+                                   for index in range(1, 126)))
+        self.client.force_authenticate(self.doc)
+        response = self.client.get(f'/api/defense/minutes/{self.schedule.pk}/preview/')
+        self.assertEqual(response.status_code, 200)
+        with pdfplumber.open(BytesIO(response.content)) as document:
+            self.assertGreater(len(document.pages), 2)
+            for page in document.pages:
+                text = page.extract_text()
+                self.assertLessEqual(text.count('COMMENTS / SUGGESTIONS'), 1)
+                if 'COMMENTS / SUGGESTIONS' in text:
+                    self.assertTrue('Opening recommendation.' in text or 'item ' in text)
+            text = ' '.join(' '.join(page.extract_text().split()) for page in document.pages)
+            for order in (1, 2):
+                self.assertEqual(text.count(f'Dr. Reviewer {order}'), 2)
+                for index in range(1, 126):
+                    self.assertEqual(text.count(f'Review {order}, item {index:03}: check <sensor> & readings.'), 1)
+            self.assertEqual(text.count('Dr. Opening'), 2)
+            self.assertNotIn('(continued)', text)
 
     def test_students_can_only_access_own_final_pdf(self):
         self.client.force_authenticate(self.student)

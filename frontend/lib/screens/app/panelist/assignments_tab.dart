@@ -721,9 +721,11 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
                             size: ShadButtonSize.sm,
                             onPressed: () =>
                                 widget.onOpenGradeSheet(originalIndex),
-                            child: const Flexible(
+                            child: Flexible(
                               child: Text(
-                                'Review demonstrations',
+                                t.reDemoReviewed
+                                    ? 'View review'
+                                    : 'Review demonstrations',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -1062,7 +1064,7 @@ class _AssignmentsTabState extends State<AssignmentsTab> {
   }
 
   Widget _statusBadge(String label) {
-    final isPosted = label == 'Submitted';
+    final isPosted = label == 'Submitted' || label == 'Reviewed';
     final isScheduled = label == 'Upcoming';
 
     final badgeColor = isPosted

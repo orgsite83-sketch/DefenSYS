@@ -21,6 +21,14 @@ class TeamData {
   final Map<String, dynamic> reDemo;
   Map<String, dynamic> reDemoDraft = {};
   bool get isReDemo => activityType == 're_demo';
+  bool get usesReDemoMinutes =>
+      isReDemo &&
+      (reDemo['uses_minutes'] == true || reDemo['documenter_id'] != null);
+  bool get reDemoReviewed => reDemo['reviewed_at'] != null;
+  bool get canFinishReDemoReview =>
+      usesReDemoMinutes &&
+      !reDemoReviewed &&
+      reDemo['can_finish_review'] == true;
   final String name, project, defenseDate;
   final String teamId;
   final String scheduleId;
@@ -454,7 +462,9 @@ class TeamData {
   String get pitDecisionReviewToken =>
       conceptWorkflow?['decision_review_token']?.toString() ?? '';
   bool get panelWorkFinished {
-    if (isReDemo) return isCompleted;
+    if (isReDemo) {
+      return reDemoReviewed || (isCompleted && !canFinishReDemoReview);
+    }
     if (hasSubmissionMismatch) return false;
     if (isCompleted) return true;
     if (needsChairDecision) return false;
@@ -527,10 +537,17 @@ class TeamData {
   );
   String get evaluationStatus {
     if (isReDemo) {
+      if (reDemoReviewed) return 'Reviewed';
+      if (canFinishReDemoReview) return 'Ready to review';
       if (isCompleted) {
         return reDemo['verification_result'] == 'verified'
             ? 'Verified'
             : 'Needs work';
+      }
+      if (reDemo['uses_minutes'] == true &&
+          !isLockedByDate &&
+          reDemo['operation_state'] == 'normal') {
+        return 'Awaiting recorded outcome';
       }
       return switch (reDemo['operation_state']) {
         'paused' => 'Interrupted',

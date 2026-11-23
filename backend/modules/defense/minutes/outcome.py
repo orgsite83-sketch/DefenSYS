@@ -13,6 +13,8 @@ def for_minutes(minutes):
         return minutes._preview_outcome
     if minutes.outcome_snapshot:
         return minutes.outcome_snapshot
+    if minutes.re_demo_id:
+        return None
     if minutes.status != 'draft' or minutes.documenter_signed_at:
         return None
     official = decision_payload(source_for(minutes.schedule), public=True)
@@ -23,6 +25,9 @@ def for_minutes(minutes):
 
 
 def review_token(minutes):
+    if minutes.re_demo_id:
+        from .redemo import review_token as demo_token
+        return demo_token(minutes)
     if not deliberation_policy(minutes.schedule):
         return ''
     data = [minutes.pk, minutes.status, str(minutes.updated_at), minutes.schedule.revision,

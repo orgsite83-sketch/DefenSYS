@@ -11,12 +11,10 @@ class DocumenterAssignmentTile extends StatelessWidget {
     required this.wide,
     required this.onOpen,
     required this.onPreview,
-    this.onFollowUp,
   });
   final DocumenterAssignment assignment;
   final bool wide;
   final VoidCallback onOpen, onPreview;
-  final VoidCallback? onFollowUp;
 
   @override
   Widget build(BuildContext context) {
@@ -169,7 +167,7 @@ class DocumenterAssignmentTile extends StatelessWidget {
         assignment.minutesStatus == 'completed' ||
         (assignment.isReDemo &&
             assignment.data['verification_result'] == 'verified');
-    final waiting = !assignment.isReDemo && assignment.signed && !finalized;
+    final waiting = assignment.usesMinutes && assignment.signed && !finalized;
     final color = assignment.locked
         ? DefensysTokens.textSecondaryOf(context)
         : finalized
@@ -269,13 +267,6 @@ class DocumenterAssignmentTile extends StatelessWidget {
             ],
           ],
         ),
-        if (onFollowUp != null) ...[
-          const SizedBox(height: 8),
-          ShadButton.outline(
-            onPressed: onFollowUp,
-            child: const Text('Re-demo follow-up'),
-          ),
-        ],
       ],
     );
   }
