@@ -78,3 +78,11 @@ sample_file/
 # --- Documentation & directives archives ---
 docs/
 directives/
+
+# --- Real school data (privacy): never commit rosters, schedules or reports ---
+Defensys_sample files/
+backend/weekly_reports/
+outputs/restore_team16_import_*/
+outputs/team16_*/
+backend/test_minutes_output.pdf
+backend/tests/test_direct_666_WPR.pdf
