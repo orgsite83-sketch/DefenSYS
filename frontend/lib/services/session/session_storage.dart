@@ -69,6 +69,8 @@ class SessionStorage {
 
   Future<void> clearAuth() => _impl.clearAuth();
 
+  Future<String?> readNewerRefresh(String sent) => _impl.readNewerRefresh(sent);
+
   Future<void> clearOtherWebStores() =>
       _impl.clearOtherWebStores(rememberMe);
 

@@ -26,6 +26,17 @@ import '../admin/external_evaluator_provider.dart';
 import '../pit/weekly_progress_provider.dart';
 import '../pit/documenter_provider.dart';
 import '../app/unsaved_changes_provider.dart';
+import '../academic/student_batch_draft_provider.dart';
+import '../academic/team_detail_provider.dart';
+import '../admin/panelist_pool_provider.dart';
+import '../admin/panelist_requests_provider.dart';
+import '../admin/reports_provider.dart';
+import '../admin/system_audit_provider.dart';
+import '../admin_attention_provider.dart';
+import '../grading/grade_masterlist_provider.dart';
+import '../grading/rubric_engine_provider.dart';
+import '../pit/pit_instructor_provider.dart';
+import '../repository_review_provider.dart';
 
 /// Clears cached API state when the session ends so disposed screens do not rebuild.
 void invalidateSessionProviders(Ref ref) {
@@ -56,4 +67,21 @@ void invalidateSessionProviders(Ref ref) {
   ref.invalidate(dashboardProvider);
   ref.invalidate(documenterProvider);
   ref.invalidate(reDemoDocumenterProvider);
+  // Providers that keep user data in memory must not outlive the session.
+  ref.invalidate(adminAttentionStudentsProvider);
+  ref.invalidate(gradeMasterlistDataProvider);
+  ref.invalidate(gradeMasterlistSessionsProvider);
+  ref.invalidate(panelistPoolProvider);
+  ref.invalidate(panelistRequestsProvider);
+  ref.invalidate(pitInstructorDefenseProvider);
+  ref.invalidate(pitInstructorProvider);
+  ref.invalidate(pitLeadStudentAcademicRecordsProvider);
+  ref.invalidate(reportsProvider);
+  ref.invalidate(repositoryLibraryActivityProvider);
+  ref.invalidate(repositoryLibrarySearchProvider);
+  ref.invalidate(rubricEngineProvider);
+  ref.invalidate(studentBatchDraftProvider);
+  ref.invalidate(systemAuditProvider);
+  ref.invalidate(teamDetailProvider);
+  ref.invalidate(unsavedChangesSaveDraftProvider);
 }

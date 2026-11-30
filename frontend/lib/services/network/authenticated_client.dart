@@ -48,7 +48,6 @@ class AuthenticatedHttpClient {
   AuthenticatedHttpClient(this._ref);
 
   final Ref _ref;
-  Completer<bool>? _refreshCompleter;
   final Map<String, Future<http.Response>> _pendingReads = {};
   final _fileCache = ProtectedFileCache();
   int _fileGeneration = 0;
@@ -124,10 +123,16 @@ class AuthenticatedHttpClient {
     await _ensureReady();
     var token = _ref.read(authProvider).token;
     if (allowRefresh && !_isGuestPanelist && shouldRefreshAccess(token)) {
-      final ok = await _refreshSingleFlight();
-      if (!ok) {
+      final outcome = await _renewSession();
+      if (outcome == RefreshOutcome.rejected) {
         await _onAuthFailure(reason: SessionExpiredReason.refreshExpired);
+      } else if (outcome == RefreshOutcome.unavailable &&
+          shouldRefreshAccess(token, withinSeconds: 0)) {
+        // Renewal failed for a reason that does not end the session, and the current token has
+        // already expired: report it, but keep the user signed in.
+        throw const SessionRefreshUnavailableException();
       }
+      // Unavailable while the token is still valid: carry on with it.
       token = _ref.read(authProvider).token;
     }
     if (token == null || token.isEmpty) {
@@ -136,21 +141,20 @@ class AuthenticatedHttpClient {
     return token;
   }
 
-  Future<bool> _refreshSingleFlight() async {
-    if (_isGuestPanelist) return false;
-    if (_refreshCompleter != null) {
-      return _refreshCompleter!.future;
-    }
-    _refreshCompleter = Completer<bool>();
-    try {
-      final ok = await _auth.refreshTokens(silent: true);
-      _refreshCompleter!.complete(ok);
-      return ok;
-    } catch (e) {
-      _refreshCompleter!.complete(false);
-      return false;
-    } finally {
-      _refreshCompleter = null;
+  /// One refresh shared by every caller in the app (see [AuthNotifier.refreshSession]).
+  Future<RefreshOutcome> _renewSession() async {
+    if (_isGuestPanelist) return RefreshOutcome.rejected;
+    return _auth.refreshSession(silent: true);
+  }
+
+  /// After a 401: true when a new token is in place. A rejection ends the session; a refresh that
+  /// merely could not be completed (offline, server error) throws without signing the user out.
+  Future<void> _renewAfterUnauthorized() async {
+    final outcome = await _renewSession();
+    if (outcome == RefreshOutcome.rejected) {
+      await _onAuthFailure();
+    } else if (outcome == RefreshOutcome.unavailable) {
+      throw const SessionRefreshUnavailableException();
     }
   }
 
@@ -171,10 +175,7 @@ class AuthenticatedHttpClient {
     var response = await request(_authHeaders(token!, headers));
 
     if (response.statusCode == 401 && retryOn401) {
-      final refreshed = await _refreshSingleFlight();
-      if (!refreshed) {
-        await _onAuthFailure();
-      }
+      await _renewAfterUnauthorized();
       final retryToken = _ref.read(authProvider).token;
       if (retryToken == null) {
         await _onAuthFailure();
@@ -329,10 +330,7 @@ class AuthenticatedHttpClient {
     // This response is discarded on retry; release its stream/write guard.
     await streamed.stream.drain<void>();
 
-    final refreshed = await _refreshSingleFlight();
-    if (!refreshed) {
-      await _onAuthFailure();
-    }
+    await _renewAfterUnauthorized();
     token = _ref.read(authProvider).token;
     if (token == null) {
       await _onAuthFailure();

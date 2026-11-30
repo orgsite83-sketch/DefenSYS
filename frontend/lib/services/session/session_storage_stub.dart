@@ -1,3 +1,5 @@
+import 'package:meta/meta.dart';
+
 import '../auth/auth_storage_keys.dart';
 
 /// Non-web fallback (tests / desktop) — uses in-memory map.
@@ -57,6 +59,10 @@ class SessionStorageImpl implements SessionStorageBase {
 
   @override
   Future<void> clearOtherWebStores(bool rememberMe) async {}
+
+  @override
+  Future<String?> readNewerRefresh(String sent) async =>
+      SessionStorageBase.newerRefreshForTesting?.call(sent);
 }
 
 // No-ops on non-web platforms.
@@ -73,4 +79,13 @@ abstract class SessionStorageBase {
   Future<void> writeUserJson(String? value);
   Future<void> clearAuth();
   Future<void> clearOtherWebStores(bool rememberMe);
+
+  /// A refresh token newer than [sent] that another tab of this browser stored for the same user
+  /// (refresh tokens rotate, so a duplicate tab can hold an already-used one). Null when none.
+  Future<String?> readNewerRefresh(String sent) async =>
+      newerRefreshForTesting?.call(sent);
+
+  /// Lets tests simulate another browser tab having already rotated the refresh token.
+  @visibleForTesting
+  static Future<String?> Function(String sent)? newerRefreshForTesting;
 }

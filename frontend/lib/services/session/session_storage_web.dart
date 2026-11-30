@@ -4,6 +4,7 @@ import 'dart:html' as html;
 import 'dart:math';
 
 import '../auth/auth_storage_keys.dart';
+import '../auth/jwt_utils.dart';
 import 'session_storage_stub.dart';
 
 /// Per-tab session storage for web.
@@ -115,6 +116,31 @@ class SessionStorageImpl extends SessionStorageBase {
   @override
   Future<void> clearOtherWebStores(bool rememberMe) async {
     // No-op: each tab is self-contained now.
+  }
+
+  /// Refresh tokens rotate: when another tab (a duplicated tab shares this tab's id, or two tabs
+  /// restored the same remembered session) renews first, the copy this tab holds is already used.
+  /// Look for a later token of the SAME user in the remember-me copies so this tab can carry on
+  /// instead of being signed out. Tokens of other users are never adopted.
+  @override
+  Future<String?> readNewerRefresh(String sent) async {
+    final user = jwtClaim(sent, 'user_id');
+    if (user == null) return null;
+    var bestExp = jwtExpiryEpochSeconds(sent) ?? 0;
+    String? best;
+    final pattern = RegExp(r'^defensys_session_(.+)_refresh$');
+    for (final key in html.window.localStorage.keys.toList()) {
+      if (!pattern.hasMatch(key)) continue;
+      final candidate = html.window.localStorage[key];
+      if (candidate == null || candidate.isEmpty || candidate == sent) continue;
+      if (jwtClaim(candidate, 'user_id') != user) continue;
+      final exp = jwtExpiryEpochSeconds(candidate) ?? 0;
+      if (exp > bestExp) {
+        best = candidate;
+        bestExp = exp;
+      }
+    }
+    return best;
   }
 
   // ---------- restore helper ----------

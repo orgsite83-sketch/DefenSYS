@@ -9,7 +9,7 @@
 library;
 
 import 'package:flutter/foundation.dart'
-    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+    show TargetPlatform, defaultTargetPlatform, kIsWeb, kReleaseMode;
 
 class ApiConfig {
   /// Hosts tried by [getAllPossibleUrls] for connection probing only.
@@ -67,6 +67,15 @@ class ApiConfig {
 
     if (dartDefineApiHost.isNotEmpty) {
       return dartDefineApiHost;
+    }
+
+    // A release build must never fall back to a developer's LAN address: it would ship an app
+    // that talks to a private IP. Build with --dart-define=DEFENSYS_API_HOST=<server>.
+    if (kReleaseMode && !kIsWeb) {
+      throw StateError(
+        'DEFENSYS_API_HOST is not set. Release builds must be built with '
+        '--dart-define=DEFENSYS_API_HOST=<server host>.',
+      );
     }
 
     // Android emulator should use the host loopback alias; physical phones use LAN IP.

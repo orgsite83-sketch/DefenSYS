@@ -76,6 +76,8 @@ class AuthNotifier extends Notifier<AuthState> {
   SessionStorage? _sessionStorage;
   bool _isLoggingOut = false;
   int _profileRequestRevision = 0;
+  Future<RefreshOutcome>? _refreshInFlight;
+  SessionExpiredReason _rejectionReason = SessionExpiredReason.refreshFailed;
 
   static String get baseUrl => ApiConfig.authUrl;
 
@@ -149,13 +151,19 @@ class AuthNotifier extends Notifier<AuthState> {
       }
     }
 
-    final ok = await refreshTokens(silent: true);
+    final outcome = await refreshSession(silent: true);
+    final ok = outcome == RefreshOutcome.renewed;
     final requiresTerms =
         ok && !await TermsAcceptance.hasAcceptedCurrentTerms();
     state = state.copyWith(
       isRestoring: false,
       sessionRestored: ok && state.user != null && state.token != null,
       requiresTerms: requiresTerms,
+      // The saved session is still valid; only the server could not be reached.
+      error: outcome == RefreshOutcome.unavailable
+          ? 'We could not reach the server to restore your session. '
+              'Check your connection and reload.'
+          : null,
     );
   }
 
@@ -318,55 +326,91 @@ class AuthNotifier extends Notifier<AuthState> {
     state = state.copyWith(requiresTerms: false);
   }
 
-  Future<bool> refreshTokens({bool silent = false}) async {
-    if (isGuestPanelist) return false;
-    final storage = _sessionStorage ?? await SessionStorage.createForRestore();
-    if (storage == null) return false;
-    _sessionStorage = storage;
+  /// Compatibility wrapper: true only when a new access token is in place.
+  Future<bool> refreshTokens({bool silent = false}) async =>
+      await refreshSession(silent: silent) == RefreshOutcome.renewed;
 
-    final refresh = await storage.readRefresh();
-    if (refresh == null || refresh.isEmpty) {
-      return false;
+  /// Renews the access token. Every caller (HTTP client, keepalive, realtime, startup) shares ONE
+  /// request, because the server rotates and blacklists refresh tokens: two concurrent refreshes
+  /// with the same token would make the second one fail and sign the user out.
+  ///
+  /// Only a server rejection ([RefreshOutcome.rejected]) ends the session. A network error, a 5xx
+  /// or a rate limit returns [RefreshOutcome.unavailable] and keeps the user signed in.
+  Future<RefreshOutcome> refreshSession({bool silent = false}) async {
+    if (isGuestPanelist) return RefreshOutcome.rejected;
+    final running = _refreshInFlight ??= _refreshOnce().whenComplete(
+      () => _refreshInFlight = null,
+    );
+    final outcome = await running;
+    if (outcome == RefreshOutcome.rejected && !silent) {
+      await handleSessionExpired(reason: _rejectionReason);
+    }
+    return outcome;
+  }
+
+  RefreshOutcome _reject(SessionExpiredReason reason) {
+    _rejectionReason = reason;
+    return RefreshOutcome.rejected;
+  }
+
+  Future<RefreshOutcome> _refreshOnce() async {
+    final SessionStorage storage;
+    String? sent;
+    try {
+      final opened = _sessionStorage ?? await SessionStorage.createForRestore();
+      if (opened == null) return _reject(SessionExpiredReason.refreshFailed);
+      storage = opened;
+      _sessionStorage = storage;
+      sent = await storage.readRefresh();
+    } catch (_) {
+      // Without readable storage there is no refresh token to renew the session with.
+      return _reject(SessionExpiredReason.refreshFailed);
+    }
+    if (sent == null || sent.isEmpty) {
+      return _reject(SessionExpiredReason.refreshFailed);
+    }
+
+    http.Response response;
+    var triedNewerToken = false;
+    while (true) {
+      try {
+        response = await apiHttpClient.post(
+          Uri.parse('$baseUrl/token/refresh/'),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'refresh': sent}),
+        );
+      } catch (_) {
+        return RefreshOutcome.unavailable; // Offline or timed out: keep the session.
+      }
+      if (response.statusCode == 200) break;
+      const rejectedStatuses = {400, 401, 403};
+      if (!rejectedStatuses.contains(response.statusCode)) {
+        return RefreshOutcome.unavailable; // 5xx, 429, proxy errors: try again later.
+      }
+      // Another tab of this browser may already have rotated the token we hold. Use its newer
+      // one once before concluding that the session is over.
+      if (!triedNewerToken) {
+        final newer = await storage.readNewerRefresh(sent!);
+        if (newer != null && newer.isNotEmpty && newer != sent) {
+          sent = newer;
+          triedNewerToken = true;
+          continue;
+        }
+      }
+      return _reject(
+        response.statusCode == 401
+            ? SessionExpiredReason.refreshExpired
+            : SessionExpiredReason.refreshFailed,
+      );
     }
 
     try {
-      final response = await apiHttpClient.post(
-        Uri.parse('$baseUrl/token/refresh/'),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'refresh': refresh}),
-      );
-
-      if (response.statusCode != 200) {
-        if (!silent) {
-          await handleSessionExpired(
-            reason: response.statusCode == 401
-                ? SessionExpiredReason.refreshExpired
-                : SessionExpiredReason.refreshFailed,
-          );
-        }
-        return false;
-      }
-
       final data = _decodeJsonMap(response.body);
-      if (data == null) {
-        if (!silent) {
-          await handleSessionExpired(
-            reason: SessionExpiredReason.refreshFailed,
-          );
-        }
-        return false;
+      final access = data?['access'] as String?;
+      if (data == null || access == null) {
+        return RefreshOutcome.unavailable; // A 200 that is not a token response.
       }
-
-      final access = data['access'] as String?;
-      final newRefresh = data['refresh'] as String? ?? refresh;
-      if (access == null) {
-        if (!silent) {
-          await handleSessionExpired(
-            reason: SessionExpiredReason.refreshFailed,
-          );
-        }
-        return false;
-      }
+      final newRefresh = data['refresh'] as String? ?? sent!;
 
       await storage.writeRefresh(newRefresh);
       await storage.writeAccess(access);
@@ -395,13 +439,9 @@ class AuthNotifier extends Notifier<AuthState> {
           } catch (_) {}
         }
       }
-
-      return true;
+      return RefreshOutcome.renewed;
     } catch (_) {
-      if (!silent) {
-        await handleSessionExpired(reason: SessionExpiredReason.refreshFailed);
-      }
-      return false;
+      return RefreshOutcome.unavailable;
     }
   }
 

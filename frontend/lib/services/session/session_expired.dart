@@ -6,6 +6,34 @@ enum SessionExpiredReason {
   browserSessionEnded,
 }
 
+/// Result of renewing the access token.
+enum RefreshOutcome {
+  /// A new access token is in place.
+  renewed,
+
+  /// The server rejected the refresh token: the session is really over.
+  rejected,
+
+  /// The server could not be reached or failed (offline, 5xx, rate limit). The refresh token may
+  /// still be valid, so the session must NOT end.
+  unavailable,
+}
+
+/// Thrown when a request could not run because the session could not be renewed right now, but
+/// the session itself is still valid. Unlike [SessionExpiredException] it never signs the user out.
+class SessionRefreshUnavailableException implements Exception {
+  const SessionRefreshUnavailableException([
+    this.message =
+        'We could not reach the server to renew your session. '
+        'Check your connection and try again.',
+  ]);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Thrown when refresh failed and the app is redirecting to login.
 class SessionExpiredException implements Exception {
   SessionExpiredException([this.message, this.reason]);
