@@ -12,7 +12,8 @@ from rest_framework.pagination import PageNumberPagination
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from defensys_backend.throttling import SharedAnonRateThrottle
+from .token_revocation import revoke_refresh_tokens
 from rest_framework.views import APIView
 from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
 from rest_framework_simplejwt.views import TokenBlacklistView
@@ -35,7 +36,7 @@ logger = logging.getLogger(__name__)
 User = get_user_model()
 
 
-class LoginRateThrottle(AnonRateThrottle):
+class LoginRateThrottle(SharedAnonRateThrottle):
     scope = 'login'
 
 
@@ -45,7 +46,7 @@ class CustomTokenObtainPairView(TokenObtainPairView):
     throttle_classes = [LoginRateThrottle]
 
 
-class RefreshRateThrottle(AnonRateThrottle):
+class RefreshRateThrottle(SharedAnonRateThrottle):
     scope = 'token_refresh'
 
 
@@ -55,7 +56,7 @@ class ThrottledTokenRefreshView(TokenRefreshView):
     permission_classes = [AllowAny]
 
 
-class LogoutRateThrottle(AnonRateThrottle):
+class LogoutRateThrottle(SharedAnonRateThrottle):
     scope = 'logout'
 
 
@@ -147,6 +148,8 @@ class ChangePasswordView(APIView):
         user = request.user
         user.set_password(serializer.validated_data['new_password'])
         user.save(update_fields=['password'])
+        # Other devices (and anyone holding a stolen refresh token) are signed out.
+        revoke_refresh_tokens(user)
 
         # Send confirmation email (best-effort).
         try:

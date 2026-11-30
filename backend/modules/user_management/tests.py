@@ -1272,8 +1272,9 @@ class UserManagementApiTests(APITestCase):
         self.assertEqual(delete_response.status_code, 403)
 
     def test_guest_code_validate_endpoint_is_throttled(self):
-        from django.core.cache import cache
+        from django.core.cache import cache, caches
         cache.clear()
+        caches['throttle'].clear()
         from rest_framework.settings import api_settings
         original_rate = api_settings.DEFAULT_THROTTLE_RATES.get('guest_code')
         api_settings.DEFAULT_THROTTLE_RATES['guest_code'] = '1/min'
@@ -1288,8 +1289,9 @@ class UserManagementApiTests(APITestCase):
             api_settings.DEFAULT_THROTTLE_RATES['guest_code'] = original_rate
 
     def test_guest_code_exchange_endpoint_is_throttled(self):
-        from django.core.cache import cache
+        from django.core.cache import cache, caches
         cache.clear()
+        caches['throttle'].clear()
         from rest_framework.settings import api_settings
         original_rate = api_settings.DEFAULT_THROTTLE_RATES.get('guest_code')
         api_settings.DEFAULT_THROTTLE_RATES['guest_code'] = '1/min'

@@ -117,6 +117,7 @@ TEST_RUNNER = 'defensys_backend.test_runner.AppOnlyDiscoverRunner'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'defensys_backend.admin_guard.AdminAccessMiddleware',
     'defensys_backend.cors.LocalCorsMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -167,6 +168,30 @@ else:
         },
     }
 
+
+# Rate limits must be shared by every worker process, so the 'throttle' cache is Redis outside
+# DEBUG (REDIS_URL, as for channels). Without Redis each process keeps its own counters.
+_throttle_redis = os.environ.get('DEFENSYS_THROTTLE_REDIS_URL') or (None if DEBUG else os.environ.get('REDIS_URL'))
+_local_cache = {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}
+CACHES = {
+    'default': dict(_local_cache),
+    'throttle': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': _throttle_redis,
+        'KEY_PREFIX': 'defensys-throttle',
+    } if _throttle_redis else {**_local_cache, 'LOCATION': 'defensys-throttle'},
+}
+
+# Number of reverse proxies in front of Django (nginx = 1). Only that many right-most
+# X-Forwarded-For entries are trusted; 0 uses the socket address (local development).
+TRUSTED_PROXY_COUNT = int(os.environ.get('DJANGO_TRUSTED_PROXY_COUNT', '0' if DEBUG else '1'))
+
+# Django admin: limit login attempts per client IP; optional IP/CIDR allowlist (empty = open).
+ADMIN_LOGIN_ATTEMPTS_PER_MINUTE = int(os.environ.get('DJANGO_ADMIN_LOGIN_ATTEMPTS_PER_MINUTE', '10'))
+ADMIN_ALLOWED_IPS = _env_list('DJANGO_ADMIN_ALLOWED_IPS')
+
+# Password-reset codes a single account may be sent per hour (further requests are ignored).
+PASSWORD_RESET_MAX_REQUESTS_PER_HOUR = int(os.environ.get('PASSWORD_RESET_MAX_REQUESTS_PER_HOUR', '5'))
 
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases

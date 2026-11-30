@@ -17,16 +17,31 @@ from realtime.routing import websocket_urlpatterns  # noqa: E402
 
 _ws_router = URLRouter(websocket_urlpatterns)
 
-# AllowedHostsOriginValidator rejects WebSocket connections whose Origin
-# header doesn't match ALLOWED_HOSTS.  Native mobile clients (Flutter on
-# Android/iOS) don't send an Origin header at all, so the validator rejects
-# every mobile WebSocket.  The consumer already performs JWT authentication,
-# so we skip the origin check in DEBUG mode and wrap production with a
-# tolerant validator that allows connections without an Origin header.
+class OptionalOriginValidator:
+    """Check the Origin of browser WebSockets, but let non-browser clients connect.
+
+    AllowedHostsOriginValidator rejects a connection that has no Origin header. Browsers always
+    send one (and it is what stops a hostile page from opening a socket with the user's
+    credentials), while native mobile clients (Flutter on Android/iOS) send none. The consumer
+    authenticates every connection with a JWT, so a missing Origin is allowed through and any
+    Origin that is present must match ALLOWED_HOSTS.
+    """
+
+    def __init__(self, application):
+        self.application = application
+        self.strict = AllowedHostsOriginValidator(application)
+
+    async def __call__(self, scope, receive, send):
+        headers = dict(scope.get('headers') or [])
+        if scope['type'] == 'websocket' and not headers.get(b'origin'):
+            return await self.application(scope, receive, send)
+        return await self.strict(scope, receive, send)
+
+
 if settings.DEBUG:
     _ws_application = _ws_router
 else:
-    _ws_application = AllowedHostsOriginValidator(_ws_router)
+    _ws_application = OptionalOriginValidator(_ws_router)
 
 application = ProtocolTypeRouter(
     {

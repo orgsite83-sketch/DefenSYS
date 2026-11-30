@@ -277,6 +277,8 @@ class ManagedUserSerializer(NameQualityMixin, serializers.ModelSerializer):
 
         if password:
             instance.set_password(password)
+            from authentication_access_control.token_revocation import revoke_refresh_tokens
+            revoke_refresh_tokens(instance)
             try:
                 from notifications.email_service import send_admin_password_reset_email
                 send_admin_password_reset_email(instance)

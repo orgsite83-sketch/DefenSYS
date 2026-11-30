@@ -680,8 +680,10 @@ class PasswordManagementTests(APITestCase):
             {'identifier': 'student-test', 'delivery_method': 'sms'},
             format='json',
         )
-        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('does not have a registered mobile phone', response.data['detail'])
+        # Indistinguishable from an unknown account: no code is sent and nothing is revealed.
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['masked_phone'], '')
+        self.assertFalse(self.user.password_reset_otps.exists())
 
     def test_request_password_reset_sms_failure(self):
         self.user.phone_number = '+639171234567'
@@ -769,7 +771,7 @@ class PasswordManagementTests(APITestCase):
             format='json',
         )
         self.assertEqual(invalid_res.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('remaining', invalid_res.data['detail'])
+        self.assertEqual(invalid_res.data['detail'], 'Invalid or expired verification code.')
 
         # Test valid OTP
         valid_res = self.client.post(
@@ -796,6 +798,82 @@ class PasswordManagementTests(APITestCase):
         self.assertEqual(confirm_res.status_code, status.HTTP_200_OK)
         self.user.refresh_from_db()
         self.assertTrue(self.user.check_password('newpassword123'))
+
+    def _send_code(self, code='654321'):
+        from django.contrib.auth.hashers import make_password
+        from authentication_access_control.models import PasswordResetOTP
+        PasswordResetOTP.objects.filter(user=self.user).delete()
+        self.client.post('/api/password-reset/', {'identifier': 'student-test'}, format='json')
+        record = PasswordResetOTP.objects.get(user=self.user, is_used=False)
+        record.otp_code_hash = make_password(code)
+        record.save()
+        return record
+
+    def _verify(self, identifier, code):
+        return self.client.post('/api/password-reset/verify-otp/',
+                                {'identifier': identifier, 'otp_code': code}, format='json')
+
+    def test_verify_failures_all_answer_the_same_way(self):
+        # Unknown account, known account without a code, and a wrong code are indistinguishable.
+        unknown = self._verify('nobody-here', '000000')
+        no_code = self._verify('student-test', '000000')
+        self._send_code()
+        wrong = self._verify('student-test', '000000')
+        for response in (unknown, no_code, wrong):
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.data['detail'], 'Invalid or expired verification code.')
+
+    def test_five_wrong_guesses_invalidate_the_code_even_for_the_right_one(self):
+        record = self._send_code()
+        for _ in range(5):
+            self.assertEqual(self._verify('student-test', '111111').status_code, 400)
+        record.refresh_from_db()
+        self.assertEqual(record.attempts, 5)
+        self.assertTrue(record.is_used)
+        self.assertEqual(self._verify('student-test', '654321').status_code, 400)
+
+    def test_reset_requests_per_account_are_capped_per_hour(self):
+        from authentication_access_control.models import PasswordResetOTP
+        for _ in range(8):
+            response = self.client.post('/api/password-reset/', {'identifier': 'student-test'}, format='json')
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(PasswordResetOTP.objects.filter(user=self.user).count(), 5)
+
+    def test_confirm_with_unknown_account_gives_the_generic_session_error(self):
+        response = self.client.post('/api/password-reset/confirm/', {
+            'uidb64': 'MTIzNDU2Nzg5', 'reset_token': 'x', 'new_password': 'newpassword123',
+            'confirm_password': 'newpassword123'}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('invalid or has expired', response.data['detail'])
+
+    def _login_refresh_token(self, password='testpass123'):
+        response = self.client.post('/api/login/', {'username': 'student-test', 'password': password}, format='json')
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data['refresh']
+
+    def test_password_reset_signs_out_every_existing_session(self):
+        self.user.set_password('testpass123')
+        self.user.save()
+        refresh = self._login_refresh_token()
+        self._send_code()
+        verified = self._verify('student-test', '654321')
+        self.client.post('/api/password-reset/confirm/', {
+            'uidb64': verified.data['uidb64'], 'reset_token': verified.data['reset_token'],
+            'new_password': 'brandnewpass123', 'confirm_password': 'brandnewpass123'}, format='json')
+        stolen = self.client.post('/api/token/refresh/', {'refresh': refresh}, format='json')
+        self.assertEqual(stolen.status_code, 401)
+
+    def test_changing_the_password_revokes_refresh_tokens(self):
+        self.user.set_password('testpass123')
+        self.user.save()
+        refresh = self._login_refresh_token()
+        self.client.force_authenticate(user=self.user)
+        changed = self.client.post('/api/change-password/', {
+            'current_password': 'testpass123', 'new_password': 'brandnewpass123',
+            'confirm_password': 'brandnewpass123'}, format='json')
+        self.assertEqual(changed.status_code, 200, changed.data)
+        self.client.force_authenticate(user=None)
+        self.assertEqual(self.client.post('/api/token/refresh/', {'refresh': refresh}, format='json').status_code, 401)
 
     def test_api_confirm_password_reset_mismatch(self):
         from django.utils.http import urlsafe_base64_encode

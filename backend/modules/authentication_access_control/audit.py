@@ -153,10 +153,10 @@ def actor_from_request(request):
 def request_ip(request):
     if request is None:
         return None
-    forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
-    if forwarded_for:
-        return forwarded_for.split(',')[0].strip() or None
-    return request.META.get('REMOTE_ADDR') or None
+    # Only the proxy-appended address is trusted; a client-supplied X-Forwarded-For prefix
+    # must not be able to forge the address recorded in the audit log.
+    from defensys_backend.client_ip import client_ip
+    return client_ip(request)
 
 
 def request_user_agent(request):

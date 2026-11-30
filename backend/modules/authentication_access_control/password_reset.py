@@ -15,6 +15,7 @@ from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from django.utils.encoding import force_bytes, force_str
@@ -22,10 +23,12 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from defensys_backend.throttling import SharedAnonRateThrottle
+
 from authentication_access_control.models import PasswordResetOTP
+from authentication_access_control.token_revocation import revoke_refresh_tokens
 from notifications.email_service import (
     send_password_changed_email,
     send_password_reset_otp_email,
@@ -53,17 +56,34 @@ def _mask_email(email: str) -> str:
     return f'{masked_name}@{domain}'
 
 
+OTP_MAX_ATTEMPTS = 5
+INVALID_CODE_MESSAGE = 'Invalid or expired verification code.'
+INVALID_SESSION_MESSAGE = 'This password reset session is invalid or has expired. Please start over.'
+
+
+def _request_limit_reached(user):
+    """True when this account was already sent its hourly quota of reset codes."""
+    limit = int(getattr(settings, 'PASSWORD_RESET_MAX_REQUESTS_PER_HOUR', 5))
+    since = timezone.now() - timedelta(hours=1)
+    return PasswordResetOTP.objects.filter(user=user, created_at__gte=since).count() >= limit
+
+
+def _burn_hash_time(code):
+    """Spend the same time as a real code check so unknown accounts are not distinguishable."""
+    check_password(code, make_password('0' * 6))
+
+
 # ── Throttles ────────────────────────────────────────────────────────
 
-class PasswordResetThrottle(AnonRateThrottle):
+class PasswordResetThrottle(SharedAnonRateThrottle):
     scope = 'password_reset'
 
 
-class PasswordResetVerifyThrottle(AnonRateThrottle):
+class PasswordResetVerifyThrottle(SharedAnonRateThrottle):
     scope = 'password_reset_verify'
 
 
-class PasswordResetConfirmThrottle(AnonRateThrottle):
+class PasswordResetConfirmThrottle(SharedAnonRateThrottle):
     scope = 'password_reset_confirm'
 
 
@@ -106,16 +126,16 @@ class RequestPasswordResetView(APIView):
 
         if delivery_method == 'sms':
             if user:
-                if not getattr(user, 'phone_number', '').strip():
-                    return Response(
-                        {
-                            'detail': (
-                                'This account does not have a registered mobile phone number. '
-                                'Please choose Email verification instead.'
-                            )
-                        },
-                        status=status.HTTP_400_BAD_REQUEST,
-                    )
+                if not getattr(user, 'phone_number', '').strip() or _request_limit_reached(user):
+                    # Same response as an unknown account, so the SMS step cannot reveal
+                    # which accounts exist or which have a phone number on file.
+                    logger.info('password_reset (sms): no code sent for user_id=%s', user.pk)
+                    return Response({
+                        'detail': 'A 6-digit verification code has been sent to your mobile phone.',
+                        'delivery_method': 'sms',
+                        'masked_target': '',
+                        'masked_phone': '',
+                    })
 
                 # Invalidate previous unverified/unused OTPs for this user
                 PasswordResetOTP.objects.filter(
@@ -165,7 +185,7 @@ class RequestPasswordResetView(APIView):
                 })
 
         # Default Email flow
-        if user and user.email:
+        if user and user.email and not _request_limit_reached(user):
             masked_email = _mask_email(user.email)
             PasswordResetOTP.objects.filter(
                 user=user,
@@ -247,64 +267,43 @@ class VerifyPasswordResetOTPView(APIView):
             user_q |= Q(phone_number=cleaned_phone)
 
         user = User.objects.filter(user_q, is_active=True).first()
+        invalid = Response({'detail': INVALID_CODE_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
 
         if not user:
-            return Response(
-                {'detail': 'Invalid or expired verification code.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            _burn_hash_time(otp_code)
+            return invalid
 
-        # Find latest active OTP record for user
-        otp_record = PasswordResetOTP.objects.filter(
-            user=user,
-            is_used=False,
-            is_verified=False,
-        ).first()
+        # Lock the code row so concurrent guesses cannot all read the same attempt count.
+        with transaction.atomic():
+            otp_record = PasswordResetOTP.objects.select_for_update().filter(
+                user=user,
+                is_used=False,
+                is_verified=False,
+            ).first()
 
-        if not otp_record:
-            return Response(
-                {'detail': 'No active verification code found. Please request a new code.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            # Every failure answers identically, so the response never reveals whether the
+            # account exists, has an active code, or how many guesses remain.
+            if otp_record is None or otp_record.expires_at < timezone.now():
+                _burn_hash_time(otp_code)
+                return invalid
 
-        # Check expiration
-        if otp_record.expires_at < timezone.now():
-            return Response(
-                {'detail': 'This verification code has expired. Please request a new code.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Check brute-force attempts
-        if otp_record.attempts >= 5:
-            otp_record.is_used = True
-            otp_record.save(update_fields=['is_used'])
-            return Response(
-                {'detail': 'Too many incorrect attempts. This code is now invalid. Please request a new code.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        # Validate code
-        if not check_password(otp_code, otp_record.otp_code_hash):
-            otp_record.attempts += 1
-            otp_record.save(update_fields=['attempts'])
-            remaining = max(0, 5 - otp_record.attempts)
-            if remaining == 0:
+            if otp_record.attempts >= OTP_MAX_ATTEMPTS:
                 otp_record.is_used = True
                 otp_record.save(update_fields=['is_used'])
-                return Response(
-                    {'detail': 'Too many incorrect attempts. This code is now invalid. Please request a new code.'},
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            return Response(
-                {'detail': f'Incorrect verification code. {remaining} attempt(s) remaining.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+                return invalid
 
-        # OTP verified! Generate secure reset token
-        reset_token = secrets.token_urlsafe(32)
-        otp_record.is_verified = True
-        otp_record.reset_token = reset_token
-        otp_record.save(update_fields=['is_verified', 'reset_token'])
+            if not check_password(otp_code, otp_record.otp_code_hash):
+                otp_record.attempts += 1
+                if otp_record.attempts >= OTP_MAX_ATTEMPTS:
+                    otp_record.is_used = True
+                otp_record.save(update_fields=['attempts', 'is_used'])
+                return invalid
+
+            # OTP verified! Generate secure reset token
+            reset_token = secrets.token_urlsafe(32)
+            otp_record.is_verified = True
+            otp_record.reset_token = reset_token
+            otp_record.save(update_fields=['is_verified', 'reset_token'])
 
         uidb64 = urlsafe_base64_encode(force_bytes(user.pk))
         return Response({
@@ -346,10 +345,7 @@ class ConfirmPasswordResetAPIView(APIView):
 
         user = self._get_user(uidb64)
         if user is None:
-            return Response(
-                {'detail': 'User account not found.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+            return Response({'detail': INVALID_SESSION_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
 
         # Check OTP reset token first
         otp_record = PasswordResetOTP.objects.filter(
@@ -369,7 +365,7 @@ class ConfirmPasswordResetAPIView(APIView):
 
         if not is_valid:
             return Response(
-                {'detail': 'This password reset session is invalid or has expired. Please start over.'},
+                {'detail': INVALID_SESSION_MESSAGE},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -393,12 +389,19 @@ class ConfirmPasswordResetAPIView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user.set_password(new_password)
-        user.save(update_fields=['password'])
-
-        if otp_record:
-            otp_record.is_used = True
-            otp_record.save(update_fields=['is_used'])
+        with transaction.atomic():
+            if otp_record:
+                # Consume the single-use token under a row lock so two concurrent
+                # confirmations cannot both succeed with it.
+                locked = PasswordResetOTP.objects.select_for_update().filter(pk=otp_record.pk, is_used=False).first()
+                if locked is None:
+                    return Response({'detail': INVALID_SESSION_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+                locked.is_used = True
+                locked.save(update_fields=['is_used'])
+            user.set_password(new_password)
+            user.save(update_fields=['password'])
+            # A reset must end every existing session, including a thief's refresh token.
+            revoke_refresh_tokens(user)
 
         # Send confirmation email (best-effort).
         try:

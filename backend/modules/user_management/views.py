@@ -11,7 +11,8 @@ from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework.throttling import AnonRateThrottle
+from defensys_backend.throttling import SharedAnonRateThrottle
+from authentication_access_control.token_revocation import revoke_refresh_tokens
 
 from academic_period_management.models import Semester
 from defense.scheduler.models import DefenseSchedule
@@ -1309,7 +1310,7 @@ class GuestPanelistCodeDetailView(APIView):
         return Response(payload)
 
 
-class GuestCodeThrottle(AnonRateThrottle):
+class GuestCodeThrottle(SharedAnonRateThrottle):
     scope = 'guest_code'
 
 
@@ -1469,6 +1470,7 @@ class AdminResetPasswordView(APIView):
 
         user.set_password(user.username)
         user.save(update_fields=['password'])
+        revoke_refresh_tokens(user)
 
         # Send notification email (best-effort).
         send_email = request.data.get('send_email', True)
