@@ -47,7 +47,7 @@ class FocusedRepeatAssessmentTests(APITestCase):
         first = concepts.latest_round(self.capstone_team, self.stage)
         self.assertEqual([c['key'] for c in first.concepts], ['c2'])
         sub = upsert_submission(self.capstone_team, self.stage.label, 'CONCEPTS', 'revised2.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('revised2.pdf', b'revised concept'), slot_key='c2:paper')
+            file=SimpleUploadedFile('revised2.pdf', b'%PDF-1.4 revised concept'), slot_key='c2:paper')
         review_submission(self.capstone_team, self.stage.label, 'CONCEPTS', 'accepted', '', self.adviser,
                           file_id=current_files(sub)[0].pk)
         endorse_team(self.capstone_team, self.stage.label, self.adviser)
@@ -153,14 +153,14 @@ class GeneralRepeatFilesTests(APITestCase):
 
     def test_fresh_materials_are_reviewed_then_locked_by_new_endorsement(self):
         sub = upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'new.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('new.pdf', b'new attachment'))
+            file=SimpleUploadedFile('new.pdf', b'%PDF-1.4 new attachment'))
         with self.assertRaises(ValueError):
             endorse_team(self.capstone_team, self.stage.label, self.adviser)
         review_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'accepted', '', self.adviser)
         endorse_team(self.capstone_team, self.stage.label, self.adviser)
         with self.assertRaises(PermissionError):
             upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'extra.pdf', '10 B', self.student,
-                file=SimpleUploadedFile('extra.pdf', b'after endorsement'))
+                file=SimpleUploadedFile('extra.pdf', b'%PDF-1.4 after endorsement'))
         self.assertTrue(Path(sub.files.get(file_name='MATERIAL.pdf').file.path).exists())
         payload = stage_payload(self.capstone_team, self.stage.label)
         self.assertTrue(payload['endorsed'])
@@ -174,7 +174,7 @@ class GeneralRepeatFilesTests(APITestCase):
     def test_unreviewed_extra_attachment_cannot_hide_behind_one_accepted_file(self):
         for name in ('one.pdf', 'two.pdf'):
             sub = upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', name, '10 B', self.student,
-                file=SimpleUploadedFile(name, b'new panel evidence'))
+                file=SimpleUploadedFile(name, b'%PDF-1.4 new panel evidence'))
         rows = current_files(sub)
         review_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'accepted', '', self.adviser, file_id=rows[0].pk)
         with self.assertRaises(ValueError):
@@ -188,9 +188,9 @@ class GeneralRepeatFilesTests(APITestCase):
         from student_teams.capstone_lifecycle import capture_participation, configured_requirements
         capture_participation(self.capstone_team, requirements=configured_requirements())
         upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'optional.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('optional.pdf', b'optional evidence'))
+            file=SimpleUploadedFile('optional.pdf', b'%PDF-1.4 optional evidence'))
         review_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'rejected', 'Clarify this optional attachment.', self.adviser)
         endorse_team(self.capstone_team, self.stage.label, self.adviser)
         with self.assertRaises(PermissionError):
             upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'changed.pdf', '10 B', self.student,
-                file=SimpleUploadedFile('changed.pdf', b'after endorsement'))
+                file=SimpleUploadedFile('changed.pdf', b'%PDF-1.4 after endorsement'))

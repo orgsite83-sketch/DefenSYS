@@ -59,7 +59,7 @@ class ConceptHearingWorkflowTests(APITestCase):
             [{'key': f'c{i}', 'title': f'Concept project {i}'} for i in range(1, 4)])
         for i in range(1, 4):
             sub = upsert_submission(self.capstone_team, self.stage.label, 'CONCEPTS', f'paper-{i}.pdf', '10 B', self.student,
-                file=SimpleUploadedFile(f'paper-{i}.pdf', b'concept fixture'), slot_key=f'c{i}:paper')
+                file=SimpleUploadedFile(f'paper-{i}.pdf', b'%PDF-1.4 concept fixture'), slot_key=f'c{i}:paper')
             if accepted:
                 review_submission(self.capstone_team, self.stage.label, 'CONCEPTS', 'accepted', '', self.adviser,
                     file_id=sub.files.get(slot_key=f'c{i}:paper', is_current=True).pk)

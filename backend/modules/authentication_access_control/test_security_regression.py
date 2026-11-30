@@ -60,7 +60,7 @@ class Phase1SecurityRegressionTests(APITestCase):
         TeamMembership.objects.create(team=team, student=leader, is_leader=True)
 
         self.client.force_authenticate(user=other)
-        upload = SimpleUploadedFile('report.pdf', b'pdf', content_type='application/pdf')
+        upload = SimpleUploadedFile('report.pdf', b'%PDF-1.4 pdf', content_type='application/pdf')
         response = self.client.post(
             '/api/teams/documents/upload/',
             {'team_id': team.id, 'document_type': 'other', 'file': upload},

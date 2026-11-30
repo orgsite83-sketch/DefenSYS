@@ -44,5 +44,7 @@ class TeamDocumentUploadSerializer(serializers.Serializer):
     file = serializers.FileField()
 
     def validate_file(self, value):
-        validate_upload(value, extensions=DOCUMENT_EXTENSIONS, max_bytes=10 * MB, label='document')
+        # Plain-text formats were always accepted here; the validator still rejects markup in them.
+        validate_upload(value, extensions=DOCUMENT_EXTENSIONS | {'txt', 'csv'}, max_bytes=10 * MB,
+                        label='document')
         return value

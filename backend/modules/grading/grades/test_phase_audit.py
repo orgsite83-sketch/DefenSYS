@@ -197,7 +197,7 @@ class RepeatEndorsementAuditTests(APITestCase):
         from .defense_workflow import workflow_payload
         TeamGrade.objects.filter(pk=self.grade.pk).update(redefense_verification_required=True)
         upsert_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'revised.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('revised.pdf', b'Revised panel material'))
+            file=SimpleUploadedFile('revised.pdf', b'%PDF-1.4 Revised panel material'))
         review_submission(self.capstone_team, self.stage.label, 'MATERIAL', 'accepted', '', self.adviser)
         endorse_team(self.capstone_team, self.stage.label, self.adviser)
         self.capstone_team.refresh_from_db()
