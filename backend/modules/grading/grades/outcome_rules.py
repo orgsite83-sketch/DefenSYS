@@ -165,6 +165,8 @@ def recompute_configured_panel(grade):
     """An unselected concept never contributes to the official academic grade."""
     from .models import StudentStageGrade
     from .peer_eval import recalculate_student_grade
+    from .services import adviser_scores_are_individual, sync_team_adviser_score
+    adviser_individual = adviser_scores_are_individual(grade)
     assessments = panel_assessments(grade)
     assessment = assessments.get(selected_key(grade.schedule), {})
     score = assessment.get('score')
@@ -174,8 +176,7 @@ def recompute_configured_panel(grade):
         student, _ = StudentStageGrade.objects.get_or_create(team_grade=grade, student_id=member.student_id)
         value = assessment.get('students', {}).get(member.student_id)
         student.panel_score = value.quantize(Decimal('.01')) if value is not None else None
-        if grade.attempt_count <= 1 or student.adviser_score is None:
-            student.adviser_score = grade.adviser_score
+        sync_team_adviser_score(student, grade, adviser_individual)
         student.save()
         recalculate_student_grade(student)
     return grade.panel_score

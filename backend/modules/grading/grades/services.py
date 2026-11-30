@@ -335,6 +335,20 @@ def previous_panel_attempt_results(submissions):
     return results
 
 
+def adviser_scores_are_individual(grade):
+    """True when the adviser rubric scores each student, so team-level sync must not overwrite them."""
+    rubric = find_matching_rubric(grade, Rubric.EVAL_ADVISER)
+    return bool(rubric and rubric.target_type in ('individual', 'both'))
+
+
+def sync_team_adviser_score(student_grade, team_grade, adviser_individual):
+    """Copy the team adviser score to a student unless individual adviser scores apply."""
+    if adviser_individual:
+        return
+    if team_grade.attempt_count <= 1 or student_grade.adviser_score is None:
+        student_grade.adviser_score = team_grade.adviser_score
+
+
 def recompute_panel_score(team_grade):
     """
     Set team_grade.panel_score to the arithmetic mean of each panelist's percentage.
@@ -352,6 +366,7 @@ def recompute_panel_score(team_grade):
     memberships = list(team_grade.team.memberships.select_related('student').all())
     for membership in memberships:
         StudentStageGrade.objects.get_or_create(team_grade=team_grade, student=membership.student)
+    adviser_individual = adviser_scores_are_individual(team_grade)
 
     target_type = 'team'
     if team_grade.schedule and team_grade.schedule.rubric:
@@ -384,8 +399,7 @@ def recompute_panel_score(team_grade):
                     student_panel_scores.append(sg.panel_score)
                 else:
                     sg.panel_score = None
-                if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                    sg.adviser_score = team_grade.adviser_score
+                sync_team_adviser_score(sg, team_grade, adviser_individual)
                 sg.save()
                 recalculate_student_grade(sg)
 
@@ -425,8 +439,7 @@ def recompute_panel_score(team_grade):
                     student_panel_scores.append(sg.panel_score)
                 else:
                     sg.panel_score = None
-                if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                    sg.adviser_score = team_grade.adviser_score
+                sync_team_adviser_score(sg, team_grade, adviser_individual)
                 sg.save()
                 recalculate_student_grade(sg)
 
@@ -457,8 +470,7 @@ def recompute_panel_score(team_grade):
             for membership in memberships:
                 sg = StudentStageGrade.objects.get(team_grade=team_grade, student=membership.student)
                 sg.panel_score = team_grade.panel_score
-                if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                    sg.adviser_score = team_grade.adviser_score
+                sync_team_adviser_score(sg, team_grade, adviser_individual)
                 sg.save()
                 recalculate_student_grade(sg)
 
@@ -501,8 +513,7 @@ def recompute_panel_score(team_grade):
                 student_panel_scores.append(sg.panel_score)
             else:
                 sg.panel_score = None
-            if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                sg.adviser_score = team_grade.adviser_score
+            sync_team_adviser_score(sg, team_grade, adviser_individual)
             sg.save()
             recalculate_student_grade(sg)
 
@@ -538,8 +549,7 @@ def recompute_panel_score(team_grade):
                 student_panel_scores.append(sg.panel_score)
             else:
                 sg.panel_score = None
-            if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                sg.adviser_score = team_grade.adviser_score
+            sync_team_adviser_score(sg, team_grade, adviser_individual)
             sg.save()
             recalculate_student_grade(sg)
 
@@ -575,8 +585,7 @@ def recompute_panel_score(team_grade):
         for membership in memberships:
             sg = StudentStageGrade.objects.get(team_grade=team_grade, student=membership.student)
             sg.panel_score = team_grade.panel_score
-            if team_grade.attempt_count <= 1 or sg.adviser_score is None:
-                sg.adviser_score = team_grade.adviser_score
+            sync_team_adviser_score(sg, team_grade, adviser_individual)
             sg.save()
             recalculate_student_grade(sg)
 

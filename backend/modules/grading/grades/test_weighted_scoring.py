@@ -102,6 +102,32 @@ class WeightedScoringApiTests(APITestCase):
         self.assertEqual(sorted(Decimal(row['percentage']) for row in response.data['grade']['panel_evaluation_scores']),
                          [Decimal(82), Decimal(92)])
 
+    def _recompute_with_adviser_scores(self, adviser_target):
+        """Panel scores exist (so the recompute reaches the sync step); adviser A=90, B=60, team=75."""
+        panel = self.configure(self.panel_rubric)
+        grade = self.panel_submit(panel)
+        self.configure(self.adviser_rubric, target=adviser_target)
+        grade.adviser_score = Decimal('75.00')
+        grade.save()
+        for student, score in [(self.student, '90.00'), (self.second_student, '60.00')]:
+            StudentStageGrade.objects.filter(team_grade=grade, student=student).update(adviser_score=Decimal(score))
+        recompute_panel_score(grade)
+        return {row.student_id: row.adviser_score for row in StudentStageGrade.objects.filter(team_grade=grade)}
+
+    def test_panel_recompute_keeps_individual_adviser_scores(self):
+        scores = self._recompute_with_adviser_scores('individual')
+        self.assertEqual(scores[self.student.pk], Decimal('90.00'))
+        self.assertEqual(scores[self.second_student.pk], Decimal('60.00'))
+
+    def test_panel_recompute_keeps_individual_adviser_scores_for_both_target(self):
+        scores = self._recompute_with_adviser_scores('both')
+        self.assertEqual(scores[self.student.pk], Decimal('90.00'))
+        self.assertEqual(scores[self.second_student.pk], Decimal('60.00'))
+
+    def test_panel_recompute_still_copies_team_adviser_score_for_team_rubric(self):
+        scores = self._recompute_with_adviser_scores('team')
+        self.assertEqual(set(scores.values()), {Decimal('75.00')})
+
     def test_adviser_ignores_client_aggregate_weights_and_maxima(self):
         criteria = self.configure(self.adviser_rubric)
         response = self.adviser_submit(criteria)
