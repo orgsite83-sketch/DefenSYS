@@ -98,6 +98,21 @@ class _FakeAuthNotifier extends AuthNotifier {
   }
 }
 
+/// A faculty member who is also a project adviser, so the staff workspace switcher is offered.
+class _FakeAdviserAuthNotifier extends AuthNotifier {
+  @override
+  AuthState build() {
+    return const AuthState(
+      user: {
+        'username': 'jbeltran',
+        'name': 'Prof. Jonathan Beltran',
+        'role': 'faculty',
+        'is_adviser': true,
+      },
+    );
+  }
+}
+
 class _FakeNotificationsNotifier extends NotificationsNotifier {
   _FakeNotificationsNotifier([super.workspace = 'admin']);
   @override
@@ -191,9 +206,12 @@ void main() {
     expect(find.text('Research Repository'), findsOneWidget);
 
     // Verify public e-library repository content is rendered
-    expect(find.text('USTP Research Library'), findsOneWidget);
-    expect(find.text('Explore projects'), findsOneWidget);
-    expect(find.text('Digital manuscripts, posters, and public project outputs.'), findsOneWidget);
+    expect(find.text('Research repository'), findsOneWidget);
+    expect(find.text('EXPLORE STUDENT WORK'), findsOneWidget);
+    expect(
+      find.text('Discover student projects, research papers, posters, and videos.'),
+      findsOneWidget,
+    );
 
     // Verify book from public repository is visible
     expect(find.text('Team AquaTech'), findsWidgets);
@@ -223,7 +241,7 @@ void main() {
         dashboardProvider('faculty').overrideWith(
           () => _FakeMultiRoleFacultyDashboardNotifier(),
         ),
-        authProvider.overrideWith(_FakeAuthNotifier.new),
+        authProvider.overrideWith(_FakeAdviserAuthNotifier.new),
         notificationsProvider.overrideWith2(_FakeNotificationsNotifier.new),
         capstoneDeliverablesProvider.overrideWith(
           _FakeAdviserDeliverablesNotifier.new,
@@ -271,14 +289,14 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    // Verify Dropdown is shown with multiple assigned roles
-    expect(find.byType(DropdownButton<WorkspaceOption>), findsOneWidget);
+    // The StaffWorkspaceSwitcher is shown when more than one workspace is assigned
+    expect(find.byTooltip('Switch workspace'), findsOneWidget);
 
     // Verify Project Adviser and PIT Instructor exist in options
     expect(find.text('Project Adviser'), findsWidgets);
 
     // Open dropdown
-    await tester.tap(find.byType(DropdownButton<WorkspaceOption>));
+    await tester.tap(find.byTooltip('Switch workspace'));
     await tester.pumpAndSettle();
 
     // Verify that "Faculty Portal" is NOT in the dropdown items
@@ -288,6 +306,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('PIT Teams'), findsOneWidget);
     expect(find.text('Reports'), findsNothing);
+
+    // The schedule planner's request timeout (30 s) must expire before the test ends.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 31));
   });
 
   testWidgets('instructor audit URL stays in the instructor workspace', (

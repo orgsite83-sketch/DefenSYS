@@ -7,12 +7,97 @@ on:
     branches: [ main, master ]
 
 jobs:
-  backend-tests:
-    name: Django Backend Tests
+  backend-checks:
+    name: Django deploy and migration checks
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: defensys_db
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgrespassword
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      SECRET_KEY: "ci-only-secret-key-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDEFGHIJKLMNOP"
+      POSTGRES_DB: "defensys_db"
+      POSTGRES_USER: "postgres"
+      POSTGRES_PASSWORD: "postgrespassword"
+      POSTGRES_HOST: "localhost"
+      POSTGRES_PORT: "5432"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Production settings check (manage.py check --deploy)
+        env:
+          DJANGO_DEBUG: "False"
+          DJANGO_ALLOWED_HOSTS: "ci.defensys.example"
+          DJANGO_CSRF_TRUSTED_ORIGINS: "https://ci.defensys.example"
+        run: python manage.py check --deploy --fail-level WARNING
+
+      - name: Models and migrations are in sync
+        env:
+          DJANGO_DEBUG: "True"
+        run: python manage.py makemigrations --check --dry-run
+
+      - name: Migrations apply to an empty database
+        env:
+          DJANGO_DEBUG: "True"
+        run: python manage.py migrate --noinput
+
+      # Informational only: dependency upgrades are a deliberate, separate decision, so a finding
+      # must not block merges. Read the log when planning an upgrade.
+      - name: Dependency vulnerability scan (informational)
+        continue-on-error: true
+        run: |
+          pip install pip-audit
+          pip-audit -r requirements.txt
+
+  backend-tests:
+    name: Django tests (${{ matrix.group }})
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    strategy:
+      fail-fast: false
+      # The full suite takes about an hour serially, so it is split across runners.
+      # Every INSTALLED_APPS entry that has tests belongs to exactly one group.
+      matrix:
+        include:
+          - group: repository-and-teams
+            labels: "repository student_teams"
+          - group: defense-and-grading
+            labels: "defense grading"
+          - group: accounts-and-platform
+            labels: "authentication_access_control user_management academic_period_management notifications realtime reports dashboards curriculum_analytics"
+          - group: core
+            labels: "defensys_backend"
 
     services:
       postgres:
@@ -43,9 +128,9 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install -r requirements.txt coverage
 
-      - name: Run Django tests
+      - name: Run Django tests with coverage
         env:
           DJANGO_DEBUG: "True"
           SECRET_KEY: "ci-secret-key-for-testing-only"
@@ -55,10 +140,16 @@ jobs:
           POSTGRES_HOST: "localhost"
           POSTGRES_PORT: "5432"
         run: |
-          python manage.py test
+          coverage run --source=. --omit="*/tests/*,*/test_*.py,*/tests.py,*/migrations/*,venv/*" manage.py test ${{ matrix.labels }} --noinput
+
+      # No minimum is enforced yet: set one (coverage report --fail-under=N) once CI has reported
+      # a stable baseline for each group.
+      - name: Coverage summary
+        if: always()
+        run: coverage report --skip-empty | tail -n 25
 
   frontend-checks:
-    name: Flutter Frontend Checks
+    name: Flutter analyze, tests and web build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -88,3 +179,7 @@ jobs:
 
       - name: Run Flutter tests
         run: flutter test
+
+      # Catches build-time failures (bad imports, web-only code) that analyze and VM tests miss.
+      - name: Build web release
+        run: flutter build web --release --dart-define=DEFENSYS_API_PORT=

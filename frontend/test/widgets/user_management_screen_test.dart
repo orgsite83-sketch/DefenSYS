@@ -13,6 +13,7 @@ import 'package:defensys/services/academic_period_provider.dart';
 import 'package:defensys/services/academic/student_academic_records_provider.dart';
 import 'package:defensys/notifications/notifications_provider.dart';
 
+import '../helpers/auth_test_overrides.dart';
 import '../helpers/pump_app.dart';
 
 class FakeNotificationsNotifier extends NotificationsNotifier {
@@ -563,6 +564,7 @@ Student Number,Full Name,Email,Year Level
           ),
         ),
         overrides: [
+          ...authTestOverrides(),
           notificationsProvider.overrideWith2(
             (workspace) => FakeNotificationsNotifier(workspace),
           ),

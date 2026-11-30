@@ -570,9 +570,9 @@ void main() {
       );
       expect(find.text('FILE PROPERTIES & INFO'), findsNothing);
       expect(find.text('Kyle Pineda'), findsNothing);
-      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.tap(find.byTooltip('Close'));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('View file'), findsOneWidget);
     },

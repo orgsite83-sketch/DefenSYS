@@ -176,7 +176,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('64 students without a team'), findsNothing);
       expect(find.text('Needs your attention'), findsOneWidget);
-      expect(find.text('2'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('overview-attention')),
+          matching: find.text('2'),
+        ),
+        findsOneWidget,
+      ); // scoped: the week calendar also shows day numbers
       Focus.of(tester.element(find.text('Show'))).requestFocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);

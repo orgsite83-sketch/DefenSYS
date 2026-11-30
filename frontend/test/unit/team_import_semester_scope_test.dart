@@ -1,3 +1,4 @@
+import '../helpers/sample_data.dart';
 import 'dart:io';
 
 import 'package:defensys/utils/csv_file_io.dart';
@@ -6,9 +7,11 @@ import 'package:defensys/utils/import/team_bulk_import_file.dart';
 import 'package:excel/excel.dart' as xl;
 import 'package:flutter_test/flutter_test.dart';
 
+const _sample = '../Defensys_sample files/sample_file/16_Teams_3rd_Year/1st Sem/team/Team16roster.xlsx';
+
 void main() {
-  test('reported third-year 16-team workbook does not hardcode PIT scope', () {
-    final file = File('../Defensys_sample files/sample_file/16_Teams_3rd_Year/1st Sem/team/Team16roster.xlsx');
+  test('reported third-year 16-team workbook does not hardcode PIT scope', skip: skipWithoutSampleData(_sample), () {
+    final file = File(_sample);
     final csv = readTeamImportFiles([
       PickedTabularFile(name: 'Team16roster.xlsx', extension: 'xlsx', bytes: file.readAsBytesSync()),
     ]);

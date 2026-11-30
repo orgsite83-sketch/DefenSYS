@@ -965,6 +965,8 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
             ),
 
           StaffWorkspaceSwitcher(
+            // This is the web faculty dashboard; being explicit keeps VM widget tests faithful.
+            isWeb: true,
             collapsed: isCollapsed,
             currentLocation: _workspaceLocation(
               FacultyRoutes.pathForSection(_activeSection), workspaceOption),

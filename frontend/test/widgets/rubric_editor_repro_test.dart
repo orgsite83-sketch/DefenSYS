@@ -866,6 +866,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(find.byType(RubricEngineScreen), findsOneWidget);
+    // Templates live under their own tab on the Rubrics page.
+    await tester.tap(find.text('Templates & history'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
     final createBtn = find.text('Create reusable template').first;
     expect(createBtn, findsOneWidget);
 

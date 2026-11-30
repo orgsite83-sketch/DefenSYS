@@ -1,3 +1,4 @@
+import '../helpers/sample_data.dart';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/screens/web/admin/user_management/bulk_import/official_class_list_parser.dart';
@@ -8,7 +9,7 @@ import 'package:excel/excel.dart' as xl;
 void main() {
   const baseDir = '../sample_file/16_Teams_3rd_Year/1st Sem';
 
-  group('16 Teams 3rd Year PIT Suite Validation', () {
+  group('16 Teams 3rd Year PIT Suite Validation', skip: skipWithoutSampleData(baseDir), () {
     test('validates student import CSV (64 students, 3rd Year)', () {
       final file = File('$baseDir/USer/students_3rd_year_by_year_level.csv');
       expect(file.existsSync(), isTrue);

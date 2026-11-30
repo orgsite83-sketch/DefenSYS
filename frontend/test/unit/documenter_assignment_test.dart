@@ -27,7 +27,8 @@ void main() {
         'source_schedule_id': 1,
       };
       final pending = DocumenterAssignment(data);
-      expect(pending.actionLabel, 'Record panel results');
+      // Re-demo verification is recorded through minutes now, so a legacy re-demo is view-only.
+      expect(pending.actionLabel, 'View re-demo record');
       expect(pending.matches(DocumenterFilter.needsAction, today), isTrue);
       final partial = DocumenterAssignment({
         ...data,

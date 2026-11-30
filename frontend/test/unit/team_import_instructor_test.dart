@@ -1,6 +1,9 @@
+import '../helpers/sample_data.dart';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/utils/import/team_bulk_import_csv.dart';
+
+const _sample = '../Defensys_sample files/sample_file/16_Teams_1st_Year_Set_2/1st Sem/team/team_roster_combined_1A_and_1B.csv';
 
 void main() {
   test('instructor preambles and divider rows retain their role', () {
@@ -62,8 +65,8 @@ Team Two,Library Finder,Andrei Catapang
     expect(parsed.rows.single['member_ids'], rows.single['member_ids']);
   });
 
-  test('reported 16-team first-year sample preserves both section instructors', () {
-    final file = File('../Defensys_sample files/sample_file/16_Teams_1st_Year_Set_2/1st Sem/team/team_roster_combined_1A_and_1B.csv');
+  test('reported 16-team first-year sample preserves both section instructors', skip: skipWithoutSampleData(_sample), () {
+    final file = File(_sample);
     final result = parseTeamBulkCsv(file.readAsStringSync());
     expect(result.rows, hasLength(16));
     expect(result.rows.map((r) => r['instructor_name']).toSet(), {

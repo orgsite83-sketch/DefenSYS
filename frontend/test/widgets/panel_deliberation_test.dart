@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 
 import 'package:defensys/services/authenticated_client.dart';
@@ -165,6 +166,8 @@ void main() {
   testWidgets(
     're-demo verification records requirement results without a grading form',
     (tester) async {
+      // The panelist workspace reads saved preferences before it loads.
+      SharedPreferences.setMockInitialValues({});
       final client = _Client();
       final appointment = {
         'id': 7,

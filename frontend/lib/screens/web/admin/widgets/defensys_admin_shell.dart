@@ -1253,7 +1253,6 @@ class _NavItem extends StatefulWidget {
   final DefensysAdminSection? activeSection;
   final IconData icon;
   final String label;
-  final IconData? trailing;
   final ValueChanged<DefensysAdminSection> onTap;
   final bool isCollapsed;
 
@@ -1262,7 +1261,6 @@ class _NavItem extends StatefulWidget {
     this.activeSection,
     required this.icon,
     required this.label,
-    this.trailing,
     required this.onTap,
     this.isCollapsed = false,
   });
@@ -1413,18 +1411,6 @@ class _NavItemState extends State<_NavItem> {
                           ),
                         ),
                         _OverviewTaskBadge(section: widget.section, color: textColor),
-                        if (widget.trailing != null) ...[
-                          const SizedBox(width: 6),
-                          Icon(
-                            widget.trailing,
-                            size: 16,
-                            color: isHighlighted
-                                ? Colors.white.withValues(alpha: 0.85)
-                                : (isDark
-                                    ? const Color(0xFF71717A)
-                                    : const Color(0xFF94A3B8)),
-                          ),
-                        ],
                       ],
                     ),
                   ),
@@ -1487,12 +1473,9 @@ class _BrandSeal extends StatelessWidget {
 
 class _SidebarPanelIcon extends StatelessWidget {
   final double size;
-  final Color color;
+  static const Color color = Color(0xFF64748B);
 
-  const _SidebarPanelIcon({
-    this.size = 18,
-    this.color = const Color(0xFF64748B),
-  });
+  const _SidebarPanelIcon({this.size = 18});
 
   @override
   Widget build(BuildContext context) {

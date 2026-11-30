@@ -115,6 +115,7 @@ class AccessArchiveNotifier extends ProjectArchiveNotifier {
     String? successMessage,
     bool clearDeliverable = false,
     bool clearTeam = false,
+    bool openCurrentSemester = false,
   }) async {}
 }
 

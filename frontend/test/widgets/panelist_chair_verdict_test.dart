@@ -617,7 +617,7 @@ void main() {
 
         // Verify header and workload counters
         expect(find.text('My Panel Assignments'), findsOneWidget);
-        expect(find.text('2 defense teams assigned to you'), findsOneWidget);
+        expect(find.text('2 teams assigned to you'), findsOneWidget);
         expect(find.text('Needs Grading'), findsWidgets);
         expect(find.text('Submitted'), findsWidgets);
 

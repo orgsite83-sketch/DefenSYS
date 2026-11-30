@@ -305,7 +305,7 @@ void main() {
                     'archive_complete': true,
                     'documentation_complete': true,
                   },
-                  'Completed',
+                  pit ? 'Completed' : 'Stage completed',
                   WorkflowStatusTone.success,
                 ),
               ];

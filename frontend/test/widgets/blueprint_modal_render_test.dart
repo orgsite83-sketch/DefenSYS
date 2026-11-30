@@ -88,7 +88,7 @@ void main() {
     expect(find.textContaining('BSIT-4A'), findsWidgets);
     expect(find.textContaining('BSIT-4B'), findsWidgets);
     expect(find.text('Hospital Management System'), findsOneWidget);
-    expect(find.text('Juan Dela Cruz'), findsWidgets);
+    expect(find.text('Marcus Villar'), findsWidgets);
 
     // Both systems feature 2 advisers (4 teams per adviser)
     expect(find.text('Prof. Alex Santos'), findsWidgets);

@@ -3,12 +3,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:defensys/l10n/app_localizations.dart';
-import 'package:defensys/navigation/app_router.dart';
 import 'package:defensys/services/auth_provider.dart';
 import 'package:defensys/notifications/notifications_provider.dart';
 import 'package:defensys/screens/app/student/profile_edit_screen.dart';
 
-import '../helpers/pump_app.dart';
 
 class FakeNotificationsNotifier extends NotificationsNotifier {
   FakeNotificationsNotifier([super.workspace = 'admin']);

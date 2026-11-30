@@ -99,7 +99,8 @@ Future<void> _open(
     overrides: [capstoneDeliverablesProvider.overrideWith(() => notifier)],
     theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
   );
-  await tester.tap(find.text('Manage files'));
+  // The requirement card starts collapsed; its title expands the upload action.
+  await tester.tap(find.text('Adviser Acceptance Form').first);
   await tester.pumpAndSettle();
 }
 
@@ -151,6 +152,13 @@ void main() {
       );
       await tester.tap(find.widgetWithText(ShadButton, 'Upload'));
       await tester.pump();
+      if (format == 'archive') {
+        // A post-defense file is renamed to its repository name, which the student confirms.
+        await tester.pump();
+        expect(find.text('Filename will be adjusted'), findsOneWidget);
+        await tester.tap(find.text('Rename and upload'));
+        await tester.pump();
+      }
       expect(picker.calls, 1);
       expect(picker.multiple, isFalse);
       expect(picker.type, format == 'any' ? FileType.any : FileType.custom);

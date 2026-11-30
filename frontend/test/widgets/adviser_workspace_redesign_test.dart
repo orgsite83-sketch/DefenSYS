@@ -356,6 +356,10 @@ void main() {
     expect(openTeams, findsOneWidget);
     await tester.tap(openTeams);
     expect(openedTeam, isNull);
+
+    // The schedule planner's request timeout (30 s) must expire before the test ends.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 31));
   });
 
   testWidgets('dashboard shows adviser actions and only assigned defenses', (
@@ -441,6 +445,10 @@ void main() {
     await tester.tap(find.text('Concept Proposal · Minutes ready to sign'));
     expect(openedDefense, 7);
     expect(openedStage, 'Concept Proposal');
+
+    // The schedule planner's request timeout (30 s) must expire before the test ends.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 31));
   });
 
   testWidgets('adviser dossier shows roster and the team Defense tab', (

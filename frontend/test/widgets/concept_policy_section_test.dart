@@ -83,7 +83,10 @@ void main() {
             ),
           ),
           theme: dark ? AppTheme.mistDarkTheme : AppTheme.lightTheme,
-          overrides: [studentTeamsProvider.overrideWith(() => notifier)],
+          overrides: [
+            ...authTestOverrides(),
+            studentTeamsProvider.overrideWith(() => notifier),
+          ],
         );
         await tester.tap(find.text('Open section'));
         await tester.pumpAndSettle();

@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:defensys/navigation/admin_route_paths.dart';
 import 'package:defensys/navigation/app_router.dart';
 import 'package:defensys/services/api_http.dart';
@@ -178,6 +179,8 @@ void main() {
   testWidgets(
     'Guest reload waits for restoration before requesting assignments',
     (tester) async {
+      // The panelist workspace reads saved stage preferences before it loads assignments.
+      SharedPreferences.setMockInitialValues({});
       final requests = <String>[];
       setApiHttpClientForTesting(
         MockClient((request) async {
@@ -210,6 +213,8 @@ void main() {
       await tester.pump();
       expect(requests, isEmpty);
       auth.restoreGuest();
+      // The client re-checks restoration on a 25 ms timer, which pumpAndSettle does not advance.
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.pumpAndSettle();
       expect(requests, contains('/api/defense/schedules/guest-assignments/'));
       expect(

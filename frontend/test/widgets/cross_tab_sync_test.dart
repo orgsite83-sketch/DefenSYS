@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:defensys/screens/web/admin/admin_shell.dart';
 import 'package:defensys/screens/web/admin/widgets/defensys_admin_shell.dart';
-import 'package:defensys/services/academic_period_provider.dart';
-import 'package:defensys/services/dashboard_provider.dart';
 import 'package:defensys/services/grading/rubric_engine_provider.dart';
 import 'package:defensys/screens/web/admin/rubric_engine/rubric_full_page_editor.dart';
 
@@ -78,7 +76,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Type a rubric name
-    final nameField = find.byType(TextField).first;
+    final nameField = find.byType(EditableText).first;
     await tester.enterText(nameField, 'My Draft Capstone Rubric');
     await tester.pumpAndSettle();
 

@@ -12,7 +12,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:defensys/services/student_teams_provider.dart';
 import 'package:defensys/services/academic/team_roster_service.dart';
 import 'package:defensys/services/academic/team_formation_service.dart';
