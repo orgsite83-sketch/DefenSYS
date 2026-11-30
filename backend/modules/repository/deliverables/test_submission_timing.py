@@ -57,7 +57,7 @@ class SubmissionTimingTests(APITestCase):
 
     def upload(self, number='DECK', name='pitch.pptx'):
         return upsert_submission(self.team, self.stage.label, number, name, '10 B', self.student,
-            file=SimpleUploadedFile(name, b'presentation content', content_type='application/octet-stream'))
+            file=SimpleUploadedFile(name, b'PK\x03\x04 presentation content', content_type='application/octet-stream'))
 
     def clear_and_endorse(self):
         self.upload('PAPER', 'paper.docx')

@@ -1,6 +1,7 @@
 from grading.constants import PASS_GRADE_THRESHOLD
 from defensys_backend.file_cleanup import delete_repository_file_on_commit, replacement_file_name
 from defensys_backend.read_projection import read_memoize
+from defensys_backend.upload_validation import MB, validate_upload
 import csv
 import io
 import re
@@ -1221,6 +1222,11 @@ def _pit_team_match_skip_reason(file_name, selected_year, active_semester):
     }
 
 
+ARCHIVE_UPLOAD_EXTENSIONS = frozenset(('pdf png jpg jpeg webp gif mp4 mov avi mkv zip rar 7z doc docx ppt pptx '
+                                       'xls xlsx csv').split())
+ARCHIVE_UPLOAD_MAX_BYTES = 200 * MB
+
+
 def _save_pit_archive_entry(user, *, file_name, file_obj, selected_year, academic_year, active_semester, eligible_ids):
     if not eligible_ids:
         return None, _no_eligible_teams_skip_reason(
@@ -1341,6 +1347,8 @@ def upload_pit_files(user, file_names=None, uploaded_files=None, year_level=None
     upload_items = []
     if uploaded_files:
         for uploaded in uploaded_files:
+            validate_upload(uploaded, extensions=ARCHIVE_UPLOAD_EXTENSIONS, max_bytes=ARCHIVE_UPLOAD_MAX_BYTES,
+                            label='archive file')
             upload_items.append((uploaded.name, uploaded))
     if file_names:
         for raw_name in file_names:
@@ -1541,6 +1549,8 @@ def upload_capstone_files(user, file_names=None, uploaded_files=None, academic_y
     upload_items = []
     if uploaded_files:
         for uploaded in uploaded_files:
+            validate_upload(uploaded, extensions=ARCHIVE_UPLOAD_EXTENSIONS, max_bytes=ARCHIVE_UPLOAD_MAX_BYTES,
+                            label='archive file')
             upload_items.append((uploaded.name, uploaded))
     if file_names:
         for raw_name in file_names:
@@ -1856,6 +1866,7 @@ def replace_archive_file(user, entry_id, file_obj):
 
     if not file_obj:
         raise ValidationError({'file': 'A replacement PDF file is required.'})
+    validate_upload(file_obj, extensions={'pdf'}, max_bytes=ARCHIVE_UPLOAD_MAX_BYTES, label='replacement PDF')
 
     target_type, instance, scope = resolve_archive_target(user, entry_id)
     submission = instance.submission if target_type == 'submission_file' else instance

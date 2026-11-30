@@ -26,7 +26,8 @@ class ConceptDocumentTests(APITestCase):
 
     def upload(self, slot, filename='concept.pdf'):
         return upsert_submission(self.team, self.stage.label, 'PAPER', filename, '10 B', self.student,
-            file=SimpleUploadedFile(filename, b'concept test content'), slot_key=slot)
+            file=SimpleUploadedFile(filename, b'PK\x03\x04 concept' if filename.lower().endswith(('.docx', '.pptx', '.zip'))
+                else b'%PDF-1.4 concept test content'), slot_key=slot)
 
     def accept(self, submission, slot):
         row = next(f for f in current_files(submission) if f.slot_key == slot)
@@ -171,7 +172,7 @@ class ConceptDocumentTests(APITestCase):
         endorse_team(self.team, self.stage.label, self.adviser)
         with self.assertRaises(PermissionError):
             upsert_submission(self.team, self.stage.label, 'DECK', 'pitch.pptx', '10 B', self.student,
-                file=SimpleUploadedFile('pitch.pptx', b'deck test content'))
+                file=SimpleUploadedFile('pitch.pptx', b'PK\x03\x04 deck test content'))
         self.assertTrue(concepts.clearance_valid(self.team, self.stage))
         self.assertTrue(is_stage_ready(self.team, self.stage))
 
@@ -188,7 +189,7 @@ class ConceptDocumentTests(APITestCase):
              patch('repository.deliverables.services.is_stage_defense_done', return_value=True):
             for key in ('paper', 'notes'):
                 sub = upsert_submission(self.team, self.stage.label, 'POST', f'{key}.pdf', '10 B', self.student,
-                    file=SimpleUploadedFile(f'{key}.pdf', b'post document fixture'), slot_key=key)
+                    file=SimpleUploadedFile(f'{key}.pdf', b'%PDF-1.4 post document fixture'), slot_key=key)
             paper = sub.files.get(slot_key='paper', is_current=True)
             review_submission(self.team, self.stage.label, 'POST', 'accepted', '', self.adviser, file_id=paper.pk)
             sub.refresh_from_db()

@@ -23,25 +23,12 @@
   <title>DefenSYS</title>
   <script src="app_install.js"></script>
   <!-- PDF.js for Syncfusion PDF Viewer on Web (deferred to prevent blocking startup) -->
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer onload="
-    window['pdfjs-dist/build/pdf'] = window['pdfjsLib'];
-    if (window['pdfjsLib']) {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-    }
-  "></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
+  <!-- External (not inline) so the CSP can drop 'unsafe-inline'; deferred scripts run in order. -->
+  <script src="pdfjs_init.js" defer></script>
 
   </head>
   <body>
-  <script>
-    // Old Flutter workers cache the bare bootstrap URL. Use a fresh startup
-    // URL so their fetch handler lets this request reach the server instead.
-    // Keep this key different from "v", which legacy workers strip off.
-    const bootstrap = document.createElement('script');
-    const startupUrl = new URL('flutter_bootstrap.js', document.baseURI);
-    startupUrl.searchParams.set('startup', Date.now().toString());
-    bootstrap.src = startupUrl.href;
-    bootstrap.async = true;
-    document.body.appendChild(bootstrap);
-  </script>
+  <script src="startup.js"></script>
 </body>
 </html>

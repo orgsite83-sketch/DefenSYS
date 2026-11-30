@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from defensys_backend.upload_validation import DOCUMENT_EXTENSIONS, MB, validate_upload
+
 from .models import TeamDocument
 
 
@@ -42,6 +44,5 @@ class TeamDocumentUploadSerializer(serializers.Serializer):
     file = serializers.FileField()
 
     def validate_file(self, value):
-        if value.size > 10 * 1024 * 1024:
-            raise serializers.ValidationError('File size cannot exceed 10MB')
+        validate_upload(value, extensions=DOCUMENT_EXTENSIONS, max_bytes=10 * MB, label='document')
         return value

@@ -36,7 +36,7 @@ class AssignedConceptTests(APITestCase):
 
     def upload(self, key='c1:paper'):
         return upsert_submission(self.team, self.stage.label, 'PAPER', 'paper.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('paper.pdf', b'assigned concept test'), slot_key=key)
+            file=SimpleUploadedFile('paper.pdf', b'%PDF-1.4 assigned concept test'), slot_key=key)
 
     def update_policy(self, policy, *, team_policy=None, confirm=False):
         self.client.force_authenticate(self.admin)

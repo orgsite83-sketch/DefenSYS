@@ -100,7 +100,7 @@ class PitConceptTests(APITestCase):
         self.assertEqual(response.status_code, 200, response.data)
         for i in range(1, self.event.concept_config['required_count'] + 1):
             sub = upsert_submission(self.team, self.event.event_name, 'CONCEPTS', f'concept-{i}.pdf',
-                '10 B', self.team.leader, file=SimpleUploadedFile(f'concept-{i}.pdf', b'concept fixture'),
+                '10 B', self.team.leader, file=SimpleUploadedFile(f'concept-{i}.pdf', b'%PDF-1.4 concept fixture'),
                 slot_key=f'c{i}:paper')
             if accepted:
                 review_submission(self.team, self.event.event_name, 'CONCEPTS', 'accepted', '', self.first,

@@ -51,7 +51,7 @@ class ReDefensePlanTests(APITestCase):
 
     def other_upload(self, deliverable, name):
         return upsert_submission(self.team, self.stage.label, deliverable, name, '20 B', self.student,
-            file=SimpleUploadedFile(name, b'file content'))
+            file=SimpleUploadedFile(name, b'PK\x03\x04 fixture' if name.lower().endswith(('.docx', '.pptx', '.xlsx', '.zip')) else b'%PDF-1.4 file content'))
 
     def decide(self, requested):
         concepts.record_outcome(self.grade, [
@@ -207,7 +207,7 @@ class AssignedReplacementPlanTests(APITestCase):
         # A subsequent assignment edit cannot reuse an accepted paper for a
         # different assigned title or discard its previous uploaded version.
         submitted = upsert_submission(self.team, self.stage.label, 'PAPER', 'replacement.pdf', '10 B', self.student,
-            file=SimpleUploadedFile('replacement.pdf', b'replacement paper'), slot_key='c1:paper')
+            file=SimpleUploadedFile('replacement.pdf', b'%PDF-1.4 replacement paper'), slot_key='c1:paper')
         old_file = current_files(submitted)[0]
         from rest_framework.exceptions import ValidationError as ApiValidationError
         changes = [{'context_key': context_key(self.stage), 'team_policies': [{'team_id': self.team.pk,

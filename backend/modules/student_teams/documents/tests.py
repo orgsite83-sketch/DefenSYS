@@ -45,7 +45,7 @@ class TeamDocumentUploadAuthzTests(APITestCase):
 
     def test_non_member_cannot_upload_team_document(self):
         self.client.force_authenticate(user=self.other_student)
-        upload = SimpleUploadedFile('report.pdf', b'pdf-content', content_type='application/pdf')
+        upload = SimpleUploadedFile('report.pdf', b'%PDF-1.4 pdf-content', content_type='application/pdf')
         response = self.client.post(
             '/api/teams/documents/upload/',
             {
@@ -57,9 +57,22 @@ class TeamDocumentUploadAuthzTests(APITestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_upload_rejects_active_content_and_disguised_files(self):
+        self.client.force_authenticate(user=self.leader)
+        html = b'<script>alert(document.domain)</script>'
+        for name, content in (('evil.html', html), ('evil.svg', html), ('evil.pdf', html),
+                              ('evil.html.pdf', b'%PDF-1.4 x'), ('evil.exe', b'MZ')):
+            with self.subTest(name=name):
+                response = self.client.post('/api/teams/documents/upload/', {
+                    'team_id': self.team.id, 'document_type': 'other',
+                    'file': SimpleUploadedFile(name, content)}, format='multipart')
+                self.assertEqual(response.status_code, 400, response.data)
+                self.assertIn('file', response.data)
+        self.assertFalse(TeamDocument.objects.filter(team=self.team).exists())
+
     def test_team_member_can_upload_team_document(self):
         self.client.force_authenticate(user=self.leader)
-        upload = SimpleUploadedFile('report.pdf', b'pdf-content', content_type='application/pdf')
+        upload = SimpleUploadedFile('report.pdf', b'%PDF-1.4 pdf-content', content_type='application/pdf')
         response = self.client.post(
             '/api/teams/documents/upload/',
             {

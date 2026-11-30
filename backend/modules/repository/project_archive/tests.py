@@ -1155,7 +1155,7 @@ class RepositoryAuditApiTests(APITestCase):
             status='Approved',
         )
         self.client.force_authenticate(user=self.admin)
-        new_file = SimpleUploadedFile('new_replacement.pdf', b'PDF content here', content_type='application/pdf')
+        new_file = SimpleUploadedFile('new_replacement.pdf', b'%PDF-1.4 content here', content_type='application/pdf')
         response = self.client.post(
             '/api/repository/audit/replace-file/',
             {
@@ -1244,7 +1244,7 @@ class RepositoryAuditApiTests(APITestCase):
         self.assertEqual(entry_3rd.status, 'Needs Revision')
 
         # 2. Replace file for 3rd year entry
-        replacement = SimpleUploadedFile('3rd_year_fixed.pdf', b'PDF 3rd year content', content_type='application/pdf')
+        replacement = SimpleUploadedFile('3rd_year_fixed.pdf', b'%PDF-1.4 3rd year content', content_type='application/pdf')
         replace_resp = self.client.post(
             '/api/repository/audit/replace-file/',
             {

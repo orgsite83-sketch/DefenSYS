@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from defensys_backend.upload_validation import MB, validate_upload
+
 from .models import WeeklyProgressReport
 
 
@@ -7,6 +9,11 @@ class WeeklyProgressReportSerializer(serializers.ModelSerializer):
     student_name = serializers.SerializerMethodField()
     team_name = serializers.SerializerMethodField()
     file_url = serializers.SerializerMethodField()
+
+    def validate_report_file(self, value):
+        if value:
+            validate_upload(value, extensions={'pdf', 'doc', 'docx'}, max_bytes=25 * MB, label='report')
+        return value
 
     def validate_team(self, value):
         if self.instance and value.pk != self.instance.team_id:

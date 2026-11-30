@@ -18,6 +18,22 @@ from .media_access import can_read_media
 from .media_sessions import MediaCookieAuthentication
 
 
+# Only these types may render inside the app origin. Everything else (HTML, SVG, scripts,
+# unknown types) is sent as an opaque download, so an uploaded file can never execute as the app.
+INLINE_SAFE_TYPES = frozenset((
+    'application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp',
+    'video/mp4', 'video/webm', 'audio/mpeg', 'audio/wav', 'audio/x-wav', 'audio/ogg',
+))
+
+
+def _delivery(name):
+    """Return (content_type, inline) for a stored file name."""
+    guessed, _encoding = mimetypes.guess_type(name)
+    if guessed in INLINE_SAFE_TYPES:
+        return guessed, True
+    return 'application/octet-stream', False
+
+
 def _file_chunks(opened, start, length):
     try:
         opened.seek(start)
@@ -76,8 +92,7 @@ class AuthenticatedMediaFileView(APIView):
                 raise Http404('Invalid file path.')
         except NotImplementedError:
             pass
-        content_type, _encoding = mimetypes.guess_type(resolved)
-        content_type = content_type or 'application/octet-stream'
+        content_type, inline = _delivery(resolved)
         prefix = getattr(settings, 'MEDIA_X_ACCEL_PREFIX', '')
         if prefix and local_path is not None:
             if not prefix.startswith('/') or '..' in prefix.split('/'):
@@ -85,7 +100,7 @@ class AuthenticatedMediaFileView(APIView):
             response = HttpResponse(content_type=content_type)
             response['X-Accel-Redirect'] = prefix.rstrip('/') + '/' + quote(resolved, safe='/')
             response['Content-Length'] = str(default_storage.size(resolved))
-            response['Content-Disposition'] = content_disposition_header(False, resolved.split('/')[-1])
+            response['Content-Disposition'] = content_disposition_header(not inline, resolved.split('/')[-1])
         else:
             size = default_storage.size(resolved)
             try:
@@ -121,7 +136,7 @@ class AuthenticatedMediaFileView(APIView):
             response['Accept-Ranges'] = 'bytes'
             if modified is not None:
                 response['Last-Modified'] = http_date(modified.timestamp())
-            response['Content-Disposition'] = content_disposition_header(False, resolved.split('/')[-1])
+            response['Content-Disposition'] = content_disposition_header(not inline, resolved.split('/')[-1])
         response['Cache-Control'] = 'private, no-store'
         response['Vary'] = 'Authorization, Cookie'
         response['X-Content-Type-Options'] = 'nosniff'

@@ -57,6 +57,28 @@ class ProtectedMediaDeliveryTests(APITestCase):
     def content(self, response):
         return b''.join(response.streaming_content) if response.streaming else response.content
 
+    def test_active_content_is_never_rendered_inline_on_the_app_origin(self):
+        payload = b'<script>alert(document.domain)</script>'
+        for name in ('evil.html', 'evil.htm', 'evil.svg', 'evil.xhtml', 'evil.js', 'evil.unknownext'):
+            (Path(self.directory.name) / name).write_bytes(payload)
+            with self.subTest(name=name):
+                response = self.client.get(f'/api/media/files/{name}')
+                self.content(response)  # drain the stream so the file handle closes (Windows cannot delete open files)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response['Content-Type'], 'application/octet-stream')
+                self.assertTrue(response['Content-Disposition'].startswith('attachment'))
+                self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
+
+    def test_safe_types_still_preview_inline(self):
+        for name, content_type in (('doc.pdf', 'application/pdf'), ('pic.png', 'image/png'),
+                                   ('sample video.mp4', 'video/mp4')):
+            (Path(self.directory.name) / name).write_bytes(b'0123456789')
+            with self.subTest(name=name):
+                response = self.client.get(f'/api/media/files/{name}')
+                self.content(response)  # drain the stream so the file handle closes (Windows cannot delete open files)
+                self.assertEqual(response['Content-Type'], content_type)
+                self.assertTrue(response['Content-Disposition'].startswith('inline'))
+
     def test_get_head_and_ranges(self):
         full = self.client.get(self.url)
         self.assertEqual(self.content(full), b'0123456789')

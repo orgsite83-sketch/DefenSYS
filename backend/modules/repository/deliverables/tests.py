@@ -1113,8 +1113,8 @@ class CapstoneDeliverablesApiTests(APITestCase):
 
     def test_replacement_uses_a_new_file_key_without_storage_suffix(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
-        pdf1 = SimpleUploadedFile('doc.pdf', b'content1', content_type='application/pdf')
-        pdf2 = SimpleUploadedFile('doc.pdf', b'content2', content_type='application/pdf')
+        pdf1 = SimpleUploadedFile('doc.pdf', b'%PDF-1.4 content1', content_type='application/pdf')
+        pdf2 = SimpleUploadedFile('doc.pdf', b'%PDF-1.4 content2', content_type='application/pdf')
         
         sub1 = upsert_submission(
             self.team,
