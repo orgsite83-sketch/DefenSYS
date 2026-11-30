@@ -45,7 +45,7 @@ def require_review(minutes, supplied, *, freeze=False):
     from .models import DefenseMinutes
     StudentTeam.objects.select_for_update().get(pk=minutes.schedule.team_id)
     DefenseSchedule.objects.select_for_update().get(pk=minutes.schedule_id)
-    locked = DefenseMinutes.objects.select_for_update().select_related('schedule').get(pk=minutes.pk)
+    locked = DefenseMinutes.objects.select_for_update(of=('self',)).select_related('schedule').get(pk=minutes.pk)
     official = decision_payload(source_for(locked.schedule), public=True)
     if not official:
         if documenter_policy(locked.schedule):

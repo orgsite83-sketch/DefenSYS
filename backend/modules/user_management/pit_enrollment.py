@@ -165,13 +165,14 @@ def pit_rollover_preview(user):
 
 @transaction.atomic
 def confirm_pit_rollover(user, token):
-    if not isinstance(token, str):
-        raise ValidationError('Review the rollover preview before confirming.')
     list(Semester.objects.select_for_update().order_by('pk'))
     actor = User.objects.select_for_update().get(pk=user.pk)
     if not actor.is_pit_lead:
         raise PermissionDenied('A PIT Lead assignment is required.')
+    # Permission/scope first so a denied user gets 403, not a payload 400.
     year, active = pit_destination(actor)
+    if not isinstance(token, str):
+        raise ValidationError('Review the rollover preview before confirming.')
     try:
         preview = signing.loads(token, salt=PREVIEW_SALT, max_age=900)
     except signing.BadSignature as exc:

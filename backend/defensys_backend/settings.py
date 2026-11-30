@@ -53,7 +53,8 @@ if not SECRET_KEY:
     )
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = _env_bool('DJANGO_DEBUG', default=True)
+# Secure by default: local development opts in with DJANGO_DEBUG=True (see .env.example).
+DEBUG = _env_bool('DJANGO_DEBUG', default=False)
 
 ALLOWED_HOSTS = _env_list(
     'DJANGO_ALLOWED_HOSTS',
