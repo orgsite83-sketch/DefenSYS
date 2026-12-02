@@ -1,4 +1,5 @@
 """Selected-concept attachment groups, final clearance, and verdict isolation."""
+from grading.grades.release_helpers import release_pending_outcome
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -95,6 +96,7 @@ class PostConceptAttachmentTests(APITestCase):
                                 'next_action': 'revise' if verdict == 'for_redefense' else 'omit'}])
 
     def upload_final(self, name='final.pdf', *, file_id=None):
+        release_pending_outcome(self, self.team, self.stage)
         return upsert_submission(self.team, self.stage.label, 'FINAL', name, '10 B', self.student,
             file=SimpleUploadedFile(name, b'%PDF-1.4 final attachment'), file_id=file_id)
 

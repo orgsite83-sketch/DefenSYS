@@ -418,84 +418,133 @@ class _DashboardSchedulePlannerState
         .join('; ');
   }
 
+  Widget _navButton(IconData icon, String label, int direction) => Semantics(
+    label: label,
+    child: ShadIconButton.ghost(
+      width: 32,
+      height: 32,
+      padding: EdgeInsets.zero,
+      onPressed: () => _changePeriod(direction),
+      icon: Icon(icon, size: 17),
+    ),
+  );
+
+  /// Matches the Overview scope filter: a quiet track with a maroon selection.
+  Widget _rangeSwitch() {
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    Widget option(String label, bool month) {
+      final selected = _monthView == month;
+      return Semantics(
+        selected: selected,
+        child: ShadButton.ghost(
+          size: ShadButtonSize.sm,
+          height: 28 * scale,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          backgroundColor: selected
+              ? DefensysTokens.maroonOf(context)
+              : Colors.transparent,
+          hoverBackgroundColor: selected
+              ? DefensysTokens.maroonOf(context)
+              : DefensysTokens.surfaceHigherOf(context),
+          foregroundColor: selected
+              ? Colors.white
+              : DefensysTokens.textSecondaryOf(context),
+          hoverForegroundColor: selected
+              ? Colors.white
+              : DefensysTokens.textPrimaryOf(context),
+          onPressed: () => _setMode(month),
+          child: Text(label),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: DefensysTokens.backgroundOf(context),
+        borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+        border: Border.all(color: DefensysTokens.borderOf(context)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [option('Week', false), option('Month', true)],
+      ),
+    );
+  }
+
+  /// Borderless day: only the selected day, today and session days are marked.
   Widget _dayCell(DateTime day, {required bool outsideMonth}) {
     final sessions = _onDay(day);
     final scopes = sessions.map((session) => session['scope']).toSet();
-    final today = DateTime.now();
-    final isToday = _iso(day) == _iso(today);
+    final isToday = _iso(day) == _iso(DateTime.now());
     final isFocusDay = _iso(day) == _iso(_focusDay);
     final dark = DefensysTokens.isDark(context);
-    final border = DefensysTokens.borderOf(context);
+    final secondary = DefensysTokens.textSecondaryOf(context);
     final eventColor = scopes.length == 1
         ? (scopes.contains('pit') ? _pit : _capstone)
-        : null;
+        : secondary;
+    final number = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isFocusDay ? DefensysTokens.maroonOf(context) : null,
+        border: isToday && !isFocusDay
+            ? Border.all(color: secondary, width: 1.5)
+            : null,
+      ),
+      child: Text(
+        '${day.day}',
+        style: TextStyle(
+          color: isFocusDay
+              ? Colors.white
+              : outsideMonth
+              ? secondary.withValues(alpha: 0.55)
+              : DefensysTokens.textPrimaryOf(context),
+          fontSize: 13,
+          fontWeight: isToday || isFocusDay ? FontWeight.w700 : FontWeight.w500,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
     return Expanded(
       child: Semantics(
         button: true,
+        selected: isFocusDay,
         label:
             '${_dayLabel(day)}, ${sessions.length} ${widget.isPersonal ? 'defenses' : 'sessions'}. Show summaries',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: ValueKey('planner-day-${_iso(day)}'),
-            onTap: () => _selectDay(day),
-            borderRadius: BorderRadius.circular(8),
-            child: Container(
-              height: _monthView ? 56 : 58,
-              margin: const EdgeInsets.all(2),
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              decoration: BoxDecoration(
-                color: eventColor != null
-                    ? eventColor.withValues(alpha: dark ? 0.18 : 0.09)
-                    : (isToday || isFocusDay)
-                    ? (dark ? const Color(0xFF27272A) : const Color(0xFFF8FAFC))
-                    : null,
-                border: Border.all(
-                  color:
-                      eventColor?.withValues(alpha: 0.7) ??
-                      (isFocusDay
-                          ? DefensysTokens.textSecondaryOf(context)
-                          : border),
-                  width: isFocusDay ? 2 : 1,
+        child: Padding(
+          padding: const EdgeInsets.all(1),
+          child: Material(
+            color: sessions.isEmpty
+                ? Colors.transparent
+                : eventColor.withValues(alpha: dark ? 0.18 : 0.09),
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              key: ValueKey('planner-day-${_iso(day)}'),
+              onTap: () => _selectDay(day),
+              borderRadius: BorderRadius.circular(10),
+              hoverColor: DefensysTokens.surfaceHigherOf(context),
+              child: SizedBox(
+                height: 48,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    number,
+                    const SizedBox(height: 2),
+                    SizedBox(
+                      height: 6,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (scopes.contains('pit')) _dot(_pit),
+                          if (scopes.contains('capstone')) _dot(_capstone),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '${day.day}',
-                    style: TextStyle(
-                      color: outsideMonth
-                          ? DefensysTokens.textSecondaryOf(
-                              context,
-                            ).withValues(alpha: 0.55)
-                          : DefensysTokens.textPrimaryOf(context),
-                      fontSize: 13,
-                      fontWeight: isToday || isFocusDay
-                          ? FontWeight.w800
-                          : FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  if (sessions.isNotEmpty)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        if (scopes.contains('pit')) _dot(_pit),
-                        if (scopes.contains('capstone')) _dot(_capstone),
-                        const SizedBox(width: 3),
-                        Text(
-                          '${sessions.length}',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: DefensysTokens.textSecondaryOf(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                ],
               ),
             ),
           ),
@@ -507,7 +556,7 @@ class _DashboardSchedulePlannerState
   Widget _dot(Color color) => Container(
     width: 6,
     height: 6,
-    margin: const EdgeInsets.only(right: 3),
+    margin: const EdgeInsets.symmetric(horizontal: 1.5),
     decoration: BoxDecoration(color: color, shape: BoxShape.circle),
   );
 
@@ -534,6 +583,7 @@ class _DashboardSchedulePlannerState
         : widget.isPersonal
         ? 'defense'
         : 'session';
+    final nounPlural = noun == 'activity' ? 'activities' : '${noun}s';
 
     return Padding(
       padding: widget.padding,
@@ -541,44 +591,6 @@ class _DashboardSchedulePlannerState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _monthView
-                        ? '${_months[_focusDay.month - 1]} ${_focusDay.year}'
-                        : '${_months[_periodStart.month - 1]} ${_periodStart.day}–${_months[_periodEnd.month - 1]} ${_periodEnd.day}',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: ink,
-                    ),
-                  ),
-                ),
-                ShadButton.ghost(
-                  size: ShadButtonSize.sm,
-                  onPressed: () {
-                    setState(() {
-                      final now = DateTime.now();
-                      _focusDay = DateTime(now.year, now.month, now.day);
-                    });
-                    _load();
-                  },
-                  child: const Text('Today'),
-                ),
-                ShadButton.ghost(
-                  size: ShadButtonSize.sm,
-                  onPressed: () => _changePeriod(-1),
-                  child: const Icon(Icons.chevron_left, size: 17),
-                ),
-                ShadButton.ghost(
-                  size: ShadButtonSize.sm,
-                  onPressed: () => _changePeriod(1),
-                  child: const Icon(Icons.chevron_right, size: 17),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -588,40 +600,64 @@ class _DashboardSchedulePlannerState
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    (_monthView ? ShadButton.outline : ShadButton.secondary)(
-                      size: ShadButtonSize.sm,
-                      onPressed: () => _setMode(false),
-                      child: const Text('Week'),
+                    _navButton(
+                      Icons.chevron_left,
+                      _monthView ? 'Previous month' : 'Previous week',
+                      -1,
                     ),
-                    const SizedBox(width: 6),
-                    (_monthView ? ShadButton.secondary : ShadButton.outline)(
-                      size: ShadButtonSize.sm,
-                      onPressed: () => _setMode(true),
-                      child: const Text('Month'),
+                    Flexible(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 104),
+                        child: Text(
+                          _monthView
+                              ? '${_months[_focusDay.month - 1]} ${_focusDay.year}'
+                              : '${_months[_periodStart.month - 1].substring(0, 3)} ${_periodStart.day}–${_months[_periodEnd.month - 1].substring(0, 3)} ${_periodEnd.day}',
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    _navButton(
+                      Icons.chevron_right,
+                      _monthView ? 'Next month' : 'Next week',
+                      1,
                     ),
                   ],
                 ),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    _dot(_pit),
-                    Text('PIT', style: TextStyle(color: muted, fontSize: 11)),
-                    const SizedBox(width: 8),
-                    _dot(_capstone),
-                    Text(
-                      'Capstone',
-                      style: TextStyle(color: muted, fontSize: 11),
+                    ShadButton.ghost(
+                      size: ShadButtonSize.sm,
+                      onPressed: () {
+                        setState(() {
+                          final now = DateTime.now();
+                          _focusDay = DateTime(now.year, now.month, now.day);
+                        });
+                        _load();
+                      },
+                      child: const Text('Today'),
                     ),
+                    const SizedBox(width: 8),
+                    _rangeSwitch(),
                   ],
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text(
-              widget.description,
-              style: TextStyle(color: muted, fontSize: 11, height: 1.4),
-            ),
-            const SizedBox(height: 12),
+            if (widget.description.isNotEmpty) ...[
+              Text(
+                widget.description,
+                style: TextStyle(color: muted, fontSize: 11, height: 1.4),
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 for (final weekday in _weekdays)
@@ -631,8 +667,8 @@ class _DashboardSchedulePlannerState
                         weekday,
                         style: TextStyle(
                           color: muted,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
@@ -650,6 +686,25 @@ class _DashboardSchedulePlannerState
                     ),
                 ],
               ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerRight,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _dot(_pit),
+                  const SizedBox(width: 3),
+                  Text('PIT', style: TextStyle(color: muted, fontSize: 11)),
+                  const SizedBox(width: 10),
+                  _dot(_capstone),
+                  const SizedBox(width: 3),
+                  Text(
+                    'Capstone',
+                    style: TextStyle(color: muted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
             Divider(color: DefensysTokens.borderOf(context), height: 1),
             const SizedBox(height: 12),
@@ -675,14 +730,20 @@ class _DashboardSchedulePlannerState
                   ? 'Loading sessions for ${_dayLabel(_focusDay)}…'
                   : _error != null
                   ? 'Schedule for ${_dayLabel(_focusDay)} is unavailable.'
-                  : '${_dayLabel(_focusDay)}: ${daySessions.length} ${daySessions.length == 1 ? '$noun ${isPastDay ? 'was' : 'is'}' : '${noun}s ${isPastDay ? 'were' : 'are'}'} scheduled${daySessions.isEmpty ? '.' : ' for $teams ${teams == 1 ? 'team' : 'teams'}.'}',
+                  : daySessions.isEmpty
+                  ? '${_dayLabel(_focusDay)}: No $nounPlural ${isPastDay ? 'were ' : ''}scheduled.'
+                  : '${_dayLabel(_focusDay)}: ${daySessions.length} ${daySessions.length == 1 ? '$noun ${isPastDay ? 'was' : 'is'}' : '$nounPlural ${isPastDay ? 'were' : 'are'}'} scheduled for $teams ${teams == 1 ? 'team' : 'teams'}.',
               style: TextStyle(
                 color: ink,
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(height: 10),
+            if (_demoError != null ||
+                _loading ||
+                _error != null ||
+                daySessions.isNotEmpty)
+              const SizedBox(height: 10),
             if (_demoError != null)
               Text(
                 _demoError!,
@@ -711,12 +772,7 @@ class _DashboardSchedulePlannerState
                 ],
               )
             else if (daySessions.isEmpty)
-              Text(
-                isPastDay
-                    ? 'No ${noun}s were scheduled for this day.'
-                    : 'No ${noun}s scheduled for this day.',
-                style: TextStyle(color: muted, fontSize: 12),
-              )
+              const SizedBox.shrink()
             else
               for (final session in daySessions)
                 Padding(

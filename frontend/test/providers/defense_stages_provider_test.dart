@@ -15,8 +15,14 @@ import '../helpers/auth_test_overrides.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() => SharedPreferences.setMockInitialValues({}));
-  tearDown(resetApiHttpClientForTesting);
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    DefenseStagesNotifier.retryDelay = Duration.zero;
+  });
+  tearDown(() {
+    resetApiHttpClientForTesting();
+    DefenseStagesNotifier.retryDelay = const Duration(milliseconds: 800);
+  });
 
   test('missing draft template is validation, not a network failure, in all setup saves', () async {
     var requests = 0;
@@ -131,5 +137,99 @@ void main() {
     await notifier.fetchStages();
     expect(await notifier.moveStage(4, -1), isTrue);
     expect(reordered, [4, 3]);
+  });
+
+  group('loading the stage list', () {
+    final payload = jsonEncode({
+      'stages': [{'id': 3, 'label': 'Proposal'}],
+      'sequence_stages': [{'id': 3}],
+    });
+
+    Future<ProviderContainer> load(
+      Future<http.Response> Function(int attempt) respond,
+      List<int> attempts,
+    ) async {
+      setApiHttpClientForTesting(MockClient((request) async {
+        attempts.add(attempts.length + 1);
+        return respond(attempts.length);
+      }));
+      final container = ProviderContainer(overrides: authTestOverrides());
+      addTearDown(container.dispose);
+      await container.read(defenseStagesProvider.notifier).fetchStages();
+      return container;
+    }
+
+    test('a dropped connection is retried once and recovers', () async {
+      final attempts = <int>[];
+      final container = await load((attempt) async {
+        if (attempt == 1) throw http.ClientException('Failed to fetch');
+        return http.Response(payload, 200);
+      }, attempts);
+      final state = container.read(defenseStagesProvider);
+      expect(attempts, hasLength(2));
+      expect(state.error, isNull);
+      expect(state.loadFailed, isFalse);
+      expect(state.stages.single['id'], 3);
+    });
+
+    test('a briefly unavailable server is retried once', () async {
+      final attempts = <int>[];
+      final container = await load((attempt) async =>
+          attempt == 1 ? http.Response('', 503) : http.Response(payload, 200), attempts);
+      expect(attempts, hasLength(2));
+      expect(container.read(defenseStagesProvider).stages, hasLength(1));
+    });
+
+    test('answers that will not change are not retried', () async {
+      final attempts = <int>[];
+      final container = await load(
+          (_) async => http.Response(jsonEncode({'detail': 'Forbidden'}), 403), attempts);
+      final state = container.read(defenseStagesProvider);
+      expect(attempts, hasLength(1));
+      expect(state.error, 'Forbidden');
+      expect(state.loadFailed, isTrue);
+    });
+
+    test('a failed reload keeps the last list but marks it stale until it recovers', () async {
+      var fail = false;
+      final attempts = <int>[];
+      final container = await load((_) async {
+        if (fail) throw http.ClientException('Failed to fetch');
+        return http.Response(payload, 200);
+      }, attempts);
+      final notifier = container.read(defenseStagesProvider.notifier);
+      expect(container.read(defenseStagesProvider).hasStaleData, isFalse);
+
+      fail = true;
+      attempts.clear();
+      await notifier.fetchStages();
+      var state = container.read(defenseStagesProvider);
+      expect(attempts, hasLength(2));
+      expect(state.error, contains('Connection error'));
+      expect(state.stages, hasLength(1));
+      expect(state.hasStaleData, isTrue);
+
+      fail = false;
+      await notifier.fetchStages();
+      state = container.read(defenseStagesProvider);
+      expect(state.error, isNull);
+      expect(state.hasStaleData, isFalse);
+    });
+
+    test('a rejected save is not mistaken for a stale list', () async {
+      final attempts = <int>[];
+      final container = await load((_) async {
+        return http.Response(payload, 200);
+      }, attempts);
+      setApiHttpClientForTesting(MockClient((request) async =>
+          http.Response(jsonEncode({'detail': 'Label already used'}), 400)));
+      expect(
+        await container.read(defenseStagesProvider.notifier).updateStage(3, {'label': 'X'}),
+        isFalse,
+      );
+      final state = container.read(defenseStagesProvider);
+      expect(state.error, 'Label already used');
+      expect(state.hasStaleData, isFalse);
+    });
   });
 }

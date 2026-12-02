@@ -2,6 +2,11 @@
 from django.utils import timezone
 
 
+def scope_label(scope):
+    """Display name for a program scope in overview copy ("PIT", "Capstone")."""
+    return 'PIT' if scope == 'pit' else str(scope).title()
+
+
 def admin_overview(semester, stages, legacy_items, ready_count):
     from django.db.models import Count, Q
     from defense.stages.readiness import stage_setup_readiness
@@ -102,7 +107,7 @@ def admin_overview(semester, stages, legacy_items, ready_count):
     for scope in ('capstone', 'pit'):
         count = pending.filter(scope=scope).count()
         if count:
-            items.append({'id': f'pending_grades:{scope}', 'title': f'{count} {scope.upper()} grades need review',
+            items.append({'id': f'pending_grades:{scope}', 'title': f'{count} {scope_label(scope)} grades need review',
                 'description': 'Review the applicable assessment before publication.', 'scope': scope,
                 'target_section': 'gradeCenter', 'button_label': 'Review grades', 'severity': 'warning'})
     # Reuse the release service, including evaluator completion, holds, deadline
@@ -131,32 +136,51 @@ def admin_overview(semester, stages, legacy_items, ready_count):
     for item in items:
         for section in {item['target_section'], *item.get('related_sections', [])}:
             counts[section] = counts.get(section, 0) + 1
+    # One pass over the scheduled rows yields every scope's totals.
+    schedule_counts = schedules.aggregate(
+        all_scheduled=Count('pk'), all_teams=Count('team_id', distinct=True),
+        **{f'{scope}_scheduled': Count('pk', filter=Q(scope=scope)) for scope in ('capstone', 'pit')},
+        **{f'{scope}_teams': Count('team_id', filter=Q(scope=scope), distinct=True) for scope in ('capstone', 'pit')})
     totals = {}
     for scope in ('all', 'capstone', 'pit'):
-        scoped_schedules = schedules if scope == 'all' else schedules.filter(scope=scope)
-        totals[scope] = {'teams': team_counts[f'{scope}_count'], 'scheduled': scoped_schedules.count(),
-            'scheduled_teams': scoped_schedules.values('team_id').distinct().count(),
+        totals[scope] = {'teams': team_counts[f'{scope}_count'],
+            'scheduled': schedule_counts[f'{scope}_scheduled'],
+            'scheduled_teams': schedule_counts[f'{scope}_teams'],
             'ready': ready_count if scope != 'pit' else None}
     # Cohort reads stay bounded independently of roster size. Do not apply
     # Capstone eligibility rules to PIT or invent setup/completion states.
     from django.contrib.auth import get_user_model
     from defense.scheduler.models import PitEventGradingConfig
-    event_counts = dict(PitEventGradingConfig.objects.filter(semester=semester)
-                        .values('year_level').annotate(total=Count('pk')).values_list('year_level', 'total')) if semester else {}
+    years = ('1st Year', '2nd Year', '3rd Year')
     users = get_user_model()
     leads = list(users.objects.filter(is_active=True, is_pit_lead=True)
                  .values('first_name', 'last_name', 'pit_lead_year'))
+    # Three grouped reads replace per-year team, event and booking queries.
+    pit_team_counts, events_by_year, next_by_year = {}, {year: [] for year in years}, {}
+    if semester:
+        pit_team_counts = dict(teams.filter(level__icontains='PIT', year_level__in=years)
+                               .values('year_level').annotate(total=Count('pk'))
+                               .values_list('year_level', 'total'))
+        event_rows = (PitEventGradingConfig.objects.filter(semester=semester, year_level__in=years)
+                      .order_by('id').values('id', 'event_name', 'is_officially_complete', 'year_level'))
+        for row in event_rows:
+            events_by_year[row['year_level']].append(row)
+        today = timezone.localdate()
+        upcoming = (schedules.filter(scope='pit', team__year_level__in=years, scheduled_date__gte=today)
+                    .order_by('scheduled_date', 'start_time').values_list('team__year_level', 'scheduled_date'))
+        for year, day in upcoming.iterator():
+            next_by_year.setdefault(year, day)
+            if len(next_by_year) == len(years):
+                break
     pit_cohorts = []
-    for year in ('1st Year', '2nd Year', '3rd Year'):
-        events = PitEventGradingConfig.objects.filter(semester=semester, year_level=year) if semester else PitEventGradingConfig.objects.none()
-        booked = schedules.filter(scope='pit', team__year_level=year).order_by('scheduled_date', 'start_time')
-        next_booking = booked.filter(scheduled_date__gte=timezone.localdate()).values('scheduled_date', 'start_time').first()
+    for year in years:
+        events = events_by_year[year]
         pit_cohorts.append({'year': year,
             'leads': [' '.join(filter(None, (lead['first_name'], lead['last_name']))) for lead in leads if lead['pit_lead_year'] == year],
-            'teams': teams.filter(level__icontains='PIT', year_level=year).count(),
-            'event_count': event_counts.get(year, 0),
-            'events': list(events.order_by('id').values('id', 'event_name', 'is_officially_complete')[:20]),
-            'next_defense': next_booking['scheduled_date'].isoformat() if next_booking else None})
+            'teams': pit_team_counts.get(year, 0),
+            'event_count': len(events),
+            'events': [{key: row[key] for key in ('id', 'event_name', 'is_officially_complete')} for row in events[:20]],
+            'next_defense': next_by_year[year].isoformat() if year in next_by_year else None})
     capstone = totals['capstone']
     setup_count = sum(item['id'].startswith('stage_setup:') for item in items)
     review_count = pending.filter(scope='capstone').count()

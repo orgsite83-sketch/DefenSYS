@@ -785,7 +785,8 @@ class DashboardApiTests(APITestCase):
         response = self.client.get('/api/dashboards/student/')
 
         self.assertEqual(response.status_code, 200)
-        self.assertIsNone(response.data['final_grade'])
+        # Raw grades are withheld until release (the key may be omitted entirely).
+        self.assertIsNone(response.data.get('final_grade'))
         grades = response.data['grades']
         self.assertIsNotNone(grades)
         self.assertEqual(grades['status'], TeamGrade.STATUS_PUBLISHED)

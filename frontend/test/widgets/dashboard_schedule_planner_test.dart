@@ -112,7 +112,11 @@ void main() {
       await tester.tap(find.byKey(ValueKey('planner-day-$emptyDate')));
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, '/admin/overview');
-      expect(find.textContaining('0 sessions'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp(r'No sessions (were )?scheduled\.')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('for this day'), findsNothing);
       expect(
         find.byKey(const ValueKey('planner-session-pit-session')),
         findsNothing,
@@ -295,9 +299,10 @@ void main() {
           await tester.tap(find.byIcon(Icons.chevron_left));
           await tester.pumpAndSettle();
           expect(
-            find.text('No sessions were scheduled for this day.'),
+            find.textContaining('No sessions were scheduled.'),
             findsOneWidget,
           );
+          expect(find.textContaining('for this day'), findsNothing);
           await tester.tap(find.text('Today'));
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('planner-session-own')));

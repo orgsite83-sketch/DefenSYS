@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 
+from datetime import date
 from django.contrib.auth import get_user_model
 from rest_framework.exceptions import ValidationError
 from rest_framework.test import APITestCase
@@ -26,7 +27,9 @@ class PanelistEligibilityTests(APITestCase):
         cls.other_lead = User.objects.create_user(username='elig-other-lead', role='faculty', is_pit_lead=True, pit_lead_year='2nd Year')
         cls.faculty = User.objects.create_user(username='elig-faculty', first_name='Lina', last_name='Santos', role='faculty')
         cls.student = User.objects.create_user(username='elig-student', role='student')
-        cls.semester = Semester.objects.create(school_year=SchoolYear.objects.create(label='2026-2027'), label=Semester.FIRST, is_active=True)
+        # Scheduling now requires the semester's dates (Academic Periods); the tests schedule on 2026-10-20.
+        cls.semester = Semester.objects.create(school_year=SchoolYear.objects.create(label='2026-2027'), label=Semester.FIRST,
+                                               is_active=True, starts_on=date(2026, 8, 1), ends_on=date(2026, 12, 31))
         cls.team = StudentTeam.objects.create(name='Eligibility Team', project_title='Prototype', level=StudentTeam.LEVEL_1_PIT, year_level='1st Year', semester=cls.semester, leader=cls.student)
         cls.panel = Rubric.objects.create(name='PIT eligibility panel', scope=Rubric.SCOPE_PIT, semester=cls.semester, evaluation_type=Rubric.EVAL_PANEL, status=Rubric.STATUS_PUBLISHED, created_by=cls.lead)
         cls.peer = Rubric.objects.create(name='PIT eligibility peer', scope=Rubric.SCOPE_PIT, semester=cls.semester, evaluation_type=Rubric.EVAL_PEER, status=Rubric.STATUS_PUBLISHED, created_by=cls.lead)

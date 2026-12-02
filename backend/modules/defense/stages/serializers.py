@@ -197,11 +197,26 @@ class DefenseStageSerializer(serializers.ModelSerializer):
             'endorsed_teams_count',
         ]
 
-    def _get_stage_grading_config(self, obj):
+    @property
+    def _facts(self):
+        return self.context.get('stage_facts')
+
+    def _term(self):
+        """The pinned semester, else the active one, resolved once per request."""
         semester = self.context.get('semester')
-        if not semester:
+        if semester:
+            return semester
+        if self._facts is not None:
+            return self._facts.config_semester
+        if not hasattr(self, '_active_term'):
             from academic_period_management.models import Semester
-            semester = Semester.objects.filter(is_active=True).first()
+            self._active_term = Semester.objects.filter(is_active=True).first()
+        return self._active_term
+
+    def _get_stage_grading_config(self, obj):
+        if self._facts is not None:
+            return self._facts.configs.get(obj.pk)
+        semester = self._term()
         if not semester:
             return None
         if not hasattr(self, '_config_cache'):
@@ -217,8 +232,7 @@ class DefenseStageSerializer(serializers.ModelSerializer):
         config = self._get_stage_grading_config(obj)
         semester = self.context.get('semester')
         if semester is None:
-            from academic_period_management.models import Semester
-            semester = Semester.objects.filter(is_active=True).first()
+            semester = self._term()
         return stage_setup_readiness(obj, config, semester)
 
     def get_rubrics_count(self, obj):
@@ -308,20 +322,17 @@ class DefenseStageSerializer(serializers.ModelSerializer):
         return ([definition] if definition else []) + ([weekly] if weekly else [])
 
     def get_is_officially_complete(self, obj):
-        semester = self.context.get('semester')
-        if not semester:
-            from academic_period_management.models import Semester
-            semester = Semester.objects.filter(is_active=True).first()
-        if not semester:
+        if not self._term():
             return False
-        config = obj.grading_configs.filter(semester=semester).first()
+        config = self._get_stage_grading_config(obj)
         return config.is_officially_complete if config else False
 
     def _lock_info(self, obj):
         if not hasattr(self, '_lock_cache'):
             self._lock_cache = {}
         if obj.pk not in self._lock_cache:
-            self._lock_cache[obj.pk] = check_stage_locked(obj, self.context.get('semester'))
+            self._lock_cache[obj.pk] = (self._facts.grade_lock(obj) if self._facts is not None
+                else check_stage_locked(obj, self.context.get('semester')))
         return self._lock_cache[obj.pk]
 
     def get_is_locked(self, obj):
@@ -330,18 +341,30 @@ class DefenseStageSerializer(serializers.ModelSerializer):
     def get_lock_reason(self, obj):
         return self._lock_info(obj)[1]
 
+    def _structure_info(self, obj):
+        if not hasattr(self, '_structure_cache'):
+            self._structure_cache = {}
+        if obj.pk not in self._structure_cache:
+            self._structure_cache[obj.pk] = (self._facts.structure_lock(obj) if self._facts is not None
+                else check_stage_structure_locked(obj, self.context.get('semester')))
+        return self._structure_cache[obj.pk]
+
     def get_structure_locked(self, obj):
-        return check_stage_structure_locked(obj, self.context.get('semester'))[0]
+        return self._structure_info(obj)[0]
 
     def get_structure_lock_reason(self, obj):
-        return check_stage_structure_locked(obj, self.context.get('semester'))[1]
+        return self._structure_info(obj)[1]
 
     def get_identity_locked(self, obj):
         # Legacy submissions reference the stage by label. Preserve that link
         # without preventing its remaining setup before the first schedule.
+        if self._facts is not None:
+            return self._facts.identity_locked(obj)
         return stage_identity_locked(obj)
 
     def get_can_delete(self, obj):
+        if self._facts is not None:
+            return self._facts.can_delete(obj)
         from student_teams.models import TeamStageProgress
         from grading.grades.models import TeamGrade
         if (TeamStageProgress.all_objects.filter(defense_stage=obj).exists()
@@ -350,11 +373,10 @@ class DefenseStageSerializer(serializers.ModelSerializer):
         return not (check_stage_structure_locked(obj)[0] or context_deletion_lock(obj)[0])
 
     def get_endorsed_teams_count(self, obj):
+        if self._facts is not None:
+            return self._facts.endorsed[obj.pk]
         from student_teams.models import TeamStageProgress, StudentTeam
-        semester = self.context.get('semester')
-        if not semester:
-            from academic_period_management.models import Semester
-            semester = Semester.objects.filter(is_active=True).first()
+        semester = self._term()
         qs = TeamStageProgress.objects.filter(defense_stage=obj, status=TeamStageProgress.STATUS_READY)
         if semester:
             qs = qs.filter(semester=semester)
@@ -379,11 +401,10 @@ class DefenseStageSerializer(serializers.ModelSerializer):
         stages = self.context.get('ordered_stages')
         if not stages:
             return None
-
-        for index, stage in enumerate(stages):
-            if stage.id == obj.id:
-                return stages[index - 1] if index > 0 else None
-        return None
+        if not hasattr(self, '_stage_positions'):
+            self._stage_positions = {stage.id: index for index, stage in enumerate(stages)}
+        index = self._stage_positions.get(obj.id)
+        return stages[index - 1] if index else None
 
 
     def get_is_presentation_only(self, obj):

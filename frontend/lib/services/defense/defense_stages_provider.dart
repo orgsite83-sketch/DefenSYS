@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../../config/api_config.dart';
 import '../network/authenticated_client.dart';
 import '../app/data_refresh_provider.dart';
+import '../session/session_expired.dart';
 
 final defenseStagesProvider =
     NotifierProvider<DefenseStagesNotifier, DefenseStagesState>(
@@ -29,6 +30,12 @@ class DefenseStagesState {
   final String? error;
   final String? message;
 
+  /// The last read of the list failed, so [stages] may be out of date. Other
+  /// errors (a rejected save) leave the list current and do not set this.
+  final bool loadFailed;
+  bool get hasStaleData =>
+      loadFailed && (stages.isNotEmpty || phaseGroups.isNotEmpty);
+
   const DefenseStagesState({
     this.isLoading = false,
     this.isSaving = false,
@@ -44,6 +51,7 @@ class DefenseStagesState {
     this.historyStage = '',
     this.error,
     this.message,
+    this.loadFailed = false,
   });
 
   DefenseStagesState copyWith({
@@ -61,6 +69,7 @@ class DefenseStagesState {
     String? historyStage,
     String? error,
     String? message,
+    bool? loadFailed,
     bool clearError = false,
     bool clearMessage = false,
   }) {
@@ -79,6 +88,7 @@ class DefenseStagesState {
       historyStage: historyStage ?? this.historyStage,
       error: clearError ? null : error ?? this.error,
       message: clearMessage ? null : message ?? this.message,
+      loadFailed: loadFailed ?? this.loadFailed,
     );
   }
 }
@@ -86,6 +96,9 @@ class DefenseStagesState {
 class DefenseStagesNotifier extends Notifier<DefenseStagesState> {
     static String get baseUrl => ApiConfig.defenseStagesUrl;
   int _fetchVersion = 0;
+
+  /// Pause before the single retry of a read that failed to reach the server.
+  static Duration retryDelay = const Duration(milliseconds: 800);
 
   @override
   DefenseStagesState build() {
@@ -111,7 +124,8 @@ class DefenseStagesNotifier extends Notifier<DefenseStagesState> {
     );
 
     try {
-      final response = await _client.get(
+      final response = await _getWithRetry(
+        version,
         Uri.parse('$baseUrl/').replace(
           queryParameters: {
             'scope': state.historyScope,
@@ -137,6 +151,7 @@ class DefenseStagesNotifier extends Notifier<DefenseStagesState> {
         isLoading: false,
         isSaving: false,
         error: _errorFromResponse(response),
+        loadFailed: true,
       );
     } catch (e) {
       if (!ref.mounted || version != _fetchVersion) return;
@@ -144,9 +159,37 @@ class DefenseStagesNotifier extends Notifier<DefenseStagesState> {
         isLoading: false,
         isSaving: false,
         error: 'Connection error: $e',
+        loadFailed: true,
       );
     }
   }
+
+  /// One retry, only for reads that never got a usable answer (the server was
+  /// unreachable or briefly unavailable). Sessions and 4xx answers are final,
+  /// and a read superseded by a newer fetch is not retried.
+  Future<http.Response> _getWithRetry(int version, Uri uri) async {
+    http.Response? first;
+    Object? failure;
+    try {
+      first = await _client.get(uri);
+      if (!_isTransient(first.statusCode)) return first;
+    } on SessionExpiredException {
+      rethrow;
+    } on SessionRefreshUnavailableException {
+      rethrow;
+    } catch (e) {
+      failure = e;
+    }
+    await Future<void>.delayed(retryDelay);
+    if (!ref.mounted || version != _fetchVersion) {
+      if (first != null) return first;
+      throw failure!;
+    }
+    return _client.get(uri);
+  }
+
+  bool _isTransient(int statusCode) =>
+      statusCode == 502 || statusCode == 503 || statusCode == 504;
 
   Future<int?> addStage(Map<String, dynamic> payload) async {
     state = state.copyWith(
@@ -438,6 +481,7 @@ class DefenseStagesNotifier extends Notifier<DefenseStagesState> {
       historyIntake: payload['capstone_history'] is Map
           ? payload['capstone_history']['selected_intake_id']?.toString() ?? ''
           : state.historyIntake,
+      loadFailed: false,
       counts: payload['counts'] is Map
           ? Map<String, dynamic>.from(payload['counts'])
           : state.counts,

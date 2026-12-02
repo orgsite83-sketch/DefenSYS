@@ -80,4 +80,34 @@ void main() {
       );
     },
   );
+
+  test('admin dashboard asks for the overview view and shares overlapping loads',
+      () async {
+    final requests = <http.Request>[];
+    setApiHttpClientForTesting(
+      MockClient((request) async {
+        requests.add(request);
+        return http.Response(
+          jsonEncode({
+            'overview': {'semester_id': 1},
+          }),
+          200,
+        );
+      }),
+    );
+    final container = ProviderContainer(overrides: authTestOverrides());
+    addTearDown(container.dispose);
+    final dashboard = container.read(dashboardProvider('admin').notifier);
+    await Future.wait([
+      dashboard.fetchDashboardData(),
+      dashboard.fetchDashboardData(silent: true),
+    ]);
+    expect(requests, hasLength(1));
+    expect(requests.single.url.path, endsWith('/dashboards/admin/'));
+    expect(requests.single.url.queryParameters['view'], 'overview');
+    expect(
+      container.read(dashboardProvider('admin')).data?['overview'],
+      isNotNull,
+    );
+  });
 }

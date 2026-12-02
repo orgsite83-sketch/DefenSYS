@@ -47,6 +47,9 @@ def verify(origin, expected_release=None):
     if expected_release and release_id != expected_release:
         raise ValueError(f'Expected {expected_release}, but the server advertises {release_id}.')
     index = startup('/index.html', 'text/html').decode('utf-8')
+    if "searchParams.set('startup'," not in index and 'startup.js' in index:
+        # The CSP hardening moved the inline startup script into startup.js.
+        index += fetch(origin, '/startup.js')[0].decode('utf-8')
     if "searchParams.set('startup'," not in index:
         raise ValueError('The deployed index cannot bypass the cached legacy bootstrap.')
     worker = startup('/flutter_service_worker.js', 'javascript').decode('utf-8')

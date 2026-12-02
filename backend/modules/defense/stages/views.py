@@ -58,13 +58,18 @@ def ordered_stages(include_inactive=True, *, semester=None, all_terms=False):
 
 def stage_list_payload(semester=None, *, request=None):
     from .context import setup_stage_ids
+    from .facts import StageFacts
 
     if not semester:
         semester = resolve_semester()
     ordered = ordered_stages(all_terms=True)
     ids = setup_stage_ids(semester)
-    serialized = list(DefenseStageSerializer(ordered, many=True,
-        context={'ordered_stages': ordered, 'semester': semester}).data)
+    # Only this term's stages are serialized; previous-stage links still follow
+    # the full ordering, and per-stage facts are loaded once for the whole set.
+    in_term = [stage for stage in ordered if stage.pk in ids]
+    serialized = list(DefenseStageSerializer(in_term, many=True,
+        context={'ordered_stages': ordered, 'semester': semester,
+                 'stage_facts': StageFacts(in_term, semester)}).data)
     stages = [{**stage, 'semester_id': semester.pk if semester else None,
         'history_read_only': bool(semester and not semester.is_active)}
         for stage in serialized if stage['id'] in ids]
@@ -154,7 +159,8 @@ def stage_list_payload(semester=None, *, request=None):
             group['stages'] = [{**s, 'semester_id': term.pk,
                 'history_read_only': group['read_only']}
                 for s in DefenseStageSerializer(group_stages, many=True,
-                    context={'semester': term, 'ordered_stages': group_stages}).data]
+                    context={'semester': term, 'ordered_stages': group_stages,
+                             'stage_facts': StageFacts(group_stages, term)}).data]
         if groups or historical:
             stages = [stage for group in groups for stage in group['stages']]
     # Operational consumers (for example Evaluation & Grades) must not offer

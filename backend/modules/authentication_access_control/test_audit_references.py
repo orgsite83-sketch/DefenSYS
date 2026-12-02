@@ -102,7 +102,7 @@ class AuditReferenceTests(APITestCase):
         self.assertIn('Maria Santos', SystemAuditLogSerializer(guest).data['display_new_values']['evaluator_id'])
 
     def test_grading_settings_target_includes_stage_and_academic_period(self):
-        config = StageGradingConfig.objects.create(defense_stage=self.stage, semester=self.semester)
+        config, _ = StageGradingConfig.objects.get_or_create(defense_stage=self.stage, semester=self.semester)
         log = self.capture(target=config, category='grade_center', action='grading.settings_update',
                            new_values={'panel_weight': 50})
         row = SystemAuditLogSerializer(log).data

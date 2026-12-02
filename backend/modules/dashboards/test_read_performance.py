@@ -60,6 +60,26 @@ class DashboardReadPerformanceTests(APITestCase):
               f'{cohort_queries} queries, {elapsed:.3f}s (one team: {one_queries} queries)')
         self.assertLessEqual(cohort_queries, one_queries + 2)
 
+    def test_overview_view_matches_full_payload_with_fewer_queries(self):
+        self.add_teams(8)
+        full, full_queries, _ = self.dashboard()
+        self.client.force_authenticate(self.admin)
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get('/api/dashboards/admin/?view=overview')
+        self.assertEqual(response.status_code, 200)
+        compact = response.data
+        for key in ('overview', 'recent_activity', 'active_semester'):
+            expected = full[key]
+            actual = compact[key]
+            if key == 'overview':
+                expected = {k: v for k, v in expected.items() if k != 'generated_at'}
+                actual = {k: v for k, v in actual.items() if k != 'generated_at'}
+            self.assertEqual(actual, expected)
+        for legacy in ('stats', 'team_pipeline', 'upcoming_defenses_list', 'alerts'):
+            self.assertNotIn(legacy, compact)
+        print(f'Admin overview view, 8 teams: {len(queries)} queries (full payload: {full_queries})')
+        self.assertLess(len(queries), full_queries)
+
 
 class CohortReadPerformanceTests(APITestCase):
     @classmethod

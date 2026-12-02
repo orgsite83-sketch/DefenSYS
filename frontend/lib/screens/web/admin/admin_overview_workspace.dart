@@ -47,6 +47,53 @@ class _AdminOverviewWorkspaceState
       : ref.watch(adminOverviewScopeProvider) == 'pit'
       ? 'pit'
       : 'capstone';
+
+  /// One header for every overview card, so titles share a size and baseline.
+  Widget cardHeader(String title, {Widget? count, Widget? trailing}) =>
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        title,
+                        style: DefensysTokens.sectionTitle.copyWith(
+                          color: DefensysTokens.textPrimaryOf(context),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (count != null) ...[const SizedBox(width: 8), count],
+                ],
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 12), trailing],
+          ],
+        ),
+      );
+
+  TextStyle get linkStyle => DefensysTokens.caption.copyWith(
+    color: DefensysTokens.maroonTextOf(context),
+    fontWeight: FontWeight.w500,
+  );
+
+  /// One maroon caption-size action used by every card.
+  Widget actionLink(String label, VoidCallback onPressed) => ShadButton.link(
+    height: 32,
+    padding: EdgeInsets.zero,
+    gap: 4,
+    foregroundColor: DefensysTokens.maroonTextOf(context),
+    hoverForegroundColor: DefensysTokens.maroonTextOf(context),
+    onPressed: onPressed,
+    trailing: const Icon(Icons.arrow_forward_rounded, size: 13),
+    child: Text(label, style: linkStyle),
+  );
+
   Widget panel(String title, Widget child, {Widget? trailing, Key? key}) =>
       Container(
         key: key,
@@ -58,19 +105,7 @@ class _AdminOverviewWorkspaceState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: DefensysTokens.sectionTitle.copyWith(
-                      color: DefensysTokens.textPrimaryOf(context),
-                    ),
-                  ),
-                ),
-                if (trailing != null) ...[const SizedBox(width: 12), trailing],
-              ],
-            ),
+            cardHeader(title, trailing: trailing),
             const SizedBox(height: 12),
             child,
           ],
@@ -141,59 +176,107 @@ class _AdminOverviewWorkspaceState
       key: ValueKey('overview-attention-item-${item['id']}'),
       width: double.infinity,
       height: 0,
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       hoverBackgroundColor: DefensysTokens.surfaceHigherOf(context),
       pressedBackgroundColor: DefensysTokens.surfaceHigherOf(context),
       onPressed: () => widget.onAction(item),
       child: Expanded(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: DefensysTokens.body.copyWith(
-                color: DefensysTokens.textPrimaryOf(context),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            // Enrollment is already named in the title. Preserve context for
-            // independent, unscoped approvals and other administrative work.
-            if (item['scope'] == null &&
-                item['category_label'] != null &&
-                item['id'] != 'no_active_period' &&
-                !enrollmentReminder) ...[
-              const SizedBox(height: 3),
-              secondary(item['category_label'].toString()),
-            ],
-            if (teamAssignment) ...[
-              const SizedBox(height: 3),
-              secondary(
-                [
-                  if (item['year_level'] != null) item['year_level'].toString(),
-                  'Capstone',
-                ].join(' · '),
-              ),
-            ] else if (item['description'] != null) ...[
-              const SizedBox(height: 3),
-              secondary(item['description'].toString()),
-            ],
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Text(
-                item['button_label']?.toString() ?? 'Review',
-                style: DefensysTokens.caption.copyWith(
-                  color: DefensysTokens.maroonTextOf(context),
-                  fontWeight: FontWeight.w500,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Keep the action beside the text while there is room for both.
+            final inline =
+                constraints.maxWidth /
+                    MediaQuery.textScalerOf(context).scale(1) >=
+                360;
+            final action = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  item['button_label']?.toString() ?? 'Review',
+                  style: linkStyle,
                 ),
-              ),
-            ),
-          ],
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 13,
+                  color: DefensysTokens.maroonTextOf(context),
+                ),
+              ],
+            );
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, right: 12),
+                  child: Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: severityColor(item['severity']?.toString()),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: DefensysTokens.body.copyWith(
+                          color: DefensysTokens.textPrimaryOf(context),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      // Enrollment is already named in the title. Preserve
+                      // context for independent, unscoped approvals and other
+                      // administrative work.
+                      if (item['scope'] == null &&
+                          item['category_label'] != null &&
+                          item['id'] != 'no_active_period' &&
+                          !enrollmentReminder) ...[
+                        const SizedBox(height: 3),
+                        secondary(item['category_label'].toString()),
+                      ],
+                      if (teamAssignment) ...[
+                        const SizedBox(height: 3),
+                        secondary(
+                          [
+                            if (item['year_level'] != null)
+                              item['year_level'].toString(),
+                            'Capstone',
+                          ].join(' · '),
+                        ),
+                      ] else if (item['description'] != null) ...[
+                        const SizedBox(height: 3),
+                        secondary(item['description'].toString()),
+                      ],
+                      if (!inline) ...[const SizedBox(height: 8), action],
+                    ],
+                  ),
+                ),
+                if (inline) ...[
+                  const SizedBox(width: 12),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: action,
+                  ),
+                ],
+              ],
+            );
+          },
         ),
       ),
     );
   }
+
+  /// Danger and warning keep their meaning; other actions use the brand colour.
+  Color severityColor(String? severity) => switch (severity) {
+    'danger' => DefensysTokens.danger,
+    'warning' => DefensysTokens.warning,
+    _ => DefensysTokens.maroonOf(context),
+  };
 
   Widget attention(
     List<Map<String, dynamic>> items, {
@@ -209,7 +292,7 @@ class _AdminOverviewWorkspaceState
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
+          padding: const EdgeInsets.fromLTRB(20, 20, 14, 8),
           child: Row(
             children: [
               Expanded(
@@ -220,9 +303,8 @@ class _AdminOverviewWorkspaceState
                       Flexible(
                         child: Text(
                           'Needs your attention',
-                          style: DefensysTokens.body.copyWith(
+                          style: DefensysTokens.sectionTitle.copyWith(
                             color: DefensysTokens.textPrimaryOf(context),
-                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -278,7 +360,10 @@ class _AdminOverviewWorkspaceState
                     hoverForegroundColor: DefensysTokens.maroonTextOf(context),
                     onPressed: () =>
                         setState(() => attentionVisible = !attentionVisible),
-                    child: Text(attentionVisible ? 'Hide' : 'Show'),
+                    child: Text(
+                      attentionVisible ? 'Hide' : 'Show',
+                      style: linkStyle,
+                    ),
                   ),
                 ),
             ],
@@ -522,6 +607,7 @@ class _AdminOverviewWorkspaceState
     final known = data != null && !widget.loading;
     final ready = totals['ready'];
     final teams = totals['teams'];
+    final scheduled = totals['scheduled_teams'];
     final workflow = (overview['workflow'] as List? ?? [])
         .whereType<Map>()
         .map((value) => Map<String, dynamic>.from(value))
@@ -559,27 +645,17 @@ class _AdminOverviewWorkspaceState
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Team readiness',
-                  style: DefensysTokens.sectionTitle.copyWith(
-                    color: DefensysTokens.textPrimaryOf(context),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              badge(
-                ready == null
-                    ? 'Unavailable'
-                    : ready > 0
-                    ? 'Ready'
-                    : 'Waiting',
-              ),
-            ],
+          cardHeader(
+            'Team readiness',
+            trailing: badge(
+              ready == null
+                  ? 'Unavailable'
+                  : ready > 0
+                  ? 'Ready'
+                  : 'Waiting',
+            ),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -607,41 +683,70 @@ class _AdminOverviewWorkspaceState
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(height: 1, color: DefensysTokens.borderOf(context)),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            children: [
-              readinessFact('Active teams', teams),
-              readinessFact('Scheduled', totals['scheduled_teams']),
-              readinessFact(
-                isPitLead ? 'Need instructor' : 'Need adviser',
-                overview[isPitLead
-                    ? 'missing_instructors'
-                    : 'missing_advisers'],
-                needsAction:
-                    (overview[isPitLead
-                                ? 'missing_instructors'
-                                : 'missing_advisers']
-                            as num? ??
-                        0) >
-                    0,
+          if (teams is num && teams > 0 && scheduled is num) ...[
+            const SizedBox(height: 16),
+            Semantics(
+              label: '$scheduled of $teams teams scheduled',
+              excludeSemantics: true,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(DefensysTokens.radiusPill),
+                child: LinearProgressIndicator(
+                  value: (scheduled / teams).clamp(0.0, 1.0).toDouble(),
+                  minHeight: 6,
+                  backgroundColor: DefensysTokens.surfaceHigherOf(context),
+                  color: DefensysTokens.maroonOf(context),
+                ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                secondary('Scheduled'),
+                Text(
+                  '$scheduled of $teams teams',
+                  style: DefensysTokens.caption.copyWith(
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: DefensysTokens.textPrimaryOf(context),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (ready == null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
               child: secondary('Open readiness to check current requirements.'),
             ),
-          ShadButton.link(
-            padding: EdgeInsets.zero,
-            foregroundColor: DefensysTokens.maroonTextOf(context),
-            hoverForegroundColor: DefensysTokens.maroonTextOf(context),
-            onPressed: () => open('defenseBoardReadiness'),
-            child: const Text('View readiness'),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                readinessFact(
+                  isPitLead ? 'Need instructor' : 'Need adviser',
+                  overview[isPitLead
+                      ? 'missing_instructors'
+                      : 'missing_advisers'],
+                  needsAction:
+                      (overview[isPitLead
+                                  ? 'missing_instructors'
+                                  : 'missing_advisers']
+                              as num? ??
+                          0) >
+                      0,
+                ),
+                actionLink(
+                  'View readiness',
+                  () => open('defenseBoardReadiness'),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -652,20 +757,12 @@ class _AdminOverviewWorkspaceState
         workspace: isPitLead ? 'faculty' : 'admin',
         refreshToken: data,
         padding: EdgeInsets.zero,
+        description: '',
       ),
       key: const ValueKey('overview-defense-schedule'),
-      trailing: ShadButton.link(
-        padding: EdgeInsets.zero,
-        foregroundColor: DefensysTokens.maroonTextOf(context),
-        hoverForegroundColor: DefensysTokens.maroonTextOf(context),
-        onPressed: () => open('defenseBoardSchedules'),
-        child: Text(
-          'Open schedule',
-          style: DefensysTokens.caption.copyWith(
-            color: DefensysTokens.maroonTextOf(context),
-            fontWeight: FontWeight.w500,
-          ),
-        ),
+      trailing: actionLink(
+        'Open schedule',
+        () => open('defenseBoardSchedules'),
       ),
     );
     return DefensysShadcnScope(

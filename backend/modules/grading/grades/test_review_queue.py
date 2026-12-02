@@ -60,7 +60,7 @@ class GradeReviewQueueTests(APITestCase):
 
         dashboard = self.client.get('/api/dashboards/admin/').data
         ready_item = next(item for item in dashboard['action_items'] if item['id'] == 'unscheduled_ready_teams')
-        self.assertIn('1 Capstone Team Ready for Defense', ready_item['title'])
+        self.assertIn('1 Capstone Team Ready to Schedule', ready_item['title'])
         # Explicit sync may retain/recreate placeholders; they must stay out of review.
         sync = self.client.post('/api/grading/grades/sync/', {}, format='json')
         self.assertEqual(sync.status_code, 200, sync.data)

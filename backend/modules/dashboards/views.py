@@ -945,54 +945,61 @@ class AdminDashboardView(APIView):
     permission_classes = [IsAuthenticated, IsAdminRole]
 
     def get(self, request):
-        student_count = User.objects.filter(role='student').count()
-        faculty_count = User.objects.filter(role__in=['faculty', 'admin']).count()
-        team_count = StudentTeam.objects.count()
-        published_rubric_count = Rubric.objects.filter(status=Rubric.STATUS_PUBLISHED).count()
-        upcoming_defense_count = DefenseSchedule.objects.filter(status=DefenseSchedule.STATUS_SCHEDULED).count()
-        published_grade_count = TeamGrade.objects.filter(
-            scope=TeamGrade.SCOPE_CAPSTONE,
-            status=TeamGrade.STATUS_PUBLISHED,
-        ).count()
-        pending_grade_count = grade_review_queryset(TeamGrade.objects.filter(
-            scope=TeamGrade.SCOPE_CAPSTONE,
-        )).exclude(status=TeamGrade.STATUS_PUBLISHED).count()
-        submitted_deliverable_count = DeliverableSubmission.objects.count()
-        archive_file_count = visible_archive_entries_count()
-        restricted_archive_file_count = restricted_archive_entries_count()
-        repository_file_count = repository_entries_count()
-        pending_repository_file_count = repository_pending_count()
-        approved_repository_file_count = repository_approved_count()
-        analytics_entry_count = analytics_entries_count()
-        analytics_year_count = analytics_academic_year_count()
-        analytics_top_technology = analytics_top_tech()
+        # ?view=overview serves the Overview page only: it skips the legacy
+        # counters, pipeline, upcoming list and stage checks it never reads.
+        compact = request.query_params.get('view') == 'overview'
         active_sem = active_semester()
         active_label = _active_semester_label(active_sem)
         period_configured = active_label != 'Not configured'
+        pending_grade_count = 0
+        if not compact:
+            student_count = User.objects.filter(role='student').count()
+            faculty_count = User.objects.filter(role__in=['faculty', 'admin']).count()
+            team_count = StudentTeam.objects.count()
+            published_rubric_count = Rubric.objects.filter(status=Rubric.STATUS_PUBLISHED).count()
+            upcoming_defense_count = DefenseSchedule.objects.filter(status=DefenseSchedule.STATUS_SCHEDULED).count()
+            published_grade_count = TeamGrade.objects.filter(
+                scope=TeamGrade.SCOPE_CAPSTONE,
+                status=TeamGrade.STATUS_PUBLISHED,
+            ).count()
+            pending_grade_count = grade_review_queryset(TeamGrade.objects.filter(
+                scope=TeamGrade.SCOPE_CAPSTONE,
+            )).exclude(status=TeamGrade.STATUS_PUBLISHED).count()
+            submitted_deliverable_count = DeliverableSubmission.objects.count()
+            archive_file_count = visible_archive_entries_count()
+            restricted_archive_file_count = restricted_archive_entries_count()
+            repository_file_count = repository_entries_count()
+            pending_repository_file_count = repository_pending_count()
+            approved_repository_file_count = repository_approved_count()
+            analytics_entry_count = analytics_entries_count()
+            analytics_year_count = analytics_academic_year_count()
+            analytics_top_technology = analytics_top_tech()
 
-        # Upcoming scheduled defenses (next 5)
-        upcoming_schedules = (
-            DefenseSchedule.objects.filter(status=DefenseSchedule.STATUS_SCHEDULED)
-            .select_related('team', 'defense_stage', 'semester', 'documenter')
-            .prefetch_related('panelists')
-            .order_by('scheduled_date', 'start_time')[:5]
-        )
-        upcoming_defenses_list = [
-            {
-                'id': s.id,
-                'team_name': s.team.name if s.team else 'Unknown Team',
-                'project_title': s.team.project_title if s.team else '',
-                'stage_label': s.stage_label,
-                'scope': s.scope,
-                'date': s.scheduled_date.isoformat() if s.scheduled_date else '',
-                'start_time': s.start_time.strftime('%I:%M %p') if s.start_time else '',
-                'slot_duration': s.slot_duration,
-                'room': s.room,
-                'panelist_count': s.panelists.count(),
-                'has_documenter': bool(s.documenter),
-            }
-            for s in upcoming_schedules
-        ]
+        upcoming_defenses_list = []
+        if not compact:
+            # Upcoming scheduled defenses (next 5)
+            upcoming_schedules = (
+                DefenseSchedule.objects.filter(status=DefenseSchedule.STATUS_SCHEDULED)
+                .select_related('team', 'defense_stage', 'semester', 'documenter')
+                .prefetch_related('panelists')
+                .order_by('scheduled_date', 'start_time')[:5]
+            )
+            upcoming_defenses_list = [
+                {
+                    'id': s.id,
+                    'team_name': s.team.name if s.team else 'Unknown Team',
+                    'project_title': s.team.project_title if s.team else '',
+                    'stage_label': s.stage_label,
+                    'scope': s.scope,
+                    'date': s.scheduled_date.isoformat() if s.scheduled_date else '',
+                    'start_time': s.start_time.strftime('%I:%M %p') if s.start_time else '',
+                    'slot_duration': s.slot_duration,
+                    'room': s.room,
+                    'panelist_count': s.panelists.count(),
+                    'has_documenter': bool(s.documenter),
+                }
+                for s in upcoming_schedules
+            ]
 
         # Stage readiness & pipeline distribution
         active_stage_prefetch = [
@@ -1040,15 +1047,16 @@ class AdminDashboardView(APIView):
         # Without a roster, retain setup prompts for the initial configuration.
         stage_count = len(active_stages)
         stage_distribution = []
-        for stage in active_stages:
-            count = schedulable_teams.filter(
-                Q(current_defense_stage=stage.label) | Q(ready_for_stage=stage.label)
-            ).count()
-            stage_distribution.append({
-                'label': stage.label,
-                'code': stage.code,
-                'count': count,
+        if not compact and active_stages:
+            # One aggregate replaces a COUNT per active stage.
+            stage_counts = schedulable_teams.aggregate(**{
+                f'stage_{index}': Count('pk', filter=Q(current_defense_stage=stage.label) | Q(ready_for_stage=stage.label))
+                for index, stage in enumerate(active_stages)
             })
+            stage_distribution = [
+                {'label': stage.label, 'code': stage.code, 'count': stage_counts[f'stage_{index}']}
+                for index, stage in enumerate(active_stages)
+            ]
 
         from defense.redemo.planning import ready_team_ids as ready_redemo_team_ids
         ready_capstone_ids = {
@@ -1057,27 +1065,30 @@ class AdminDashboardView(APIView):
         }
         ready_capstone_ids.update(ready_redemo_team_ids(schedulable_teams, active_stages))
         ready_capstone_count = len(ready_capstone_ids)
-        teams_with_adviser = capstone_teams.filter(adviser__isnull=False).count()
-        teams_without_adviser = capstone_teams.filter(adviser__isnull=True).count()
-        capstone_teams_count = capstone_teams.count()
-        pit_teams_count = StudentTeam.objects.filter(level__icontains='PIT').count()
+        teams_without_adviser = 0
+        team_pipeline = None
+        if not compact:
+            teams_with_adviser = capstone_teams.filter(adviser__isnull=False).count()
+            teams_without_adviser = capstone_teams.filter(adviser__isnull=True).count()
+            capstone_teams_count = capstone_teams.count()
+            pit_teams_count = StudentTeam.objects.filter(level__icontains='PIT').count()
 
-        team_pipeline = {
-            'total_teams': team_count,
-            'ready_for_defense': ready_capstone_count,
-            'teams_with_adviser': teams_with_adviser,
-            'teams_without_adviser': teams_without_adviser,
-            'capstone_teams': capstone_teams_count,
-            'pit_teams': pit_teams_count,
-            'stage_distribution': stage_distribution,
-        }
+            team_pipeline = {
+                'total_teams': team_count,
+                'ready_for_defense': ready_capstone_count,
+                'teams_with_adviser': teams_with_adviser,
+                'teams_without_adviser': teams_without_adviser,
+                'capstone_teams': capstone_teams_count,
+                'pit_teams': pit_teams_count,
+                'stage_distribution': stage_distribution,
+            }
 
         # Check stage configurations (rubrics and pre-defense deliverables)
         stages_missing_rubrics = []
         stages_missing_deliverables = []
         draft_rubric_count = 0
 
-        if period_configured and active_sem is not None:
+        if not compact and period_configured and active_sem is not None:
             for stage in active_stages:
                 cfg = stage.active_configs[0] if getattr(stage, 'active_configs', None) else None
                 if cfg and cfg.is_officially_complete:
@@ -1248,6 +1259,14 @@ class AdminDashboardView(APIView):
 
         from .overview import admin_overview
         overview = admin_overview(active_sem, setup_stages, action_items, ready_capstone_count)
+
+        if compact:
+            return Response({
+                'overview': overview,
+                'action_items': action_items,
+                'recent_activity': recent_activity,
+                'active_semester': active_label,
+            })
 
         return Response({
             'overview': overview,

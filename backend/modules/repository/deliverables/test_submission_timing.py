@@ -1,4 +1,5 @@
 """Pre-defense acceptance, scheduling guards and reusable document fixtures."""
+from grading.grades.release_helpers import release_pending_outcome
 from datetime import time, timedelta
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -56,6 +57,7 @@ class SubmissionTimingTests(APITestCase):
         self.date = timezone.localdate(self.now) + timedelta(days=5)
 
     def upload(self, number='DECK', name='pitch.pptx'):
+        release_pending_outcome(self, self.team, self.stage)
         return upsert_submission(self.team, self.stage.label, number, name, '10 B', self.student,
             file=SimpleUploadedFile(name, b'PK\x03\x04 presentation content', content_type='application/octet-stream'))
 

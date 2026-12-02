@@ -30,14 +30,16 @@ class EndorsementPhaseOneTests(APITestCase):
         self.stage.save(update_fields=['concept_config'])
         StageDeliverable.objects.create(defense_stage=self.stage, deliverable_id='CONCEPTS',
             label='Module papers', required=True, file_policy={'mode': 'concepts'})
-        self.project.section.year_level = '3rd Year'
-        self.project.section.save(update_fields=['year_level'])
+        # Capstone sections must match their year level, and teams link to the project by section name.
+        self.project.section.year_level, self.project.section.section = '3rd Year', 'BSIT-3A'
+        self.project.section.save(update_fields=['year_level', 'section'])
         self.project.pit_event_config = None
         self.project.defense_stage = self.stage
         self.project.save(update_fields=['pit_event_config', 'defense_stage'])
         for team, adviser in ((self.team, self.first), (self.module_team, self.other)):
             team.level, team.year_level, team.adviser = '3rd Year Capstone', '3rd Year', adviser
-            team.save(update_fields=['level', 'year_level', 'adviser'])
+            team.section = 'BSIT-3A'  # Capstone teams must use a section matching their year level
+            team.save(update_fields=['level', 'year_level', 'adviser', 'section'])
             team._section_concept_projects = {}
         # Fixture helpers use event.label; use the Capstone context from here onward.
         self.event = self.stage

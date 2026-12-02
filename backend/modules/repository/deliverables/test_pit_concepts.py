@@ -1,4 +1,5 @@
 """PIT concept hearings retain event/year ownership through repeat attempts."""
+from grading.grades.release_helpers import release_pending_outcome
 from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -96,6 +97,7 @@ class PitConceptTests(APITestCase):
         self.assertTrue(self.team.deliverable_submissions.filter(deliverable_id='CONCEPTS').exists())
 
     def prepare(self, *, accepted=True):
+        release_pending_outcome(self, self.team, self.event)
         response = self.titles()
         self.assertEqual(response.status_code, 200, response.data)
         for i in range(1, self.event.concept_config['required_count'] + 1):
@@ -330,7 +332,7 @@ class PitConceptTests(APITestCase):
             base = {'team_id': self.team.pk, 'stage_label': self.event.event_name, 'deliverable_id': 'CONCEPTS'}
             response = self.client.post('/api/repository/deliverables/upload/', {
                 **base, 'slot_key': 'c1:paper', 'file_name': 'wrong.pdf',
-                'file': SimpleUploadedFile('wrong.pdf', b'wrong year'),
+                'file': SimpleUploadedFile('wrong.pdf', b'%PDF-1.4 wrong year'),
             }, format='multipart')
             self.assertIn(response.status_code, (403, 404), response.data)
             response = self.client.post('/api/repository/deliverables/review/', {

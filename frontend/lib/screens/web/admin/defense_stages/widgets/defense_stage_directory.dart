@@ -179,6 +179,8 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
 
   bool get _busy =>
       widget.state.isSaving || widget.state.isLoading || _refreshing || _adding;
+  // Changes wait for a successful reload when the list on screen may be old.
+  bool get _stale => widget.state.hasStaleData;
   Color get _muted => DefensysTokens.textSecondaryOf(context);
   Color get _border => DefensysTokens.borderOf(context);
   Color get _surface => DefensysTokens.surfaceOf(context);
@@ -206,7 +208,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
   }
 
   Future<void> _addStage() async {
-    if (_busy || widget.state.historyScope == 'history') return;
+    if (_busy || _stale || widget.state.historyScope == 'history') return;
     setState(() => _adding = true);
     try {
       await widget.onAdd();
@@ -291,11 +293,21 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
                   if (widget.state.error != null) ...[
                     ShadAlert.destructive(
                       icon: const Icon(LucideIcons.circleAlert, size: 18),
-                      title: const Text('Stage request failed'),
+                      title: Text(
+                        _stale
+                            ? 'Showing the last loaded stages'
+                            : 'Stage request failed',
+                      ),
                       description: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(widget.state.error!),
+                          if (_stale) ...[
+                            const SizedBox(height: 4),
+                            const Text(
+                              'Changes are paused until the list reloads.',
+                            ),
+                          ],
                           const SizedBox(height: 8),
                           ShadButton.outline(
                             size: ShadButtonSize.sm,
@@ -368,7 +380,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
         ),
         if (widget.state.historyScope != 'history')
         ShadButton(
-          enabled: !_busy,
+          enabled: !_busy && !_stale,
           backgroundColor: DefensysTokens.maroonOf(context),
           hoverBackgroundColor: DefensysTokens.maroonDark,
           foregroundColor: Colors.white,
@@ -1103,7 +1115,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
       if (stage['history_read_only'] != true)
       _StageActionsMenu(
         stage: stage,
-        busy: _busy,
+        busy: _busy || _stale,
         canMoveUp:
             index > 0 &&
             !stageSetupLocked(stage) &&

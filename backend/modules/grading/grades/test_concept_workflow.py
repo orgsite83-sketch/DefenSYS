@@ -1,4 +1,5 @@
 from datetime import timedelta
+from grading.grades.release_helpers import release_pending_outcome
 from unittest.mock import patch
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -55,6 +56,7 @@ class ConceptHearingWorkflowTests(APITestCase):
         concepts.bind_schedule(self.capstone_schedule)
 
     def prepare(self, accepted=True):
+        release_pending_outcome(self, self.capstone_team, self.stage)  # a recorded verdict must be released first
         concepts.save_titles(self.capstone_team, self.stage,
             [{'key': f'c{i}', 'title': f'Concept project {i}'} for i in range(1, 4)])
         for i in range(1, 4):

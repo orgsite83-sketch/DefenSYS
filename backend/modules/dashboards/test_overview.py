@@ -4,6 +4,11 @@ from . import test_read_performance as performance
 
 
 class AdminOverviewTests(performance.DashboardReadPerformanceTests):
+    def test_scope_labels_read_as_names_not_shouting(self):
+        from .overview import scope_label
+        self.assertEqual(scope_label('capstone'), 'Capstone')
+        self.assertEqual(scope_label('pit'), 'PIT')
+
     def test_empty_stages_add_one_stage_task_without_rubric_task(self):
         from defense.stages.models import DefenseStage
         DefenseStage.objects.all().delete()

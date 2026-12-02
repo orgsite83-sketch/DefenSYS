@@ -712,6 +712,42 @@ void main() {
     expect(retried, isTrue);
   });
 
+  testWidgets('a failed reload pauses changes while the last list stays visible', (tester) async {
+    var retried = false;
+    await pumpDirectory(
+      tester,
+      state: const DefenseStagesState(
+        stages: stages,
+        error: 'Connection error: Failed to fetch',
+        loadFailed: true,
+      ),
+      refresh: () async => retried = true,
+    );
+    expect(find.text('Showing the last loaded stages'), findsOneWidget);
+    expect(find.text('Changes are paused until the list reloads.'), findsOneWidget);
+    expect(find.text('Concept Proposal'), findsWidgets);
+    ShadButton buttonWith(String label) => tester.widget<ShadButton>(
+        find.ancestor(of: find.text(label), matching: find.byType(ShadButton)).first);
+    expect(buttonWith('Add stage').enabled, isFalse);
+    expect(buttonWith('Try again').enabled, isTrue);
+    expect(buttonWith('Refresh').enabled, isTrue);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(retried, isTrue);
+  });
+
+  testWidgets('a rejected save leaves the current list editable', (tester) async {
+    await pumpDirectory(
+      tester,
+      state: const DefenseStagesState(stages: stages, error: 'Label already used'),
+    );
+    expect(find.text('Stage request failed'), findsOneWidget);
+    expect(find.text('Showing the last loaded stages'), findsNothing);
+    final add = tester.widget<ShadButton>(
+        find.ancestor(of: find.text('Add stage'), matching: find.byType(ShadButton)).first);
+    expect(add.enabled, isTrue);
+  });
+
   testWidgets('render preview of both themes', (tester) async {
     for (final dark in [false, true]) {
       final loader = FontLoader('Inter');

@@ -46,35 +46,15 @@ def context_submissions(context):
         | Q(archive_team_level='', team__level__icontains='Capstone'))
 
 
-@read_memoize
-def grade_configuration_lock(context, semester=None):
-    from defense.scheduler.models import DefenseSchedule, PanelistEvaluationDraft
+COMPLETE_STAGE_REASON = 'This stage is officially complete.'
+SCORES_REASON = 'Configuration is locked because this stage has saved evaluation scores or grade history.'
+DRAFT_REASON = 'Configuration is locked because an evaluator has saved draft scores.'
+HISTORY_REASON = 'This stage has submissions or linked history and cannot be deleted.'
+WEEKLY_REASON = 'This stage has weekly report submissions and cannot be deleted.'
+
+
+def _scored_grades():
     from grading.grades.models import TeamGrade
-    if hasattr(context, 'event_name'):
-        if context.is_officially_complete:
-            return True, 'This PIT event is officially complete.'
-        grades = TeamGrade.all_objects.filter(
-            Q(pit_event_config=context) | Q(pit_event_config__isnull=True,
-                semester=context.semester, scope='pit', team__year_level=context.year_level,
-                stage_label__iexact=context.event_name))
-        schedules = DefenseSchedule.objects.filter(semester=context.semester, scope='pit',
-            team__year_level=context.year_level, event_name__iexact=context.event_name)
-    else:
-        configs = context.grading_configs.all()
-        if semester is not None:
-            configs = configs.filter(semester=semester)
-        # No semester means structural protection across all historical uses.
-        # Explicit semester means only that term's grading weights and rubrics.
-        if configs.filter(is_officially_complete=True).exists():
-            return True, 'This stage is officially complete.'
-        legacy = Q(defense_stage__isnull=True, scope='capstone', stage_label__iexact=context.label)
-        if context.setup_semester_id:
-            legacy &= Q(semester_id=context.setup_semester_id)
-        grades = TeamGrade.all_objects.filter(Q(defense_stage=context) | legacy)
-        schedules = DefenseSchedule.objects.filter(defense_stage=context)
-        if semester is not None:
-            grades = grades.filter(semester=semester)
-            schedules = schedules.filter(semester=semester)
     scored = Q(verdict__gt='') | Q(published_at__isnull=False) | ~Q(status=TeamGrade.STATUS_PENDING)
     for prefix in ('', 'student_grades__', 'attempt_history__'):
         for field in ('panel_score', 'adviser_score', 'peer_score', 'final_grade'):
@@ -83,14 +63,87 @@ def grade_configuration_lock(context, semester=None):
         scored |= Q(**{f'{relation}__isnull': False})
     scored |= Q(panelist_submissions__criterion_scores__isnull=False)
     scored |= Q(panelist_submissions__section_scores__isnull=False)
-    if grades.filter(scored).exists():
-        return True, 'Configuration is locked because this stage has saved evaluation scores or grade history.'
-    drafts = PanelistEvaluationDraft.objects.filter(schedule__in=schedules).values_list('submissions', flat=True)
-    for submissions in drafts:
-        if any(score.get('score') not in (None, '')
+    return scored
+
+
+def _draft_has_scores(submissions):
+    return any(score.get('score') not in (None, '')
                for item in submissions if isinstance(item, dict)
-               for score in [*item.get('criteria_scores', []), *item.get('section_scores', [])] if isinstance(score, dict)):
-            return True, 'Configuration is locked because an evaluator has saved draft scores.'
+               for score in [*item.get('criteria_scores', []), *item.get('section_scores', [])]
+               if isinstance(score, dict))
+
+
+def capstone_grade_locks(stages, semester=None):
+    """Grade-configuration lock for many Capstone stages: {stage_pk: (locked, reason)}.
+
+    No semester means structural protection across all historical uses; an
+    explicit semester means only that term's weights, rubrics and scores. One
+    query per kind of evidence, however many stages are checked. This is the
+    single definition of the rule: grade_configuration_lock delegates here.
+    """
+    from defense.scheduler.models import PanelistEvaluationDraft
+    from defense.stages.models import StageGradingConfig
+    from grading.grades.models import TeamGrade
+    stages = list(stages)
+    results = {stage.pk: (False, None) for stage in stages}
+    if not stages:
+        return results
+    configs = StageGradingConfig.objects.filter(defense_stage__in=stages, is_officially_complete=True)
+    if semester is not None:
+        configs = configs.filter(semester=semester)
+    for stage_id in set(configs.values_list('defense_stage_id', flat=True)):
+        results[stage_id] = (True, COMPLETE_STAGE_REASON)
+    open_stages = [stage for stage in stages if not results[stage.pk][0]]
+    if not open_stages:
+        return results
+    condition = Q()
+    for stage in open_stages:
+        legacy = Q(defense_stage__isnull=True, scope='capstone', stage_label__iexact=stage.label)
+        if stage.setup_semester_id:
+            legacy &= Q(semester_id=stage.setup_semester_id)
+        condition |= Q(defense_stage=stage) | legacy
+    grades = TeamGrade.all_objects.filter(condition)
+    if semester is not None:
+        grades = grades.filter(semester=semester)
+    rows = set(grades.filter(_scored_grades()).order_by().values_list(
+        'defense_stage_id', 'stage_label', 'semester_id').distinct())
+    for stage in open_stages:
+        label = stage.label.casefold()
+        if any(stage_id == stage.pk or (
+                stage_id is None and (row_label or '').casefold() == label
+                and (not stage.setup_semester_id or term_id == stage.setup_semester_id))
+                for stage_id, row_label, term_id in rows):
+            results[stage.pk] = (True, SCORES_REASON)
+    remaining = [stage for stage in open_stages if not results[stage.pk][0]]
+    if remaining:
+        drafts = PanelistEvaluationDraft.objects.filter(schedule__defense_stage__in=remaining)
+        if semester is not None:
+            drafts = drafts.filter(schedule__semester=semester)
+        for stage_id, submissions in drafts.values_list('schedule__defense_stage_id', 'submissions'):
+            if not results[stage_id][0] and _draft_has_scores(submissions):
+                results[stage_id] = (True, DRAFT_REASON)
+    return results
+
+
+@read_memoize
+def grade_configuration_lock(context, semester=None):
+    from defense.scheduler.models import DefenseSchedule, PanelistEvaluationDraft
+    from grading.grades.models import TeamGrade
+    if not hasattr(context, 'event_name'):
+        return capstone_grade_locks([context], semester)[context.pk]
+    if context.is_officially_complete:
+        return True, 'This PIT event is officially complete.'
+    grades = TeamGrade.all_objects.filter(
+        Q(pit_event_config=context) | Q(pit_event_config__isnull=True,
+            semester=context.semester, scope='pit', team__year_level=context.year_level,
+            stage_label__iexact=context.event_name))
+    schedules = DefenseSchedule.objects.filter(semester=context.semester, scope='pit',
+        team__year_level=context.year_level, event_name__iexact=context.event_name)
+    if grades.filter(_scored_grades()).exists():
+        return True, SCORES_REASON
+    drafts = PanelistEvaluationDraft.objects.filter(schedule__in=schedules).values_list('submissions', flat=True)
+    if any(_draft_has_scores(submissions) for submissions in drafts):
+        return True, DRAFT_REASON
     return False, None
 
 
@@ -198,14 +251,50 @@ def sync_shared_requirements(context, definitions):
             hearing.save(update_fields=['shared_requirements_snapshot'])
 
 
+def capstone_history_locks(stages, grade_locks=None):
+    """Deletion/identity protection for many Capstone stages: {stage_pk: (locked, reason)}.
+
+    ``grade_locks`` may carry an existing no-semester ``capstone_grade_locks``
+    result for the same stages, to avoid recomputing it.
+    """
+    from repository.deliverables.models import ConceptRound
+    from repository.section_concepts.models import SectionConceptProject, SharedDeliverableSet
+    stages = list(stages)
+    results = {}
+    for stage in stages:
+        if stage.weekly_reporting.get('enabled'):
+            from .weekly_reporting import period_for
+            period = period_for(stage.weekly_reporting.get('period_id'))
+            if period and period.defense_stage_id == stage.pk and period.reports.exists():
+                results[stage.pk] = (True, WEEKLY_REASON)
+    open_stages = [stage for stage in stages if stage.pk not in results]
+    if grade_locks is None:
+        grade_locks = capstone_grade_locks(open_stages)
+    for stage in open_stages:
+        if grade_locks[stage.pk][0]:
+            results[stage.pk] = grade_locks[stage.pk]
+    open_stages = [stage for stage in open_stages if stage.pk not in results]
+    linked = set()
+    if open_stages:
+        for model in (ConceptRound, SectionConceptProject, SharedDeliverableSet):
+            linked.update(model.objects.filter(defense_stage__in=open_stages)
+                          .order_by().values_list('defense_stage_id', flat=True).distinct())
+    for stage in open_stages:
+        locked = stage.pk in linked or context_submissions(stage).exists()
+        results[stage.pk] = (True, HISTORY_REASON) if locked else (False, None)
+    return results
+
+
 @read_memoize
 def context_history_lock(context):
     """Protect only submissions and history belonging to this context."""
+    if not hasattr(context, 'event_name'):
+        return capstone_history_locks([context])[context.pk]
     if hasattr(context, 'weekly_reporting') and context.weekly_reporting.get('enabled'):
         from .weekly_reporting import period_for
         period = period_for(context.weekly_reporting.get('period_id'))
         if period and period.defense_stage_id == context.pk and period.reports.exists():
-            return True, 'This stage has weekly report submissions and cannot be deleted.'
+            return True, WEEKLY_REASON
     from repository.deliverables.models import ConceptRound
     from repository.section_concepts.models import SectionConceptProject, SharedDeliverableSet
     locked, reason = grade_configuration_lock(context)
@@ -215,7 +304,7 @@ def context_history_lock(context):
     if (context_submissions(context).exists() or ConceptRound.objects.filter(**filters).exists()
             or SectionConceptProject.objects.filter(**filters).exists()
             or SharedDeliverableSet.objects.filter(**filters).exists()):
-        return True, 'This stage has submissions or linked history and cannot be deleted.'
+        return True, HISTORY_REASON
     return False, None
 
 

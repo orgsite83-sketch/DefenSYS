@@ -26,7 +26,12 @@ class _AdminDashboardContentState extends ConsumerState<AdminDashboardContent> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(dashboardProvider('admin').notifier).fetchDashboardData();
+      // The admin shell already loads the dashboard on mount; only fall back
+      // to a load here when that one has not produced data.
+      final state = ref.read(dashboardProvider('admin'));
+      if (state.data == null && !state.isLoading) {
+        ref.read(dashboardProvider('admin').notifier).fetchDashboardData();
+      }
     });
   }
 

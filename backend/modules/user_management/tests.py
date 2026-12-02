@@ -702,7 +702,7 @@ class UserManagementApiTests(APITestCase):
         record = StudentAcademicRecord.objects.get(student__username='2027-0001')
         self.assertEqual(record.semester, semester)
         self.assertEqual(record.year_level, StudentAcademicRecord.SECOND_YEAR)
-        self.assertEqual(record.section, 'BSIT 2A')
+        self.assertEqual(record.section, 'BSIT-2A')
 
     def test_pit_lead_student_import_rejects_faculty_rows(self):
         school_year = SchoolYear.objects.create(label='2028-2029')
@@ -1034,7 +1034,7 @@ class UserManagementApiTests(APITestCase):
             {
                 'faculty_id': instructor.id,
                 'year_level': StudentAcademicRecord.FOURTH_YEAR,
-                'section': 'BSIT 3A',
+                'section': 'BSIT-3A',
             },
             format='json',
         )
@@ -1043,7 +1043,7 @@ class UserManagementApiTests(APITestCase):
         assignment = SectionInstructorAssignment.objects.get(faculty=instructor)
         self.assertEqual(assignment.semester, semester)
         self.assertEqual(assignment.year_level, StudentAcademicRecord.THIRD_YEAR)
-        self.assertEqual(assignment.section, 'BSIT 3A')
+        self.assertEqual(assignment.section, 'BSIT-3A')
 
     def test_admin_cannot_delete_self(self):
         response = self.client.delete(f'/api/users/{self.admin.id}/')

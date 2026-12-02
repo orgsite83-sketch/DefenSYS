@@ -49,6 +49,10 @@ def verify_web(directory):
     if '{{flutter_js}}' in bootstrap or 'entrypointBaseUrl' not in bootstrap or 'assetBase' not in bootstrap:
         raise ValueError('The compiled versioned bootstrap is invalid.')
     index = (directory / 'index.html').read_text(encoding='utf-8')
+    # The CSP hardening moved the inline startup script into startup.js.
+    startup_script = directory / 'startup.js'
+    if startup_script.is_file():
+        index += startup_script.read_text(encoding='utf-8')
     if "searchParams.set('startup'," not in index:
         raise ValueError('The startup document cannot bypass a cached legacy bootstrap.')
     worker = (directory / 'flutter_service_worker.js').read_text(encoding='utf-8')

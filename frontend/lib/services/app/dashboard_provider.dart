@@ -90,7 +90,11 @@ class DashboardNotifier extends Notifier<DashboardState> {
     }
 
     try {
-      final url = '$baseUrl/$role/';
+      // The admin Overview reads only its own payload; the server skips the
+      // legacy counters, pipeline and archive totals for this view.
+      final url = role == 'admin'
+          ? '$baseUrl/$role/?view=overview'
+          : '$baseUrl/$role/';
       final response = await _client.get(Uri.parse(url));
       if (!ref.mounted || revision != _requestRevision) return;
 
