@@ -1,6 +1,7 @@
 """Stage-level grade composition (Panel / Adviser / Peer) per semester."""
 
 from academic_period_management.models import Semester
+from defensys_backend.read_projection import read_memoize
 
 from .models import (
     DEFAULT_ADVISER_WEIGHT,
@@ -25,9 +26,22 @@ def resolve_semester(semester_id=None):
     return Semester.objects.select_related('school_year').filter(is_active=True).first()
 
 
+@read_memoize
+def _existing_stage_grading_config(stage_id, semester_id):
+    return StageGradingConfig.objects.select_related('panel_rubric', 'adviser_rubric', 'peer_rubric').filter(
+        defense_stage_id=stage_id, semester_id=semester_id).first()
+
+
 def get_or_create_stage_grading_config(stage, semester, *, defaults=None):
     if stage is None or semester is None:
         return None
+    from defensys_backend.read_projection import projection_active
+    if projection_active():
+        # Grade lists resolve the same few (stage, term) configs once per row.
+        # A create below is a write, which clears this request's projections.
+        config = _existing_stage_grading_config(stage.pk, getattr(semester, 'pk', semester))
+        if config is not None:
+            return config
     from grading.grades.evaluation_policy import concept_stage, PANEL_ONLY_WEIGHTS
     create_defaults = dict(defaults or default_capstone_weights())
     if concept_stage(stage):

@@ -482,11 +482,15 @@ class DefenseSchedulerApiTests(APITestCase):
             panelist=self.panelist,
         )
         
-        # Verify deleting the schedule via Board endpoint returns 409 Conflict
-        response = self.client.delete(f'/api/defense/board/{schedule.id}/')
+        # Deleting through the board's operations endpoint is refused (409)
+        schedule.refresh_from_db()
+        response = self.client.post('/api/defense/board/operations/', {
+            'action': 'delete', 'anchor_id': schedule.pk, 'reason': 'Remove unused slot',
+            'expected_revisions': {str(schedule.pk): schedule.revision}}, format='json')
         self.assertEqual(response.status_code, 409)
-        self.assertEqual(response.data['code'], 'has_grade_data')
-        self.assertIn('panelist grades already submitted', response.data['detail'])
+        preview = self.client.post('/api/defense/board/operations/', {
+            'action': 'preview_delete', 'anchor_id': schedule.pk}, format='json')
+        self.assertIn('panelist grades already submitted', ' '.join(preview.data['entries'][0]['blockers']))
         
         # Ensure schedule still exists
         self.assertTrue(DefenseSchedule.objects.filter(id=schedule.id).exists())

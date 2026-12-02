@@ -1941,8 +1941,9 @@ def _panelist_request_options(user):
     return [request_payload(item) for item in visible_requests(user)[:100]]
 
 
-def schedule_options_payload(user=None, semester=None, pit_lead_only=None):
-    from authentication_access_control.scopes import is_admin_user, is_pit_lead_only, manageable_teams_for
+def _scheduling_access(user=None, semester=None, pit_lead_only=None):
+    """Who may schedule what. Shared by the scheduler and board operations."""
+    from authentication_access_control.scopes import is_admin_user, is_pit_lead_only
     from student_teams.term_scope import (
         PIT_MODE_AUDIT,
         pit_lead_operating_message,
@@ -1972,6 +1973,47 @@ def schedule_options_payload(user=None, semester=None, pit_lead_only=None):
         allowed_scopes.append(DefenseSchedule.SCOPE_CAPSTONE)
     if can_schedule_pit:
         allowed_scopes.append(DefenseSchedule.SCOPE_PIT)
+    return {
+        'semester': semester, 'pit_lead_only': pit_lead_only, 'admin_user': admin_user,
+        'pit_operating_mode': pit_operating_mode, 'operating_message': operating_message,
+        'can_schedule_capstone': can_schedule_capstone, 'can_schedule_pit': can_schedule_pit,
+        'allowed_scopes': allowed_scopes,
+    }
+
+
+def _people_options(**flags):
+    people = User.objects.filter(role__in=['faculty', 'admin'], is_active=True, **flags)
+    return PanelistOptionSerializer(people.order_by('last_name', 'first_name', 'username'), many=True).data
+
+
+def schedule_operations_options_payload(user=None):
+    """Board operations only pick people. Team eligibility (the costly part of
+    the scheduler payload, several queries per team) is not needed here."""
+    access = _scheduling_access(user)
+    semester = access['semester']
+    return {
+        'allowed_scopes': access['allowed_scopes'],
+        'can_schedule_pit': access['can_schedule_pit'],
+        'can_schedule_capstone': access['can_schedule_capstone'],
+        'active_semester': SemesterSerializer(semester).data if semester else None,
+        'panelists': _people_options(is_panelist=True),
+        'external_evaluators': [evaluator_payload(e) for e in ExternalEvaluator.objects.filter(status=ExternalEvaluator.APPROVED, is_active=True)],
+        'documenters': _people_options(is_documenter=True),
+        'faculty': _people_options(),
+    }
+
+
+def schedule_options_payload(user=None, semester=None, pit_lead_only=None):
+    from authentication_access_control.scopes import manageable_teams_for
+    access = _scheduling_access(user, semester, pit_lead_only)
+    semester = access['semester']
+    pit_lead_only = access['pit_lead_only']
+    admin_user = access['admin_user']
+    pit_operating_mode = access['pit_operating_mode']
+    operating_message = access['operating_message']
+    can_schedule_capstone = access['can_schedule_capstone']
+    can_schedule_pit = access['can_schedule_pit']
+    allowed_scopes = access['allowed_scopes']
 
     from defense.stages.context import stages_for_semester
     stages = stages_for_semester(semester).filter(is_active=True)
@@ -2001,9 +2043,6 @@ def schedule_options_payload(user=None, semester=None, pit_lead_only=None):
                 rubric_filter |= Q(created_by__pit_lead_year=pit_year)
             rubrics = rubrics.filter(rubric_filter)
             peer_rubrics = peer_rubrics.filter(rubric_filter)
-    panelists = User.objects.filter(role__in=['faculty', 'admin'], is_panelist=True, is_active=True).order_by('last_name', 'first_name', 'username')
-    documenters = User.objects.filter(role__in=['faculty', 'admin'], is_documenter=True, is_active=True).order_by('last_name', 'first_name', 'username')
-    faculty = User.objects.filter(role__in=['faculty', 'admin'], is_active=True).order_by('last_name', 'first_name', 'username')
     teams = manageable_teams_for(user) if user else StudentTeam.objects.select_related('semester', 'leader', 'adviser')
     if semester:
         teams = teams.filter(semester=semester)
@@ -2044,10 +2083,10 @@ def schedule_options_payload(user=None, semester=None, pit_lead_only=None):
         'defense_stages': DefenseStageSerializer(stages, many=True, context={'semester': semester}).data,
         'rubrics': RubricSerializer(rubrics, many=True).data,
         'peer_rubrics': RubricSerializer(peer_rubrics, many=True).data,
-        'panelists': PanelistOptionSerializer(panelists, many=True).data,
+        'panelists': _people_options(is_panelist=True),
         'external_evaluators': [evaluator_payload(e) for e in ExternalEvaluator.objects.filter(status=ExternalEvaluator.APPROVED, is_active=True)],
-        'documenters': PanelistOptionSerializer(documenters, many=True).data,
-        'faculty': PanelistOptionSerializer(faculty, many=True).data,
+        'documenters': _people_options(is_documenter=True),
+        'faculty': _people_options(),
         'teams': ScheduleTeamSerializer(teams, many=True).data,
         'pit_events': pit_events_data,
         'scopes': [

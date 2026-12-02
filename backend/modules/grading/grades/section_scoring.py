@@ -5,8 +5,10 @@ import json
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
+from defensys_backend.read_projection import read_memoize
 
 
+@read_memoize(copy=True)
 def section_definitions(rubric):
     if rubric is None or rubric.scale != 'Points-Based (Sections)':
         return []

@@ -87,10 +87,63 @@ class CapstoneWorkspaceTests(APITestCase):
         self.assertEqual([p['read_only'] for p in phases], [True, False])
         self.assertEqual(len(phases[0]['payload']['grades']), 2)
         self.assertEqual(phases[0]['payload']['phase_statistics']['fully_graded_teams'], 1)
-        self.assertEqual(phases[1]['payload']['grades'], [])
-        self.assertEqual(phases[1]['payload']['capstone_stages'], [])
+        # The selected phase is the top-level payload; it is not rebuilt.
+        self.assertEqual(phases[1]['payload'], {
+            'shared_with_top_level': True, 'active_semester': response.data['active_semester'],
+            'selected_semester_id': self.normal.pk, 'year_levels': phases[1]['payload']['year_levels']})
+        self.assertEqual(response.data['grades'], [])
+        self.assertEqual(response.data['capstone_stages'], [])
         self.assertNotIn('capstone_phases', phases[0]['payload'])
+        # Other phases carry summary rows: every field the stage cards read,
+        # without per-evaluator evidence.
+        from grading.grades.serializers import TeamGradeSerializer
+        for row in phases[0]['payload']['grades']:
+            for field in ('id', 'scope', 'stage_label', 'verdict', 'panel_only_evaluation', 'panel_complete',
+                          'adviser_complete', 'peer_eval_complete', 'grading_ready', 'status', 'final_grade'):
+                self.assertIn(field, row)
+            for field in TeamGradeSerializer.SUMMARY_EXCLUDED_FIELDS:
+                self.assertNotIn(field, row)
         self.assertEqual(self.evidence(), before)
+
+    def test_batched_read_lookups_match_the_per_team_queries(self):
+        # With projections off, every batched lookup takes its narrow query.
+        from django.test import override_settings
+        requests = [lambda: self.grades(include_phases='1'), lambda: self.grades(),
+                    lambda: self.grades(phase_semester_id=str(self.intake.pk))]
+        batched = [request().data for request in requests]
+        with override_settings(READ_PROJECTION_CACHE_ENABLED=False):
+            direct = [request().data for request in requests]
+        self.assertEqual(batched, direct)
+        self.client.force_authenticate(self.admin)
+        overview = self.client.get('/api/dashboards/admin/', {'view': 'overview'}).data['overview']
+        with override_settings(READ_PROJECTION_CACHE_ENABLED=False):
+            unbatched = self.client.get('/api/dashboards/admin/', {'view': 'overview'}).data['overview']
+        overview.pop('generated_at'), unbatched.pop('generated_at')
+        self.assertEqual(overview, unbatched)
+
+    def test_batched_continuation_matches_direct_lookup(self):
+        from defensys_backend.read_projection import read_projection
+        from .continuation_sections import continued_contexts
+        from .participation import roster_ids
+        term = Semester.objects.get(pk=self.normal.pk)
+        ids = roster_ids(self.team)
+        flat = lambda contexts: {sid: [(row.pk, source.pk) for row, source in rows] for sid, rows in contexts.items()}
+        direct = flat(continued_contexts(term, ids))
+        self.assertTrue(direct, 'fixture should be a verified continuation')
+        with read_projection():
+            self.assertEqual(flat(continued_contexts(term, ids)), direct)
+            one = {next(iter(ids))}
+            self.assertEqual(flat(continued_contexts(term, one)), {k: v for k, v in direct.items() if k in one})
+            self.assertEqual(continued_contexts(term, {-1}), {})
+
+    def test_phase_summary_rows_match_the_full_rows_of_that_phase(self):
+        full = self.grades(phase_semester_id=str(self.intake.pk)).data['grades']
+        phases = self.grades(include_phases='1').data['capstone_phases']
+        summary = next(p for p in phases if p['semester_id'] == self.intake.pk)['payload']['grades']
+        from grading.grades.serializers import TeamGradeSerializer
+        dropped = set(TeamGradeSerializer.SUMMARY_EXCLUDED_FIELDS)
+        self.assertTrue(full)
+        self.assertEqual(summary, [{k: v for k, v in row.items() if k not in dropped} for row in full])
 
     def test_continuation_has_two_phases_even_without_destination_setup(self):
         before = self.evidence()

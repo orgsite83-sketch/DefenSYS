@@ -1,6 +1,5 @@
 from django.db.models import Q, Case, When, F, CharField
 from django.shortcuts import get_object_or_404
-from rest_framework import status
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 from defensys_backend.read_projection import ReadAPIView as APIView
@@ -10,7 +9,6 @@ from defense.scheduler.models import DefenseSchedule
 from defense.scheduler.progress import DISPLAY_STATUSES
 from defense.scheduler.serializers import (
     DefenseScheduleSerializer,
-    DefenseScheduleStatusSerializer,
     active_semester,
     schedule_queryset,
 )
@@ -268,7 +266,7 @@ class DefenseBoardOperationsView(APIView):
     permission_classes = [CanManageModule]
 
     def get(self, request):
-        from defense.scheduler.serializers import schedule_options_payload
+        from defense.scheduler.serializers import schedule_operations_options_payload
         from defense.scheduler.operations import deletion_preview
         if request.query_params.get('history_for'):
             from rest_framework import serializers
@@ -283,7 +281,7 @@ class DefenseBoardOperationsView(APIView):
             logs = SystemAuditLog.objects.filter(target_type='DefenseSchedule', target_id__in=names,
                 action__in=['schedule.operational_change', 'schedule.material_deadline_extended', 'schedule.late_upload_opened']).select_related('actor')[:100]
             return Response({'history': [{**schedule_change_payload(log), 'schedule_id': int(log.target_id), 'team_name': names[log.target_id]} for log in logs]})
-        payload = schedule_options_payload(user=request.user)
+        payload = schedule_operations_options_payload(user=request.user)
         if request.query_params.get('management') == '1':
             semester = active_semester()
             schedules = manageable_schedules_for(request.user).filter(semester=semester) if semester else DefenseSchedule.objects.none()
@@ -299,30 +297,3 @@ class DefenseBoardOperationsView(APIView):
         serializer.is_valid(raise_exception=True)
         result = execute_operation(request.user, serializer.validated_data, request=request)
         return Response(result)
-
-
-class DefenseBoardDetailView(APIView):
-    permission_classes = [CanManageModule]
-
-    def get_object(self, request, schedule_id):
-        return get_object_or_404(manageable_schedules_for(request.user), pk=schedule_id)
-
-    def patch(self, request, schedule_id):
-        schedule = self.get_object(request, schedule_id)
-        serializer = DefenseScheduleStatusSerializer(
-            data=request.data,
-            context={'schedule': schedule, 'request': request},
-        )
-        serializer.is_valid(raise_exception=True)
-        schedule = serializer.save()
-        schedule = board_queryset_for_user(request.user).get(pk=schedule.pk)
-        return Response({
-            'schedule': DefenseScheduleSerializer(schedule).data,
-            **board_payload(request, workspace='operations'),
-        })
-
-    def delete(self, request, schedule_id):
-        schedule = self.get_object(request, schedule_id)
-        from defense.scheduler.services import delete_schedule
-        delete_schedule(schedule, actor=request.user, request=request)
-        return Response(board_payload(request, workspace='operations'), status=status.HTTP_200_OK)

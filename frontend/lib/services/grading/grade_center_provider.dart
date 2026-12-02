@@ -186,7 +186,11 @@ class GradeCenterState {
     final phaseSemester = Map<String, dynamic>.from(
       payload['active_semester'] as Map? ?? {},
     );
-    final current = activeSemester?['id'] == phaseSemester['id'];
+    // The selected phase's rows live at the top level; other phases carry
+    // summary rows (completion flags and verdicts) for their stage cards.
+    final current =
+        payload['shared_with_top_level'] == true ||
+        activeSemester?['id'] == phaseSemester['id'];
     return copyWith(
       grades: current ? grades : rows('grades'),
       capstoneStages: current ? capstoneStages : rows('capstone_stages'),

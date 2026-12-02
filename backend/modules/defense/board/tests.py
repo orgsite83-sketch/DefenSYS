@@ -373,24 +373,31 @@ class DefenseBoardApiTests(APITestCase):
         self.assertEqual(response.data['counts']['all'], 1)
         self.assertEqual(response.data['schedules'][0]['team_name'], 'Team Circuit')
 
-    def test_board_can_update_status_and_delete_schedule(self):
-        update = self.client.patch(
-            f'/api/defense/board/{self.capstone_schedule.id}/',
-            {'status': DefenseSchedule.STATUS_DONE},
-            format='json',
-        )
+    def test_unguarded_board_detail_endpoint_is_removed(self):
+        # Status changes and deletion require a reason and a revision check,
+        # which only the operations endpoint enforces.
+        self.assertEqual(self.client.patch(f'/api/defense/board/{self.capstone_schedule.id}/',
+            {'status': DefenseSchedule.STATUS_CANCELLED}, format='json').status_code, 404)
+        self.assertEqual(self.client.delete(f'/api/defense/board/{self.capstone_schedule.id}/').status_code, 404)
+
+    def test_operations_delete_removes_empty_schedule_and_protects_completed(self):
+        def delete(schedule):
+            schedule.refresh_from_db()
+            return self.client.post('/api/defense/board/operations/', {
+                'action': 'delete', 'anchor_id': schedule.pk, 'reason': 'Remove unused slot',
+                'expected_revisions': {str(schedule.pk): schedule.revision}}, format='json')
+
         self.pit_schedule.status = DefenseSchedule.STATUS_SCHEDULED
-        self.pit_schedule.scheduled_date = '2099-05-16'
         self.pit_schedule.save()
-        delete = self.client.delete(f'/api/defense/board/{self.pit_schedule.id}/')
+        removed = delete(self.pit_schedule)
         self.capstone_schedule.status = DefenseSchedule.STATUS_DONE
         self.capstone_schedule.save()
-        delete_completed = self.client.delete(f'/api/defense/board/{self.capstone_schedule.id}/')
+        kept = delete(self.capstone_schedule)
 
-        self.assertEqual(update.status_code, 400)
-        self.assertEqual(delete.status_code, 200)
+        self.assertEqual(removed.status_code, 200, removed.data)
         self.assertFalse(DefenseSchedule.objects.filter(pk=self.pit_schedule.id).exists())
-        self.assertEqual(delete_completed.status_code, 409)
+        self.assertEqual(kept.status_code, 409, kept.data)
+        self.assertTrue(DefenseSchedule.objects.filter(pk=self.capstone_schedule.id).exists())
 
     def test_admin_dashboard_reports_phase_ten(self):
         response = self.client.get('/api/dashboards/admin/')

@@ -98,9 +98,7 @@ class FacultyCalendarScopeTests(APITestCase):
             {'history_for': other.pk}).status_code, 404)
         self.assertEqual(self.client.get('/api/defense/board/operations/',
             {'history_for': own.pk}).status_code, 200)
-        self.assertEqual(self.client.patch(f'/api/defense/board/{other.pk}/',
-            {'status': 'done'}, format='json').status_code, 404)
-        self.assertEqual(self.client.delete(f'/api/defense/board/{other.pk}/').status_code, 404)
+        self.assertEqual(self.client.post('/api/defense/board/operations/', {'action': 'update', 'anchor_id': other.pk, 'reason': 'Room change', 'expected_revisions': {str(other.pk): other.revision}, 'changes': {'room': 'Lab 9'}}, format='json').status_code, 403)
         denied = self.client.post('/api/defense/board/operations/', {
             'action': 'preview_update', 'anchor_id': other.pk,
             'changes': {'room': 'Other Room'},

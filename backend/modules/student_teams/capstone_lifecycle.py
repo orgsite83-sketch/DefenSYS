@@ -49,27 +49,51 @@ def configured_requirements(semester=None):
             for stage in stages_for_semester(semester).filter(is_active=True)]
 
 
+USED_GRADE_EVIDENCE = (Q(status='published') | ~Q(verdict='') | Q(schedule__isnull=False)
+                       | Q(panel_score__isnull=False))
+
+
+def used_stage_ids(team):
+    """Stages with progress or grade evidence for the team's project version.
+
+    Uses _overview_stage_progress/_overview_used_grades when a list view
+    prefetched them, instead of two queries per team.
+    """
+    progress = getattr(team, '_overview_stage_progress', None)
+    grades = getattr(team, '_overview_used_grades', None)
+    if progress is not None and grades is not None:
+        return ({row.defense_stage_id for row in progress if row.project_version == team.project_version}
+                | {row.defense_stage_id for row in grades if row.project_version == team.project_version})
+    used = set(TeamStageProgress.all_objects.filter(team=team, project_version=team.project_version)
+               .exclude(status=TeamStageProgress.STATUS_LOCKED).values_list('defense_stage_id', flat=True))
+    from grading.grades.models import TeamGrade
+    used.update(TeamGrade.all_objects.filter(team=team, project_version=team.project_version).filter(
+        USED_GRADE_EVIDENCE).values_list('defense_stage_id', flat=True))
+    return used
+
+
 @read_memoize(copy=True)
 def requirements_for(team):
     """Freeze historical requirements; reconcile unstarted stages of open projects."""
     recorded = getattr(team, '_recorded_term', None)
     if recorded:
         return recorded.requirements
-    if getattr(team, '_overview_term_participations', None) == []:
+    prefetched = getattr(team, '_overview_term_participations', None)
+    if prefetched == []:
         return configured_requirements(team.semester)
-    participation = team.term_participations.filter(project_version=team.project_version).order_by('-semester__school_year__label', '-id').first()
+    if prefetched is not None:
+        # Same row as the ordered query below: latest school year, then newest id.
+        participation = max((p for p in prefetched if p.project_version == team.project_version),
+                            key=lambda p: (p.semester.school_year.label, p.pk), default=None)
+    else:
+        participation = team.term_participations.filter(project_version=team.project_version).order_by('-semester__school_year__label', '-id').first()
     captured = participation.requirements if participation else []
     if captured and participation.closed_at:
         return captured
     current = configured_requirements(team.semester)
     if not captured:
         return current
-    used = set(TeamStageProgress.all_objects.filter(team=team, project_version=team.project_version)
-               .exclude(status=TeamStageProgress.STATUS_LOCKED).values_list('defense_stage_id', flat=True))
-    from grading.grades.models import TeamGrade
-    used.update(TeamGrade.all_objects.filter(team=team, project_version=team.project_version).filter(
-        Q(status='published') | ~Q(verdict='') | Q(schedule__isnull=False) | Q(panel_score__isnull=False)
-    ).values_list('defense_stage_id', flat=True))
+    used = used_stage_ids(team)
     by_id = {item['id']: item for item in current}
     result = [item if item['id'] in used else by_id.get(item['id'], item) for item in captured
               if item['id'] in used or item['id'] in by_id]
@@ -412,8 +436,39 @@ def filter_recorded_team_field(queryset, semester, field, value, *, lookup='exac
         (Q(**{f'{field}__{lookup}': value}) & ~Q(pk__in=rows.values('team_id'))))
 
 
+@read_memoize
+def _closed_rows_by_team():
+    rows = {}
+    for row in TeamTermParticipation.objects.filter(closed_at__isnull=False).select_related(
+            'semester__school_year'):
+        rows.setdefault(row.team_id, []).append(row)
+    return rows
+
+
+def closed_term_rows(team_id):
+    """Closed participation rows of a team in model order, or None outside a GET.
+
+    Closed rows are durable history and few per team. During a GET one query
+    serves every team on the page; callers fall back to their own query when
+    this returns None.
+    """
+    from defensys_backend.read_projection import projection_active
+    if not projection_active():
+        return None
+    return _closed_rows_by_team().get(team_id, [])
+
+
+def closed_term_row(team_id, semester_id):
+    """The closed participation row of a team's term ((team, semester) is unique)."""
+    rows = closed_term_rows(team_id)
+    if rows is not None:
+        return next((row for row in rows if row.semester_id == semester_id), None)
+    return TeamTermParticipation.objects.filter(team_id=team_id, semester_id=semester_id,
+        closed_at__isnull=False).first()
+
+
 def recorded_team(team, semester):
-    row = team.term_participations.filter(semester=semester, closed_at__isnull=False).first()
+    row = closed_term_row(team.pk, getattr(semester, 'pk', semester)) if semester is not None else None
     if not row:
         return team
     source = copy(team)

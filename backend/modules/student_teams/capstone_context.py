@@ -35,14 +35,24 @@ def inherited_stage_ids(team):
     # Initial teams must not issue three history queries per Overview row.
     if getattr(team, '_overview_term_participations', None) == []:
         return []
-    row = team.term_participations.filter(semester=team.semester).first()
+    from .capstone_lifecycle import closed_term_rows
+    closed = closed_term_rows(team.pk)
+    prefetched = getattr(team, '_overview_term_participations', None)
+    # (team, semester) is unique: a matching prefetched or closed row is the row.
+    if prefetched is not None:
+        row = next((r for r in prefetched if r.semester_id == team.semester_id), None)
+    else:
+        row = next((r for r in closed or [] if r.semester_id == team.semester_id), None) or \
+            team.term_participations.filter(semester=team.semester).first()
     if row and 'inherited_stage_ids' in row.snapshot:
         return row.snapshot['inherited_stage_ids']
     # Compatibility for already-migrated teams. Use recorded source evidence,
     # never the new semester's empty grading-config placeholders.
     ids = set()
-    for source in team.term_participations.filter(project_version=team.project_version,
-            closed_at__isnull=False).select_related('semester__school_year'):
+    sources = ([source for source in closed if source.project_version == team.project_version]
+               if closed is not None else team.term_participations.filter(project_version=team.project_version,
+                   closed_at__isnull=False).select_related('semester__school_year'))
+    for source in sources:
         if term_key(source.semester) >= term_key(team.semester):
             continue
         evidenced = set(TeamStageProgress.all_objects.filter(team=team,

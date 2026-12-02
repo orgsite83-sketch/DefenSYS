@@ -94,6 +94,42 @@ void main() {
     },
   );
 
+  test('selected phase marked shared reads the top-level grades and settings', () {
+    const state = GradeCenterState(
+      activeSemester: {'id': 14},
+      groupSettings: {
+        'capstone|Project': {'is_officially_complete': true},
+      },
+      grades: [
+        {'id': 99, 'panel_complete': true},
+      ],
+      capstoneStages: [
+        {'id': 35},
+      ],
+      phaseStatistics: {'total_teams': 1},
+    );
+    // The server no longer repeats the selected phase inside capstone_phases.
+    const shared = {
+      'semester_id': 14,
+      'read_only': false,
+      'payload': {
+        'shared_with_top_level': true,
+        'active_semester': {'id': 14},
+        'selected_semester_id': 14,
+        'year_levels': ['4th Year'],
+      },
+    };
+    final phase = state.forPhase(shared);
+    expect(phase.grades.single['id'], 99);
+    expect(phase.capstoneStages.single['id'], 35);
+    expect(phase.phaseStatistics['total_teams'], 1);
+    expect(
+      phase.groupSettings['capstone|Project']?['is_officially_complete'],
+      isTrue,
+    );
+    expect(phase.capstoneWorkspace['phase_semester_id'], 14);
+  });
+
   test(
     'adviser stage selection retains the stable term and stage key on refresh',
     () async {

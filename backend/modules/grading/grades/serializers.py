@@ -8,9 +8,9 @@ from defensys_backend.read_projection import read_memoize
 
 @read_memoize
 def _closed_grade_term(team_id, semester_id, project_version):
-    from student_teams.models import TeamTermParticipation
-    return TeamTermParticipation.objects.filter(team_id=team_id, semester_id=semester_id,
-        project_version=project_version, closed_at__isnull=False).first()
+    from student_teams.capstone_lifecycle import closed_term_row
+    row = closed_term_row(team_id, semester_id)
+    return row if row and row.project_version == project_version else None
 
 
 class GradeAttemptHistorySerializer(serializers.ModelSerializer):
@@ -258,8 +258,21 @@ class TeamGradeSerializer(serializers.ModelSerializer):
             'peer_score_is_override',
         ]
 
+    # Per-evaluator evidence and workflow detail. Stage overview cards only read
+    # completion flags and verdicts, so context={'summary': True} omits these.
+    SUMMARY_EXCLUDED_FIELDS = ('workflow', 'breakdowns', 'panel_evaluation_scores', 'peer_per_student',
+                               'peer_rating_evidence', 'members', 'panelists', 'attempt_history')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        if self.context.get('summary'):
+            for name in self.SUMMARY_EXCLUDED_FIELDS:
+                fields.pop(name, None)
+        return fields
+
     def to_representation(self, instance):
         data = super().to_representation(instance)
+        summary = bool(self.context.get('summary'))
         if instance.scope == TeamGrade.SCOPE_CAPSTONE:
             row = _closed_grade_term(instance.team_id, instance.semester_id, instance.project_version)
             if row:
@@ -270,7 +283,7 @@ class TeamGradeSerializer(serializers.ModelSerializer):
                         'project_title': 'project_title'}.items():
                     if source in snapshot:
                         data[target] = snapshot[source]
-                if 'members' in snapshot:
+                if 'members' in snapshot and not summary:
                     data['members'] = [{'id': member['student_id'], 'student_id': member['student_id'],
                         'username': member.get('username', ''), 'name': member.get('name', ''),
                         'is_leader': member.get('is_leader', False)} for member in snapshot['members']]
@@ -284,7 +297,7 @@ class TeamGradeSerializer(serializers.ModelSerializer):
                 'verdict_at': None,
                 'revision_deadline': None,
             })
-            for attempt in data['attempt_history']:
+            for attempt in data.get('attempt_history', []):
                 attempt.update({
                     'verdict': '',
                     'verdict_remarks': '',

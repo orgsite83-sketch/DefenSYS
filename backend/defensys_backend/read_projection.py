@@ -61,6 +61,15 @@ def read_projection():
         _current.reset(token)
 
 
+def projection_active():
+    """True inside a read projection scope, where batched lookups are reused.
+
+    Outside one (writes, management commands) a batch would be discarded after
+    a single lookup, so callers should use their narrow query instead.
+    """
+    return _current.get() is not None
+
+
 def read_memoize(function=None, *, copy=False, bypass_if=()):
     """Memoize an explicit domain read only inside a read_projection scope.
 

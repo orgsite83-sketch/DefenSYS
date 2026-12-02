@@ -74,9 +74,6 @@ class DocumenterWorkspaceTests(APITestCase):
             'expected_revisions': {str(self.schedule.pk): self.schedule.revision},
             'reason': 'Room change', 'changes': {'room': '402'},
         }, format='json').status_code, 403)
-        self.assertEqual(self.client.patch(f'/api/defense/board/{self.schedule.pk}/',
-            {'status': 'cancelled'}, format='json').status_code, 403)
-        self.assertEqual(self.client.delete(f'/api/defense/board/{self.schedule.pk}/').status_code, 403)
         self.assertEqual(self.client.post('/api/defense/schedules/', {}, format='json').status_code, 403)
         self.schedule.refresh_from_db()
         self.assertEqual(self.schedule.room, '301')

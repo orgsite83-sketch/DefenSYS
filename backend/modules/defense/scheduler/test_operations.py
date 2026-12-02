@@ -25,6 +25,22 @@ class ScheduleOperationsTests(APITestCase):
         schedule.panel_assignments.filter(panelist=self.panelist).update(is_chair=True)
         return schedule
 
+    def test_operations_cancel_and_reinstate_but_never_mark_done(self):
+        schedule = self.schedule()
+        for status in ('done', 'archived'):
+            response = self.operation(schedule, changes={'status': status})
+            self.assertEqual(response.status_code, 400, response.data)
+            schedule.refresh_from_db()
+            self.assertEqual(schedule.status, 'scheduled')
+        cancelled = self.operation(schedule, changes={'status': 'cancelled'})
+        self.assertEqual(cancelled.status_code, 200, cancelled.data)
+        schedule.refresh_from_db()
+        self.assertEqual(schedule.status, 'cancelled')
+        reinstated = self.operation(schedule, changes={'status': 'scheduled'})
+        self.assertEqual(reinstated.status_code, 200, reinstated.data)
+        schedule.refresh_from_db()
+        self.assertEqual(schedule.status, 'scheduled')
+
     def test_multi_role_schedule_alerts_have_independent_read_state(self):
         from notifications.models import Notification
 

@@ -1031,10 +1031,17 @@ class AdminDashboardView(APIView):
         active_stages = [stage for stage in setup_stages if stage.is_active]
         capstone_teams = StudentTeam.objects.filter(level__icontains='Capstone')
         schedulable_teams = capstone_teams.filter(semester=active_sem) if active_sem else capstone_teams.none()
-        from student_teams.models import TeamTermParticipation
+        from student_teams.models import TeamTermParticipation, TeamStageProgress
+        from student_teams.capstone_lifecycle import USED_GRADE_EVIDENCE
+        # Requirement reconciliation reads these per team; one query each here.
         current_teams = list(schedulable_teams.select_related('semester__school_year').prefetch_related(
-            Prefetch('term_participations', queryset=TeamTermParticipation.objects.all(),
-                     to_attr='_overview_term_participations')))
+            Prefetch('term_participations', queryset=TeamTermParticipation.objects.select_related(
+                'semester__school_year'), to_attr='_overview_term_participations'),
+            Prefetch('stage_progress', queryset=TeamStageProgress.all_objects.exclude(
+                status=TeamStageProgress.STATUS_LOCKED).only('id', 'team_id', 'project_version', 'defense_stage_id'),
+                to_attr='_overview_stage_progress'),
+            Prefetch('grade_records', queryset=TeamGrade.all_objects.filter(USED_GRADE_EVIDENCE).only(
+                'id', 'team_id', 'project_version', 'defense_stage_id'), to_attr='_overview_used_grades')))
         if current_teams:
             from student_teams.capstone_context import phase_requirements
             # Global publication survives rollover; inherited source stages are

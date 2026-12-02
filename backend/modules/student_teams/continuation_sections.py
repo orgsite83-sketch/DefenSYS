@@ -7,6 +7,7 @@ import re
 
 from django.db import transaction
 from django.db.models import Q
+from defensys_backend.read_projection import read_memoize
 
 from academic_period_management.models import Semester
 from user_management.academic_records.models import StudentAcademicRecord
@@ -76,6 +77,9 @@ def continued_contexts(term, student_ids):
     """Require recorded approval plus a live placement, never a team label alone."""
     if not term or term.label != Semester.FIRST or not term.is_active or not student_ids:
         return {}
+    from defensys_backend.read_projection import projection_active
+    if projection_active():
+        return _contexts_from_candidates(_continuation_candidates(term), set(student_ids))
     from .capstone_lifecycle import transition_kind
     from .participation import closed_failure
     rows = TeamTermParticipation.objects.filter(semester=term, closed_at__isnull=True,
@@ -107,6 +111,75 @@ def continued_contexts(term, student_ids):
         for student_id in set(placements) & members:
             contexts.setdefault(student_id, []).append((row, source_row))
     return contexts
+
+
+def _contexts_from_candidates(candidates, student_ids):
+    """Same result as the direct query for these students.
+
+    closed_failure is the costly check, so it runs only for teams that would
+    contribute an entry for a requested student (the only teams whose check
+    could change the result), as in the direct path.
+    """
+    from .participation import closed_failure
+    contexts = {}
+    for row, source_row, placed_members in candidates:
+        hit = placed_members & student_ids
+        if not hit or closed_failure(row.team):
+            continue
+        for student_id in hit:
+            contexts.setdefault(student_id, []).append((row, source_row))
+    return contexts
+
+
+@read_memoize
+def _continuation_candidates(term):
+    """Term-wide continuation rows that pass every check except closed_failure.
+
+    A fixed four queries per GET, instead of five per team requested. Rows keep
+    model order (one row per team in a term), matching the direct query.
+    """
+    from .capstone_lifecycle import transition_kind
+    from .models import TeamMembership
+    rows = TeamTermParticipation.objects.filter(semester=term, closed_at__isnull=True,
+        outcome='open', team__semester=term, team__level__icontains='Capstone',
+        team__participation_review_reason='', transition__isnull=False).select_related(
+        'team__intake_semester__school_year', 'team__semester__school_year',
+        'transition__from_semester__school_year', 'transition__to_semester__school_year')
+    eligible = []
+    for row in rows:
+        team, log = row.team, row.transition
+        source = log.from_semester
+        if (not source or log.to_semester_id != term.pk or team.intake_semester_id != source.pk
+                or row.project_version != team.project_version
+                or transition_kind(source, term) != 'continue'
+                or team.pk not in log.impact_snapshot.get('applied_team_ids', [])):
+            continue
+        if any(r.get('team_id') == team.pk and r.get('can_include') is True
+               for r in log.impact_snapshot.get('capstone_review', {}).get('teams', [])):
+            eligible.append((row, source))
+    team_ids = [row.team_id for row, _ in eligible]
+    if not team_ids:
+        return []
+    # (team, semester) is unique, so each lookup below has at most one row.
+    sources = {(r.team_id, r.semester_id): r for r in TeamTermParticipation.objects.filter(
+        team_id__in=team_ids, outcome='open', closed_at__isnull=False)}
+    placed = {}
+    for team_id, intake_id, student_id in StudentCapstonePlacement.objects.filter(
+            team_id__in=team_ids, ended_at__isnull=True, participation__state='active').values_list(
+            'team_id', 'participation__intake_semester_id', 'participation__student_id'):
+        placed.setdefault((team_id, intake_id), set()).add(student_id)
+    members = {}
+    for team_id, student_id in TeamMembership.objects.filter(team_id__in=team_ids).values_list('team_id', 'student_id'):
+        members.setdefault(team_id, set()).add(student_id)
+    candidates = []
+    for row, source in eligible:
+        team = row.team
+        source_row = sources.get((team.pk, source.pk))
+        if not source_row or source_row.project_version != team.project_version:
+            continue
+        candidates.append((row, source_row,
+            placed.get((team.pk, source.pk), set()) & (members.get(team.pk, set()) | {team.leader_id})))
+    return candidates
 
 
 def section_decisions(term, years, explicit=None, *, _expanded=False):

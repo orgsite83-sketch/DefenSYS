@@ -62,16 +62,25 @@ def setup_stage_ids(semester):
     from student_teams.capstone_context import inherited_stage_ids
     # Only closed source terms can contribute source_ids below. Avoid looking up
     # intake/history for every unrelated current team during a one-team action.
+    from django.db.models import Prefetch
     for team in StudentTeam.objects.filter(semester=semester, level__icontains='Capstone',
             term_participations__closed_at__isnull=False).select_related(
-            'semester__school_year', 'intake_semester__school_year').distinct():
+            'semester__school_year', 'intake_semester__school_year').prefetch_related(
+            Prefetch('term_participations', queryset=TeamTermParticipation.objects.select_related(
+                'semester__school_year'), to_attr='_overview_term_participations')).distinct():
         intake = intake_for(team)
         if not intake or intake.pk == semester.pk:
             continue
         inherited = set(inherited_stage_ids(team))
-        source_ids = {row['id'] for requirements in team.term_participations.filter(
-            project_version=team.project_version, closed_at__isnull=False).exclude(semester=semester)
-            .values_list('requirements', flat=True) for row in requirements}
+        from student_teams.capstone_lifecycle import closed_term_rows
+        closed = closed_term_rows(team.pk)
+        if closed is not None:
+            source_ids = {row['id'] for source in closed if source.project_version == team.project_version
+                          and source.semester_id != semester.pk for row in source.requirements}
+        else:
+            source_ids = {row['id'] for requirements in team.term_participations.filter(
+                project_version=team.project_version, closed_at__isnull=False).exclude(semester=semester)
+                .values_list('requirements', flat=True) for row in requirements}
         owned.update(DefenseStage.objects.filter(pk__in=source_ids - inherited, is_active=True)
             .values_list('pk', flat=True))
     # Keep initial setup and newly introduced drafts available before their
@@ -86,6 +95,12 @@ def stages_for_semester(semester=None):
     return DefenseStage.objects.filter(pk__in=setup_stage_ids(term)).order_by('display_order', 'pk')
 
 
+@read_memoize
+def _stage_by_pk(pk):
+    from .models import DefenseStage
+    return DefenseStage.objects.filter(pk=pk).first()
+
+
 def stage_for_label(label, *, semester=None, team=None):
     """Resolve labels within their record's term; evidence uses stable stage IDs."""
     from .models import DefenseStage
@@ -93,6 +108,6 @@ def stage_for_label(label, *, semester=None, team=None):
         from student_teams.capstone_lifecycle import requirement_for_label
         requirement = getattr(team, '_capstone_requirement', None) or requirement_for_label(team, label)
         if requirement and requirement['label'] == label:
-            return DefenseStage.objects.filter(pk=requirement['id']).first()
+            return _stage_by_pk(requirement['id'])
         semester = team.semester
     return stages_for_semester(semester).filter(label=label).first()

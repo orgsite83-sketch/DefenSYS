@@ -111,31 +111,68 @@ def transition_schedule_status(schedule, new_status, *, actor=None, reason='', r
     return schedule
 
 
-def deletion_blockers(schedule):
-    """Protect authored content; scaffold rows and zero-valued scores differ."""
-    from django.db.models import Q
-    from defense.minutes.models import DefenseMinutes
+GRADE_EVIDENCE_RELATIONS = ('breakdowns', 'peer_evaluation_submissions', 'panelist_submissions',
+                            'attempt_history', 'corrections', 'student_grades')
+SCORE_FIELDS = ('panel_score', 'adviser_score', 'peer_score', 'final_grade')
+
+
+def stage_grades(schedule):
+    """The grade rows that belong to this schedule's stage or PIT event."""
     from grading.grades.models import TeamGrade
+    grades = TeamGrade.objects.filter(team_id=schedule.team_id, semester_id=schedule.semester_id, scope=schedule.scope)
+    return grades.filter(defense_stage_id=schedule.defense_stage_id) if schedule.scope == 'capstone' else grades.filter(stage_label__iexact=schedule.event_name)
+
+
+def preload_deletion_evidence(schedules):
+    """Batch every read `deletion_blockers` makes for many schedules.
+
+    Read-only listings only: the delete itself re-reads the locked row.
+    Returns {schedule_pk: [grades]} to pass as `grades=`.
+    """
+    from django.db.models import prefetch_related_objects
+    from grading.grades.models import TeamGrade
+    if not schedules:
+        return {}
+    prefetch_related_objects(schedules, 'panelist_grade_submissions', 'evaluation_drafts',
+                             'minutes__revisions', 'minutes__panelist_comments')
+    # A superset by team/semester/scope; the exact per-schedule match is below.
+    grades = list(TeamGrade.objects.filter(team_id__in={s.team_id for s in schedules},
+        semester_id__in={s.semester_id for s in schedules}, scope__in={s.scope for s in schedules}))
+    prefetch_related_objects(grades, *GRADE_EVIDENCE_RELATIONS)
+    by_schedule = {}
+    for schedule in schedules:
+        by_schedule[schedule.pk] = [
+            grade for grade in grades
+            if grade.team_id == schedule.team_id and grade.semester_id == schedule.semester_id and grade.scope == schedule.scope
+            and (grade.defense_stage_id == schedule.defense_stage_id if schedule.scope == 'capstone'
+                 # Mirrors `stage_label__iexact` (SQL UPPER() comparison).
+                 else (grade.stage_label or '').upper() == (schedule.event_name or '').upper())]
+    return by_schedule
+
+
+def deletion_blockers(schedule, *, grades=None):
+    """Protect authored content; scaffold rows and zero-valued scores differ.
+
+    Relations are read with `.all()`, so preloaded rows are used when present
+    (see `preload_deletion_evidence`) and the database is queried otherwise.
+    """
     blockers = []
-    if schedule.panelist_grade_submissions.exists():
+    if schedule.panelist_grade_submissions.all():
         blockers.append('This schedule has panelist grades already submitted (including voided evaluations).')
     if any(any(item.get('criteria_scores') or item.get('section_scores') or str(item.get('remarks', '')).strip()
                for item in draft.submissions if isinstance(item, dict))
            for draft in schedule.evaluation_drafts.all()):
         blockers.append('Saved evaluation drafts contain scores or remarks.')
-    minutes = DefenseMinutes.objects.filter(schedule=schedule).first()
-    if minutes and (minutes.status != 'draft' or minutes.pdf_file or minutes.revisions.exists()
+    minutes = getattr(schedule, 'minutes', None)
+    if minutes and (minutes.status != 'draft' or minutes.pdf_file or minutes.revisions.all()
                     or minutes.documenter_signed_at or minutes.adviser_signed_at or minutes.chairman_signed_at
                     or any(c.comments.strip() for c in minutes.panelist_comments.all())):
         blockers.append('Minutes contain comments, signatures, or a generated document.')
-    grades = TeamGrade.objects.filter(team_id=schedule.team_id, semester_id=schedule.semester_id, scope=schedule.scope)
-    grades = grades.filter(defense_stage_id=schedule.defense_stage_id) if schedule.scope == 'capstone' else grades.filter(stage_label__iexact=schedule.event_name)
-    for grade in grades:
-        if (any(getattr(grade, name) is not None for name in ('panel_score', 'adviser_score', 'peer_score', 'final_grade'))
+    for grade in (grades if grades is not None else stage_grades(schedule)):
+        if (any(getattr(grade, name) is not None for name in SCORE_FIELDS)
                 or grade.verdict or grade.status == 'published' or grade.published_at
-                or grade.breakdowns.exists() or grade.peer_evaluation_submissions.exists()
-                or grade.panelist_submissions.exists() or grade.attempt_history.exists() or grade.corrections.exists()
-                or grade.student_grades.filter(Q(panel_score__isnull=False) | Q(adviser_score__isnull=False) | Q(peer_score__isnull=False) | Q(final_grade__isnull=False)).exists()):
+                or any(getattr(grade, name).all() for name in GRADE_EVIDENCE_RELATIONS[:-1])
+                or any(getattr(row, name) is not None for row in grade.student_grades.all() for name in SCORE_FIELDS)):
             blockers.append('Grades, a verdict, or correction history have been recorded.')
             break
     if schedule.status in (DefenseSchedule.STATUS_DONE, DefenseSchedule.STATUS_ARCHIVED):

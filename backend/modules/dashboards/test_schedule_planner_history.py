@@ -130,8 +130,8 @@ class SchedulePlannerHistoryTests(APITestCase):
             board = self.client.get('/api/defense/board/', {'scope': schedule.scope})
             self.assertEqual(board.status_code, 200, board.data)
             self.assertNotIn(schedule.pk, {item['id'] for item in board.data['schedules']})
-            detail = self.client.patch(f'/api/defense/board/{schedule.pk}/', {'status': 'done'}, format='json')
-            self.assertEqual(detail.status_code, 404)
+            detail = self.client.post('/api/defense/board/operations/', {'action': 'update', 'anchor_id': schedule.pk, 'reason': 'Room change', 'expected_revisions': {str(schedule.pk): schedule.revision}, 'changes': {'room': 'Lab 9'}}, format='json')
+            self.assertEqual(detail.status_code, 403)
         venues = sessions[str(session_id)]['venues']
         self.assertEqual([item['room'] for item in venues], ['Lab 2', 'Room 301'])
         self.assertEqual(venues[0]['time_blocks'][0]['start'], '2026-10-14T14:00')

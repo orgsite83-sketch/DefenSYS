@@ -33,14 +33,24 @@ def identity_text(team):
 
 @read_memoize
 def projection(request):
-    from authentication_access_control.workspaces import workspace_teams_for
-    from .models import TeamTermParticipation
-
     params, user = request.query_params, request.user
     view = params.get('capstone_view', 'ongoing')
     if view not in ('ongoing', 'history'):
         raise ValidationError({'capstone_view': 'Choose ongoing or history.'})
-    workspace = params.get('workspace', '')
+    requested_batch = params.get('batch_id', '')
+    if requested_batch and requested_batch != 'unassigned' and (not requested_batch.isdecimal() or int(requested_batch) < 1):
+        raise ValidationError({'batch_id': 'Choose a valid Capstone intake.'})
+    # The batch's phases do not depend on the selected phase or stage, so phase
+    # sub-requests of one Grade Center read reuse this instead of rebuilding it.
+    batch = _batch_phases(user, view, params.get('workspace', ''), requested_batch)
+    return _select_phase(params, view, batch)
+
+
+@read_memoize
+def _batch_phases(user, view, workspace, requested_batch):
+    from authentication_access_control.workspaces import workspace_teams_for
+    from .models import TeamTermParticipation
+
     visible = history_teams_for(user, workspace).filter(level__icontains='Capstone')
     live_ids = set(workspace_teams_for(user, workspace).values_list('pk', flat=True))
     active = active_semester()
@@ -65,9 +75,6 @@ def projection(request):
             continue
         batches.setdefault(key, {'intake': intake, 'teams': []})['teams'].append(team)
     choices = sorted(batches, key=lambda k: term_key(batches[k]['intake']) if batches[k]['intake'] else ('', 0), reverse=True)
-    requested_batch = params.get('batch_id', '')
-    if requested_batch and requested_batch != 'unassigned' and (not requested_batch.isdecimal() or int(requested_batch) < 1):
-        raise ValidationError({'batch_id': 'Choose a valid Capstone intake.'})
     selected = requested_batch or (choices[0] if choices else '')
     contexts, groups = {}, {}
     for team in batches.get(selected, {}).get('teams', []):
@@ -99,6 +106,13 @@ def projection(request):
         group['stage_count'] = len(group.pop('stage_ids'))
         entries = sorted(group.pop('stage_entries').values(), key=lambda r: (r['order'], r['stage_id']))
         stage_options.extend({**entry, 'read_only': group['read_only']} for entry in entries)
+    return {'visible': visible, 'active': active, 'batches': batches, 'choices': choices,
+            'selected': selected, 'contexts': contexts, 'groups': groups, 'stage_options': stage_options}
+
+
+def _select_phase(params, view, batch):
+    visible, active, batches, choices = batch['visible'], batch['active'], batch['batches'], batch['choices']
+    selected, contexts, groups, stage_options = batch['selected'], batch['contexts'], batch['groups'], batch['stage_options']
     raw_term = params.get('phase_semester_id', '')
     if raw_term and (not raw_term.isdecimal() or int(raw_term) < 1):
         raise ValidationError({'phase_semester_id': 'Choose a valid phase semester.'})

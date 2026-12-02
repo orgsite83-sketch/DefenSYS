@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q, prefetch_related_objects
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
@@ -34,7 +34,9 @@ class OperationSerializer(serializers.Serializer):
     changes = serializers.DictField(required=False)
 
 
-def selection(actor, data):
+def selection(actor, data, *, lock=True):
+    """Resolve the target defenses. `lock=False` is for read-only previews:
+    the committing request repeats this selection with locks and revisions."""
     visible = manageable_schedules_for(actor)
     anchor = visible.filter(pk=data['anchor_id']).first()
     if not anchor:
@@ -80,6 +82,8 @@ def selection(actor, data):
     else:
         items = items.filter(pk=anchor.pk)
     ids = list(items.values_list('pk', flat=True))
+    if not lock:
+        return list(DefenseSchedule.objects.filter(pk__in=ids).order_by('pk'))
     # Avoid SELECT FOR UPDATE on nullable outer joins from visibility helpers.
     from student_teams.models import StudentTeam
     list(StudentTeam.objects.select_for_update().filter(
@@ -95,15 +99,24 @@ def check_revisions(items, expected):
 
 def deletion_preview(items):
     from grading.grades.corrections import protected_grade
+    from .capstone_planning import current_assignment
+    from .services import preload_deletion_evidence
+    # Batch the per-defense reads; the dialog lists every defense in the term.
+    prefetch_related_objects(items, 'team', 'documenter', 'defense_stage', 'grade_records', 'guest_invitations',
+                             Prefetch('panel_assignments', queryset=SchedulePanelist.objects.select_related('panelist').order_by('order', 'pk'),
+                                      to_attr='preview_panels'))
+    stage_grade_rows = preload_deletion_evidence(items)
     entries = []
     for schedule in items:
-        blockers = deletion_blockers(schedule)
-        from .capstone_planning import current_assignment
+        blockers = deletion_blockers(schedule, grades=stage_grade_rows[schedule.pk])
         continuing = current_assignment(schedule.team) if schedule.scope == 'capstone' else None
         minutes = getattr(schedule, 'minutes', None)
-        submitted = schedule.panelist_grade_submissions.filter(is_void=False)
-        guest_ids = set(submitted.exclude(guest_code_id=None).values_list('guest_code_id', flat=True))
-        panels = list(schedule.panel_assignments.select_related('panelist').order_by('order', 'pk'))
+        all_submissions = list(schedule.panelist_grade_submissions.all())
+        submitted = [s for s in all_submissions if not s.is_void]
+        guest_ids = {s.guest_code_id for s in submitted if s.guest_code_id is not None}
+        panels = schedule.preview_panels
+        invitations = list(schedule.guest_invitations.all())
+        active_external = [i for i in invitations if i.is_active and i.evaluator_id is not None]
         entries.append({'id': schedule.pk, 'team_id': schedule.team_id,
                         'continuing_assignment_revision': continuing.revision if continuing else None,
                         'team_name': schedule.team.name, 'date': str(schedule.scheduled_date),
@@ -115,17 +128,17 @@ def deletion_preview(items):
                         'chair_panelist_id': next((p.panelist_id for p in panels if p.is_chair), None),
                         'revision': schedule.revision,
                         'can_edit': schedule.status not in ('done', 'archived') and not any(protected_grade(g) for g in schedule.grade_records.all()),
-                        'can_reschedule': not schedule.panelist_grade_submissions.exists(),
+                        'can_reschedule': not all_submissions,
                         'adviser_id': schedule.team.adviser_id,
                         'documenter_id': schedule.documenter_id,
                         'documenter_name': (schedule.documenter.get_full_name() or schedule.documenter.username) if schedule.documenter else 'Unassigned',
                         'panelist_ids': [p.panelist_id for p in panels],
                         'panelist_names': [p.panelist.get_full_name() or p.panelist.username for p in panels],
                         'chair_name': next((p.panelist.get_full_name() or p.panelist.username for p in panels if p.is_chair), 'Unassigned'),
-                        'external_evaluator_ids': list(schedule.guest_invitations.filter(is_active=True, evaluator_id__isnull=False).values_list('evaluator_id', flat=True)),
-                        'external_evaluator_names': list(schedule.guest_invitations.filter(is_active=True, evaluator_id__isnull=False).values_list('guest_name', flat=True)),
-                        'submitted_panelist_ids': list(submitted.exclude(panelist_id=None).values_list('panelist_id', flat=True).distinct()),
-                        'submitted_external_evaluator_ids': [i.evaluator_id for i in schedule.guest_invitations.all() if str(i.pk) in guest_ids and i.evaluator_id],
+                        'external_evaluator_ids': [i.evaluator_id for i in active_external],
+                        'external_evaluator_names': [i.guest_name for i in active_external],
+                        'submitted_panelist_ids': list(dict.fromkeys(s.panelist_id for s in submitted if s.panelist_id is not None)),
+                        'submitted_external_evaluator_ids': [i.evaluator_id for i in invitations if str(i.pk) in guest_ids and i.evaluator_id],
                         'minutes_status': getattr(minutes, 'status', None),
                         'minutes_requires_amendment': bool(minutes and (minutes.status != 'draft' or minutes.pdf_file)),
                         'blockers': blockers, 'can_delete': not blockers})
@@ -152,12 +165,16 @@ def join_matching_session(schedule):
 
 
 def operation_values(schedule):
+    # `.all()` reads prefetched rows during validation and queries otherwise.
+    # SchedulePanelist's default ordering is (order, username) either way.
+    panels = list(schedule.panel_assignments.all())
     return schedule_audit_values(schedule, status=schedule.status, revision=schedule.revision, slot_duration=schedule.slot_duration,
         operation_state=schedule.operation_state, operation_reason=schedule.operation_reason,
-        panelist_ids=list(schedule.panel_assignments.order_by('order').values_list('panelist_id', flat=True)),
-        chair_panelist_id=schedule.panel_assignments.filter(is_chair=True).values_list('panelist_id', flat=True).first(),
+        panelist_ids=[row.panelist_id for row in panels],
+        chair_panelist_id=next((row.panelist_id for row in panels if row.is_chair), None),
         documenter_id=schedule.documenter_id,
-        external_evaluator_ids=list(schedule.guest_invitations.filter(is_active=True, evaluator_id__isnull=False).values_list('evaluator_id', flat=True)))
+        external_evaluator_ids=[invitation.evaluator_id for invitation in schedule.guest_invitations.all()
+                                if invitation.is_active and invitation.evaluator_id is not None])
 
 
 CHANGE_LABELS = {'panelist_ids': 'Faculty panel', 'chair_panelist_id': 'Panel chair',
@@ -261,20 +278,36 @@ def _overlap(a, b):
 
 
 def _validate_conflicts(items, new_panels, externals):
+    from defense.redemo.services import reservations
     selected = {s.pk for s in items}
     dates = {s.scheduled_date + timedelta(days=offset) for s in items for offset in (-1, 0, 1)}
     others = list(DefenseSchedule.objects.filter(scheduled_date__in=dates, status='scheduled').exclude(pk__in=selected))
+    # One query per relation for every neighbouring defense, not one per compared pair.
+    prefetch_related_objects(others, 'panel_assignments', 'guest_invitations')
+
+    def panel_ids(schedule):
+        if schedule.pk in new_panels:
+            return set(new_panels[schedule.pk])
+        return {row.panelist_id for row in schedule.panel_assignments.all()}
+
+    def external_ids(schedule):
+        if schedule.pk in externals:
+            return set(externals[schedule.pk])
+        return {row.evaluator_id for row in schedule.guest_invitations.all() if row.is_active}
+
+    booked = None  # Re-demo reservations for these dates, loaded once on first use.
     for schedule in items:
-        pids = set(new_panels.get(schedule.pk, schedule.panel_assignments.values_list('panelist_id', flat=True)))
-        eids = set(externals.get(schedule.pk, schedule.guest_invitations.filter(is_active=True).values_list('evaluator_id', flat=True)))
+        pids = panel_ids(schedule)
+        eids = external_ids(schedule)
         if schedule.status == 'scheduled':
-            from defense.redemo.services import reservations
+            if booked is None:
+                booked = reservations(dates)
             start, end = _interval(schedule)
             people = pids | ({schedule.documenter_id} if schedule.documenter_id else set())
             people |= {row.student_id for row in schedule.team.memberships.all()}
             if schedule.team.adviser_id:
                 people.add(schedule.team.adviser_id)
-            for reservation in reservations(dates):
+            for reservation in booked:
                 if start < reservation['end'] and reservation['start'] < end and (
                         schedule.room.strip().casefold() == reservation['room'] or people & reservation['people']
                         or eids & reservation['externals']):
@@ -284,8 +317,8 @@ def _validate_conflicts(items, new_panels, externals):
                 continue
             if schedule.room.casefold() == other.room.casefold():
                 raise ValidationError(f'{schedule.team.name}: room overlaps another defense.')
-            opids = set(new_panels.get(other.pk, other.panel_assignments.values_list('panelist_id', flat=True)))
-            oeids = set(externals.get(other.pk, other.guest_invitations.filter(is_active=True).values_list('evaluator_id', flat=True)))
+            opids = panel_ids(other)
+            oeids = external_ids(other)
             other_people = opids | ({other.documenter_id} if other.documenter_id else set())
             people = pids | ({schedule.documenter_id} if schedule.documenter_id else set())
             if people & other_people or eids & oeids:
@@ -296,9 +329,13 @@ def _validate_conflicts(items, new_panels, externals):
 def execute_operation(actor, data, request=None):
     # Match activation's period-before-roster lock order. Calendar changes and
     # schedule commits cannot race after a preview has been validated.
-    from academic_period_management.models import Semester
-    list(Semester.objects.select_for_update().order_by('pk'))
-    items = selection(actor, data)
+    # Previews write nothing and the commit re-validates every rule under
+    # these locks, so a preview must not hold the system-wide period lock.
+    preview = data['action'].startswith('preview_')
+    if not preview:
+        from academic_period_management.models import Semester
+        list(Semester.objects.select_for_update().order_by('pk'))
+    items = selection(actor, data, lock=not preview)
     if data['action'] == 'preview_delete':
         return deletion_preview(items)
     if not data.get('reason'):
@@ -317,11 +354,19 @@ def execute_operation(actor, data, request=None):
         return {'deleted': len(eligible), 'protected': preview['protected']}
     # Serialize roster edits with adviser changes and validate the fresh adviser.
     from student_teams.models import StudentTeam
-    teams = {team.pk: team for team in StudentTeam.objects.select_for_update().filter(
+    team_rows = StudentTeam.objects.select_for_update() if not preview else StudentTeam.objects
+    teams = {team.pk: team for team in team_rows.filter(
         pk__in={schedule.team_id for schedule in items},
     ).order_by('pk')}
     for schedule in items:
         schedule.team = teams[schedule.team_id]
+    # Validation reads every relation from one snapshot taken here (one query
+    # per relation). The snapshot is discarded before any write below.
+    prefetch_related_objects(items, 'defense_stage', 'panel_assignments', 'guest_invitations',
+                             'panelist_grade_submissions', 'grade_records', 'team__memberships')
+    from defense.minutes.models import DefenseMinutes
+    minutes_by_schedule = {m.schedule_id: m for m in DefenseMinutes.objects.filter(schedule_id__in=[s.pk for s in items])}
+    eligible_documenters = {}
     changes = data.get('changes') or {}
     allowed = {'panelist_ids', 'chair_panelist_id', 'panel_change', 'external_change', 'documenter_id', 'external_evaluator_ids', 'scheduled_date', 'start_time', 'shift_minutes', 'slot_duration', 'room', 'operation_state', 'status', 'acknowledge_minutes_amendment'}
     if not (set(changes) - {'acknowledge_minutes_amendment'}) or set(changes) - allowed:
@@ -351,6 +396,15 @@ def execute_operation(actor, data, request=None):
     global_external = resolve_evaluators(changes['external_evaluator_ids'], actor) if 'external_evaluator_ids' in changes else None
     panel_map, external_map, chairs, after_values, diffs = {}, {}, {}, {}, {}
     panel_objects, external_objects = {}, {}
+    from user_management.models import ExternalEvaluator
+    known_users, known_evaluators = {}, {}  # Shared lookups across the selected defenses.
+
+    def load(model, cache, ids):
+        missing = set(ids) - cache.keys()
+        if missing:
+            cache.update({p.pk: p for p in model.objects.filter(pk__in=missing)})
+        return cache
+
     for schedule in items:
         old = old_values[schedule.pk]
         pids = [p.pk for p in global_panels] if global_panels is not None else old['panelist_ids']
@@ -364,11 +418,10 @@ def execute_operation(actor, data, request=None):
         if len(pids) > 30 or len(eids) > 30:
             raise ValidationError('A defense cannot have more than 30 faculty or external evaluators.')
         if panel_intent or global_panels is not None:
-            people = {p.pk: p for p in get_user_model().objects.filter(pk__in=pids)}
+            people = load(get_user_model(), known_users, pids)
             panel_objects[schedule.pk] = [people[pk] for pk in pids]
         if external_intent or global_external is not None:
-            from user_management.models import ExternalEvaluator
-            people = {p.pk: p for p in ExternalEvaluator.objects.filter(pk__in=eids)}
+            people = load(ExternalEvaluator, known_evaluators, eids)
             external_objects[schedule.pk] = [people[pk] for pk in eids]
     for schedule in items:
         panels = panel_objects.get(schedule.pk)
@@ -381,28 +434,35 @@ def execute_operation(actor, data, request=None):
             raise ValidationError('Published or officially completed defenses require a grade amendment; operational edits are closed.')
         doc_id = changes.get('documenter_id', schedule.documenter_id)
         if doc_id is not None:
-            doc = get_user_model().objects.filter(pk=doc_id, is_active=True, role__in=['faculty', 'admin']).first()
-            if not doc or schedule.scope == 'pit' or doc_id == schedule.team.adviser_id or doc_id in pids:
+            if doc_id not in eligible_documenters:
+                eligible_documenters[doc_id] = get_user_model().objects.filter(
+                    pk=doc_id, is_active=True, role__in=['faculty', 'admin']).exists()
+            if not eligible_documenters[doc_id] or schedule.scope == 'pit' or doc_id == schedule.team.adviser_id or doc_id in pids:
                 raise ValidationError('Choose an eligible documenter distinct from the adviser and panelists.')
         adviser_conflict = adviser_panel_conflict(schedule.team, pids)
         if adviser_conflict:
             raise ValidationError(adviser_conflict)
-        legacy_remaining = 'external_evaluator_ids' not in changes and schedule.guest_invitations.filter(is_active=True, evaluator_id__isnull=True).exists()
+        invitations = list(schedule.guest_invitations.all())
+        submissions = list(schedule.panelist_grade_submissions.all())
+        legacy_remaining = 'external_evaluator_ids' not in changes and any(
+            i.is_active and i.evaluator_id is None for i in invitations)
         if (panels is not None or external is not None) and not pids and not eids and not legacy_remaining:
             raise ValidationError('At least one evaluator must remain assigned.')
-        removed = set(schedule.panel_assignments.values_list('panelist_id', flat=True)) - set(pids)
-        if schedule.panelist_grade_submissions.filter(panelist_id__in=removed, is_void=False).exists():
+        removed = {row.panelist_id for row in schedule.panel_assignments.all()} - set(pids)
+        if any(s.panelist_id in removed and not s.is_void for s in submissions):
             raise ValidationError('A departing panelist has submitted an evaluation. Keep their assignment, or void the evaluation with a separate recorded reason first.')
         if eids is not None:
-            invitations = schedule.guest_invitations.exclude(evaluator_id__in=eids)
+            # Mirrors `exclude(evaluator_id__in=eids)`: legacy rows without an
+            # evaluator are departing unless the change is a relative intent.
+            departing = [i for i in invitations if i.evaluator_id not in eids]
             if external_intent:
-                invitations = invitations.filter(evaluator_id__isnull=False)
-            if schedule.panelist_grade_submissions.filter(guest_code_id__in=[str(i.pk) for i in invitations], is_void=False).exists():
+                departing = [i for i in departing if i.evaluator_id is not None]
+            departing_codes = {str(i.pk) for i in departing}
+            if any(s.guest_code_id in departing_codes and not s.is_void for s in submissions):
                 raise ValidationError('A departing external evaluator has submitted. Preserve their assignment or void their evaluation first.')
         if (panels is not None or 'chair_panelist_id' in changes) and pids and chair not in pids:
             raise ValidationError('Choose a chair from the resulting faculty panel.')
-        from defense.minutes.models import DefenseMinutes
-        minutes = DefenseMinutes.objects.filter(schedule=schedule).first()
+        minutes = minutes_by_schedule.get(schedule.pk)
         roster_changed = (set(pids) != set(old_values[schedule.pk]['panelist_ids']) or chair != old_values[schedule.pk]['chair_panelist_id'] or doc_id != schedule.documenter_id
                           or (eids is not None and set(eids) != set(old_values[schedule.pk]['external_evaluator_ids'])))
         for name in ('scheduled_date', 'start_time', 'slot_duration', 'room'):
@@ -428,15 +488,13 @@ def execute_operation(actor, data, request=None):
         if 'status' in changes:
             from .services import VALID_TRANSITIONS
             new_status = changes['status']
+            # Operations only cancel or reinstate. A defense becomes done through
+            # grading or the PIT lead's concept decision (transition_schedule_status),
+            # which owns the readiness rules, so they are not duplicated here.
+            if new_status not in ('scheduled', 'cancelled'):
+                raise ValidationError('Defenses are marked done when grading or the PIT concept decision is recorded.')
             if new_status != schedule.status and new_status not in VALID_TRANSITIONS.get(schedule.status, []):
                 raise ValidationError('This status transition is not allowed.')
-            if new_status == 'done':
-                from grading.grades.services import team_grading_readiness
-                grade = schedule.grade_records.first()
-                readiness = team_grading_readiness(grade, grade.semester, grade.scope) if grade else {}
-                assessed = bool(grade and readiness.get('panel_complete') and grade.verdict) if schedule.scope == 'capstone' else readiness.get('ready')
-                if not assessed:
-                    raise ValidationError('Complete the required panel evaluations and resolve the outcome before marking this defense assessed.')
             schedule.status = new_status
         schedule.documenter_id = doc_id
         after_values[schedule.pk] = {**operation_values(schedule), 'panelist_ids': pids,
@@ -446,7 +504,7 @@ def execute_operation(actor, data, request=None):
         if minutes and (roster_changed or timetable_changed) and (minutes.status != 'draft' or minutes.pdf_file):
             if changes.get('acknowledge_minutes_amendment') is not True or not (is_admin_user(actor)):
                 raise ValidationError('Acknowledge a document amendment to preserve the signed version and restart its signatures.')
-        if timetable_changed and schedule.panelist_grade_submissions.exists():
+        if timetable_changed and submissions:
             raise ValidationError('This defense has recorded evaluations. Pause/resume it without rewriting its original timetable.')
     _validate_conflicts(items, panel_map, external_map)
     continuing_edits = {}
@@ -486,6 +544,11 @@ def execute_operation(actor, data, request=None):
         'continuing_assignments': [{'team_id': pk, **edit} for pk, edit in continuing_edits.items()]}
     if data['action'] == 'preview_update':
         return review
+    # Everything below writes. Drop the validation snapshot so every later read
+    # (rosters, invitations, audit values) comes from the database.
+    for schedule in items:
+        schedule._prefetched_objects_cache = {}
+        schedule.team._prefetched_objects_cache = {}
     if continuing_edits:
         from .capstone_planning import save_assignments
         for team_id, edit in continuing_edits.items():
@@ -580,7 +643,7 @@ def execute_operation(actor, data, request=None):
         ) if pk}
         targets |= {(pk, 'student') for pk in schedule.team.memberships.values_list('student_id', flat=True)}
         users = {u.pk: u for u in get_user_model().objects.filter(pk__in={pk for pk, _ in targets})}
-        delivered = set()
+        delivered, alerts = set(), []
         for recipient, workspace in sorted(targets):
             person = users.get(recipient)
             if person is None:
@@ -594,10 +657,12 @@ def execute_operation(actor, data, request=None):
                 'panelist': '/panelist', 'documenter': f'/documenter/minutes/{schedule.pk}'}.get(workspace, '/faculty/defense-board')
             if workspace == 'documenter' and schedule.documenter_id != recipient:
                 route = '/documenter'
-            Notification.objects.create(recipient=person, sender=actor, title='Defense schedule updated',
+            alerts.append(Notification(recipient=person, sender=actor, title='Defense schedule updated',
                 message=f'{schedule.team.name}: {schedule.stage_label}, {schedule.scheduled_date} {schedule.start_time}, {schedule.room}. Reason: {data["reason"]}',
                 category=NotificationCategory.DEFENSE, workspace=workspace, priority='HIGH', action_route=route,
-                action_payload={'schedule_id': schedule.pk, 'team_id': schedule.team_id})
+                action_payload={'schedule_id': schedule.pk, 'team_id': schedule.team_id}))
+        # Notification.save() only backfills a missing workspace; every alert here sets one.
+        Notification.objects.bulk_create(alerts)
         log_high_impact_action(category=SystemAuditLog.CATEGORY_SCHEDULING, action='schedule.operational_change', target=schedule,
             old_values=old_values[schedule.pk], new_values={**operation_values(schedule), 'change_details': diffs[schedule.pk]}, reason=data['reason'], actor=actor, request=request, strict=True)
     return review

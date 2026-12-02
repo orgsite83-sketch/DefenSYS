@@ -191,7 +191,12 @@ def workspace_grade_records(request):
     return TeamGrade.all_objects.with_relations().filter(Q(pk__in=base.values('pk')) | historical)
 
 
-def grade_center_payload(request, queryset=None, sync_info=None):
+def grade_center_payload(request, queryset=None, sync_info=None, summary=False):
+    """Grade Center list payload.
+
+    summary=True serializes grade rows without per-evaluator evidence; it is
+    used for phase cards that only display completion counts and verdicts.
+    """
     raw_base = workspace_grade_records(request)
     semester = selected_grade_semester(request)
     available_terms = set(raw_base.values_list('semester_id', flat=True))
@@ -211,7 +216,7 @@ def grade_center_payload(request, queryset=None, sync_info=None):
     )
     payload = {
         **({'capstone_workspace': phase_view['metadata']} if phase_view else {}),
-        'grades': TeamGradeSerializer(current, many=True, context={'request': request}).data,
+        'grades': TeamGradeSerializer(current, many=True, context={'request': request, 'summary': summary}).data,
         'counts': counts_payload(base, current),
         'active_semester': SemesterSerializer(semester).data if semester else None,
         'selected_semester_id': semester.pk if semester else None,
@@ -259,9 +264,19 @@ def grade_center_payload(request, queryset=None, sync_info=None):
     if phase_view and request.query_params.get('include_phases') == '1':
         phases = []
         for group in phase_view['metadata']['phase_groups']:
+            if semester and group['semester_id'] == semester.pk:
+                # The selected phase is this payload; rebuilding it would repeat
+                # every query. Clients read the top-level fields for it.
+                phases.append({**group, 'payload': {
+                    'shared_with_top_level': True,
+                    'active_semester': payload['active_semester'],
+                    'selected_semester_id': semester.pk,
+                    'year_levels': payload['year_levels'],
+                }})
+                continue
             child = _PhaseReadRequest(request, group['semester_id'])
             records = filter_grade_queryset(child, workspace_grade_records(child))
-            phases.append({**group, 'payload': grade_center_payload(child, records)})
+            phases.append({**group, 'payload': grade_center_payload(child, records, summary=True)})
         payload['capstone_phases'] = phases
         payload['year_levels'] = sorted(set(payload['year_levels']) |
             {level for phase in phases for level in phase['payload']['year_levels']})
