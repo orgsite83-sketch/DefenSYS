@@ -144,17 +144,31 @@ def _document_eligibility(label, config=None):
     return 'project' if (config and config.is_defense_material) or PROJECT_DOCUMENT.search(label) else 'fallback'
 
 
+def _normalized_prefix(raw, characters):
+    """Whitespace-collapsed start of a document, without normalising all of it.
+
+    Equal to re.sub(r'\\s+', ' ', raw).strip()[:characters]: a raw prefix four times
+    longer is used, and the full text only when collapsing leaves it too short.
+    """
+    prefix = re.sub(r'\s+', ' ', raw[:characters * 4]).strip()
+    if len(prefix) < characters and len(raw) > characters * 4:
+        prefix = re.sub(r'\s+', ' ', raw).strip()
+    return prefix[:characters]
+
+
 def _document(obj, label, source):
     topics = obj.topics if isinstance(obj.topics, list) else []
-    text = re.sub(r'\s+', ' ', obj.extracted_text or '').strip()
-    classification = classification_for_document(obj.extracted_text or '', getattr(obj, 'classification', {}))
+    raw = obj.extracted_text or ''
+    # Analytics needs only the start (excerpt/readability); title-word checks use raw text.
+    text = _normalized_prefix(raw, 1000)
+    classification = classification_for_document(raw, getattr(obj, 'classification', {}))
     return {
         'id': f'{source}:{obj.pk}', 'file_name': obj.file_name, 'label': label,
         'display_name': label, 'url': resolve_uploaded_file_url(None, obj.file) or None,
         'category': obj.category or '',
         'model_score': _float(obj.category_confidence), 'topics': [str(t) for t in topics[:10]],
-        'excerpt': text[:1000], 'readable': len(text) >= 40,
-        'classification': classification, '_text': text, '_raw_text': obj.extracted_text or '',
+        'excerpt': text, 'readable': len(text) >= 40,
+        'classification': classification, '_text': text, '_raw_text': raw,
         'uploaded_at': obj.uploaded_at.isoformat(),
         '_file_key': obj.file.name if obj.file else '',
     }
@@ -250,6 +264,13 @@ class CurriculumExplorer:
         self._historical_configs = {(f'stage:{c.defense_stage_id}', c.semester_id): c for c in
                                     StageGradingConfig.objects.select_related('defense_stage')} if self.scope == 'capstone' else {}
         self.grades = [g for g in self.grades if self._grade_in_level(g)]
+        # Completion checks need each verdict's shared concept round: load them in one query.
+        from repository.deliverables.models import ConceptRound
+        schedule_ids = {g.schedule_id for g in self.grades if g.schedule_id}
+        rounds = {r.schedule_id: r for r in ConceptRound.objects.filter(
+            schedule_id__in=schedule_ids, section_round__isnull=False).select_related('section_round')} if schedule_ids else {}
+        for grade in self.grades:
+            grade._section_concept_round = rounds.get(grade.schedule_id)
         self.projects = {}
         for team in self.teams.values():
             if self._team_in_scope(team):
@@ -266,6 +287,10 @@ class CurriculumExplorer:
             active = next((s.school_year.label for s in self.semesters.values()
                            if s.is_active and s.school_year.label in years), None)
             self.year = active or max(years, default=None)
+            if self.view == 'projects':
+                # Open Project insights on a year that has projects for the chosen status,
+                # not an ongoing year whose projects are not completed yet.
+                self.year = self._latest_project_year() or self.year
         self.selected = self._selected_projects()
         if self.view == 'detail':
             self.selected = [p for p in self.projects.values() if any(
@@ -480,6 +505,17 @@ class CurriculumExplorer:
             doc['_source_title'] = metadata.get('project_title', '') if metadata.get('matched') else ''
             doc['period_ids'] = [str(semester.pk)] if semester else []
             project['documents'].append(doc)
+
+    def _latest_project_year(self):
+        """Latest academic year in range with at least one project for the current status."""
+        from .workspace import _completion_periods
+        years = set()
+        for project in self.projects.values():
+            periods = (_completion_periods(self, project) if self.project_status == 'completed'
+                       else project['periods'])
+            years.update(self.semesters[p].school_year.label for p in periods if p in self.semesters)
+        in_range = [y for y in years if y in getattr(self, 'range_years', years)]
+        return max(in_range, default=None)
 
     def _selected_projects(self, year=None, semester_id=None):
         year = self.year if year is None else year
@@ -710,10 +746,11 @@ class CurriculumExplorer:
         # A wrong attachment must not classify a project from unrelated content.
         tokens = {t for t in re.findall(r'[a-z]{3,}', project['title'].lower())
                   if t not in {'project', 'system', 'smart', 'powered', 'application', 'and', 'the', 'with'}}
+        # Whole-word checks give the same answer on raw text, so no full normalisation is needed.
         return [d for d in readable if len(tokens) < 3 or
-                   sum(bool(re.search(r'\b' + re.escape(t) + r'\b', d['_text'], re.I)) for t in tokens) >= 2 or
+                   sum(bool(re.search(r'\b' + re.escape(t) + r'\b', d['_raw_text'], re.I)) for t in tokens) >= 2 or
                    d.get('_source_title') and
-                   sum(bool(re.search(r'\b' + re.escape(t) + r'\b', d['_text'], re.I))
+                   sum(bool(re.search(r'\b' + re.escape(t) + r'\b', d['_raw_text'], re.I))
                        for t in set(re.findall(r'[a-z]{3,}', d['_source_title'].lower()))
                        if t not in {'project', 'system', 'application', 'and', 'the'}) >= 2]
 

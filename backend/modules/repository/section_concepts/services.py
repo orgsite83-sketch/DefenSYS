@@ -762,12 +762,19 @@ def clear_revisions(project, actor, remarks):
     audit(actor, 'shared_revisions_cleared', round, remarks=remarks, paper_id=paper.pk if paper else None)
 
 
+_ROUND_NOT_LOADED = object()
+
+
 def module_pass_allowed(grade):
     if not grade.schedule_id:
         return True
-    from repository.deliverables.models import ConceptRound
-    current = ConceptRound.objects.filter(schedule_id=grade.schedule_id,
-        section_round__isnull=False).select_related('section_round').first()
+    # Bulk readers (curriculum analytics) attach the round in one query to avoid
+    # a query per grade; every other caller loads it here as before.
+    current = getattr(grade, '_section_concept_round', _ROUND_NOT_LOADED)
+    if current is _ROUND_NOT_LOADED:
+        from repository.deliverables.models import ConceptRound
+        current = ConceptRound.objects.filter(schedule_id=grade.schedule_id,
+            section_round__isnull=False).select_related('section_round').first()
     if not current:
         return True
     shared = current.section_round

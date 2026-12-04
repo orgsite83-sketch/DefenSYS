@@ -180,7 +180,12 @@ CACHES = {
         'LOCATION': _throttle_redis,
         'KEY_PREFIX': 'defensys-throttle',
     } if _throttle_redis else {**_local_cache, 'LOCATION': 'defensys-throttle'},
+    # Curriculum analytics response snapshots (curriculum_analytics/snapshots.py).
+    'curriculum': {**_local_cache, 'LOCATION': 'defensys-curriculum', 'OPTIONS': {'MAX_ENTRIES': 200}},
 }
+# Reuse computed curriculum analytics until the database changes. Off under the test
+# runner: per-test rollbacks can leave PostgreSQL change counters identical between tests.
+CURRICULUM_SNAPSHOTS = 'test' not in sys.argv and _env_bool('DEFENSYS_CURRICULUM_SNAPSHOTS', default=True)
 
 # Number of reverse proxies in front of Django (nginx = 1). Only that many right-most
 # X-Forwarded-For entries are trusted; 0 uses the socket address (local development).

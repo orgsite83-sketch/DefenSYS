@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 
 from .services import analytics_payload, proposal_payload
 from .explorer import explorer_payload, explorer_detail
+from .snapshots import snapshot
 from reports.generators.curriculum_proposal_report import generate_curriculum_proposal_pdf
 
 
@@ -12,14 +13,16 @@ class CurriculumExplorerView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(explorer_payload(request.user, request.query_params))
+        return Response(snapshot('explorer', request.user, request.query_params,
+                                 lambda: explorer_payload(request.user, request.query_params)))
 
 
 class CurriculumExplorerDetailView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, project_id):
-        return Response(explorer_detail(request.user, request.query_params, project_id))
+        return Response(snapshot(f'detail:{project_id}', request.user, request.query_params,
+                                 lambda: explorer_detail(request.user, request.query_params, project_id)))
 
 
 class CurriculumAnalyticsView(APIView):

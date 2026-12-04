@@ -5,11 +5,15 @@ platform or a model prediction. Two different groups of supporting terms must
 occur in substantive passages; cover pages and general campus boilerplate do
 not establish an area. Unknown or tied purposes remain explicit.
 """
+from collections import OrderedDict
+from copy import deepcopy
+import hashlib
 import re
+from threading import Lock
 
 from repository.deliverables.project_classification import _term_pattern, matches
 from repository.deliverables.concept_focus import UNSUPPORTED
-from repository.deliverables.manuscript_sections import manuscript_sections
+from repository.deliverables.manuscript_sections import SECTION_VERSION, manuscript_sections
 
 
 UNRESOLVED_AREA = 'Unresolved application area'
@@ -199,6 +203,89 @@ def _result(label=UNRESOLVED_AREA, evidence=None, *, code, reason, candidates=No
     }
 
 
+# The per-document part depends only on the text, the area rules and the section
+# reader, so it is cached per text digest and stored with each upload's
+# classification (``document_area``). Analytics reads then never re-parse
+# manuscripts; a version change recomputes it.
+AREA_KEY = f'{AREA_VERSION}|{SECTION_VERSION}'
+AREA_CACHE_SIZE = 4096
+_area_cache = OrderedDict()
+_area_lock = Lock()
+
+
+def document_area(text):
+    """Area candidates for one document's text (no document identifiers).
+
+    Returns {'version', 'has_text', 'has_passages', 'candidates': [{'label', 'tier', 'evidence'}]}.
+    Candidates are already reduced to the highest tier and refined, exactly as the
+    project-level decision needs them.
+    """
+    text = text or ''
+    key = hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
+    with _area_lock:
+        cached = _area_cache.get(key)
+        if cached is not None:
+            _area_cache.move_to_end(key)
+            return deepcopy(cached)
+    area = _compute_document_area(text)
+    with _area_lock:
+        _area_cache[key] = deepcopy(area)
+        while len(_area_cache) > AREA_CACHE_SIZE:
+            _area_cache.popitem(last=False)
+    return area
+
+
+def _compute_document_area(text):
+    area = {'version': AREA_KEY, 'has_text': False, 'has_passages': False, 'candidates': []}
+    if len(re.sub(r'\s+', '', text)) < 40:
+        return area
+    area['has_text'] = True
+    passages = purpose_passages(text)
+    area['has_passages'] = bool(passages)
+    candidates = []
+    ranked = sorted(passages, key=lambda p: -p['tier'])
+    folded = [passage['text'].casefold() for passage in ranked]
+    for label, families in AREA_SIGNALS.items():
+        # Two cue families must occur within the same section/page; a
+        # mention in beneficiaries cannot combine with unrelated context.
+        for passage, passage_folded in zip(ranked, folded):
+            hits = [next((term for term in terms if matches(passage['text'], term, passage_folded)), None)
+                    for terms in families]
+            if not all(hits) or len(set(hits)) != len(families):
+                continue
+            if (label == 'Information & Document Services' and
+                    hits[0] in ('bulletin', 'announcement', 'announcements') and
+                    not any(matches(passage['text'], term) for term in
+                            ('publishing', 'publish', 'published', 'publishers', 'version', 'versions', 'effective date'))):
+                # Sending alerts or tracking applications does not make
+                # document publishing the purpose of an unrelated service.
+                continue
+            evidence = []
+            for term in hits:
+                # Keep the actual matching passage for the evidence viewer.
+                position = _term_pattern(term).search(passage['text']).start()
+                start = max(0, position - 100)
+                evidence.append({'label': label, 'term': term, 'section': passage['section'], 'page': passage['page'],
+                                 'excerpt': passage['text'][start:start + 360]})
+            candidates.append((label, evidence, passage['tier']))
+            break
+    if candidates:
+        tier = max(c[2] for c in candidates)
+        candidates = [c for c in candidates if c[2] == tier]
+        refinements = set().union(*(AREA_REFINEMENTS.get(c[0], set()) for c in candidates))
+        candidates = [c for c in candidates if c[0] not in refinements]
+    area['candidates'] = [{'label': label, 'tier': tier, 'evidence': evidence} for label, evidence, tier in candidates]
+    return area
+
+
+def _area_for(document):
+    """Stored per-document area when current, otherwise the cached computation."""
+    stored = (document.get('classification') or {}).get('document_area')
+    if isinstance(stored, dict) and stored.get('version') == AREA_KEY:
+        return stored
+    return document_area(document.get('_raw_text', ''))
+
+
 def application_area(documents, primary_id=None, *, source_reason=None):
     """Use one source document, preferring the current computing-focus source.
 
@@ -217,45 +304,14 @@ def application_area(documents, primary_id=None, *, source_reason=None):
     documents = sorted(documents, key=lambda d: (d['id'] == primary_id, d.get('uploaded_at', '')), reverse=True)
     has_text = has_passages = False
     for document in documents:
-        text = document.get('_raw_text', '')
-        if len(re.sub(r'\s+', '', text)) < 40:
+        area = _area_for(document)
+        if not area['has_text']:
             continue
         has_text = True
-        passages = purpose_passages(text)
-        has_passages |= bool(passages)
-        candidates = []
-        ranked = sorted(passages, key=lambda p: -p['tier'])
-        folded = [passage['text'].casefold() for passage in ranked]
-        for label, families in AREA_SIGNALS.items():
-            # Two cue families must occur within the same section/page; a
-            # mention in beneficiaries cannot combine with unrelated context.
-            for passage, passage_folded in zip(ranked, folded):
-                hits = [next((term for term in terms if matches(passage['text'], term, passage_folded)), None)
-                        for terms in families]
-                if not all(hits) or len(set(hits)) != len(families):
-                    continue
-                if (label == 'Information & Document Services' and
-                        hits[0] in ('bulletin', 'announcement', 'announcements') and
-                        not any(matches(passage['text'], term) for term in
-                                ('publishing', 'publish', 'published', 'publishers', 'version', 'versions', 'effective date'))):
-                    # Sending alerts or tracking applications does not make
-                    # document publishing the purpose of an unrelated service.
-                    continue
-                evidence = []
-                for term in hits:
-                    # Keep the actual matching passage for the evidence viewer.
-                    position = _term_pattern(term).search(passage['text']).start()
-                    start = max(0, position - 100)
-                    evidence.append({'label': label, 'term': term, 'section': passage['section'], 'page': passage['page'],
-                                     'excerpt': passage['text'][start:start + 360],
-                                     'document_id': document['id'], 'source_label': document['display_name']})
-                candidates.append((label, evidence, passage['tier']))
-                break
-        if candidates:
-            tier = max(c[2] for c in candidates)
-            candidates = [c for c in candidates if c[2] == tier]
-            refinements = set().union(*(AREA_REFINEMENTS.get(c[0], set()) for c in candidates))
-            candidates = [c for c in candidates if c[0] not in refinements]
+        has_passages |= area['has_passages']
+        reference = {'document_id': document['id'], 'source_label': document['display_name']}
+        candidates = [(c['label'], [{**hit, **reference} for hit in c['evidence']], c['tier'])
+                      for c in area['candidates']]
         if len(candidates) == 1:
             label, evidence, _ = candidates[0]
             return _result(label, evidence, code='supported',

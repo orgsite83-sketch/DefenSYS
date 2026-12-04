@@ -30,6 +30,9 @@ from .manuscript_sections import manuscript_sections, SECTION_VERSION
 
 logger = logging.getLogger(__name__)
 MIN_SCORE = 60.0
+# Per-process bounded cache of pure predictions (a few KB each). Stored predictions
+# make this a fallback; it must still exceed one multi-year analytics read.
+PREDICTION_CACHE_SIZE = 4096
 MIN_MARGIN = 12.0
 # focus-2 (2026-12-04): general Information Systems evidence terms; stored predictions recompute.
 FEATURE_VERSION = f'{SECTION_VERSION}-focus-2'
@@ -176,7 +179,8 @@ class ProjectFocusClassifier:
         prediction = self.predict(text)
         with self._document_prediction_lock:
             self._document_predictions[key] = deepcopy(prediction)
-            while len(self._document_predictions) > 256:
+            # 256 entries thrashed once several years of documents were read per request.
+            while len(self._document_predictions) > PREDICTION_CACHE_SIZE:
                 self._document_predictions.popitem(last=False)
         return prediction
 

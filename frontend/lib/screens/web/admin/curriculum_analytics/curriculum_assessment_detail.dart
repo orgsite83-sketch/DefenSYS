@@ -286,8 +286,6 @@ extension _AssessmentDetails on _CurriculumAnalyticsScreenState {
                             p['domain'] != 'Unresolved domain')
                           p['domain'],
                         ...((p['technologies'] as List?) ?? []).take(2),
-                        if (p['classification_status'] == 'unresolved')
-                          'Needs review',
                       ].whereType<String>().join(' · '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -296,6 +294,8 @@ extension _AssessmentDetails on _CurriculumAnalyticsScreenState {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
+              _methodBadge(curriculumLabelMethod(p, _projectMixDimension)),
               const SizedBox(width: 8),
               Icon(
                 LucideIcons.chevronRight,
@@ -309,6 +309,55 @@ extension _AssessmentDetails on _CurriculumAnalyticsScreenState {
       Divider(height: 1, color: DefensysTokens.borderOf(context)),
     ],
   );
+
+  /// How this row's label was decided for the selected grouping. Needs review
+  /// uses the warning status colours, always with an icon and a word.
+  Widget _methodBadge(CurriculumLabelMethod method) {
+    final (Color bg, Color fg, Color border, IconData icon) = switch (method) {
+      CurriculumLabelMethod.review => (
+        DefensysTokens.warningBgOf(context),
+        DefensysTokens.warningTextOf(context),
+        DefensysTokens.warningBorderOf(context),
+        LucideIcons.triangleAlert,
+      ),
+      CurriculumLabelMethod.model => (
+        DefensysTokens.surfaceHigherOf(context),
+        DefensysTokens.maroonTextOf(context),
+        DefensysTokens.borderOf(context),
+        LucideIcons.check,
+      ),
+      _ => (
+        DefensysTokens.surfaceHigherOf(context),
+        DefensysTokens.textSecondaryOf(context),
+        DefensysTokens.borderOf(context),
+        LucideIcons.listChecks,
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: bg,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            curriculumLabelMethodName(method),
+            style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: fg,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 
   void _evidence(
     Map<String, dynamic> project,

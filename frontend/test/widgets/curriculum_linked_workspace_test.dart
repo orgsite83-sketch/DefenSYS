@@ -281,8 +281,13 @@ void main() {
     expect(requests, hasLength(2));
     expect(container.read(curriculumExplorerProvider).query.year, _years.first);
     expect(find.byKey(const ValueKey('project-1:1')), findsOneWidget);
+    expect(find.textContaining('Education · Flutter'), findsOneWidget);
+    // "Needs review" is a trust badge on the row now, not subtitle text.
     expect(
-      find.textContaining('Education · Flutter · Needs review'),
+      find.descendant(
+        of: find.byKey(const ValueKey('project-1:1')),
+        matching: find.text('Needs review'),
+      ),
       findsOneWidget,
     );
     await _screenshot(tester, 'linked-projects-light');

@@ -1,4 +1,9 @@
-"""Preview or refresh only derived project classifications from existing text."""
+"""Preview or refresh only derived project classifications from existing text.
+
+Also stores each document's application-area candidates (``document_area``) so
+curriculum analytics reads never re-parse manuscripts. Run after a model,
+taxonomy, section-reader or area-rule version change.
+"""
 import json
 from collections import Counter
 from pathlib import Path
@@ -8,6 +13,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from defensys_backend.db_guard import assert_safe_for_orm_writes
+from curriculum_analytics.application_areas import AREA_KEY, document_area
 from curriculum_analytics.explorer import CurriculumExplorer
 from repository.archive.models import ArchiveEntry
 from repository.deliverables.models import DeliverableSubmission, DeliverableSubmissionFile
@@ -46,6 +52,10 @@ class Command(BaseCommand):
             source, pk = identifier.split(':')
             obj = models[source]._base_manager.get(pk=pk)
             result = classification_for_document(obj.extracted_text, obj.classification)
+            area = result.get('document_area')
+            if not (isinstance(area, dict) and area.get('version') == AREA_KEY):
+                # Stored per-document application area: analytics reads it instead of re-parsing.
+                result = {**result, 'document_area': document_area(obj.extracted_text)}
             counts[result['predicted_category']] += 1
             if obj.classification == result and obj.category == result['predicted_category']:
                 continue

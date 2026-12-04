@@ -166,6 +166,8 @@ def _project_collection(explorer, *, all_years=False):
                 'application_area_version': classification.get('application_area_version'),
                 'technologies': [t['name'] for t in classification['technologies']],
                 'classification_status': classification['status'], 'classification_reason': classification['reason'],
+                # How the computing focus was decided (naive_bayes, concept_functions, pit_*), for trust badges.
+                'classification_method': classification.get('decision_method') if classification['status'] == 'estimated' else None,
                 'classification_reason_code': classification['reason_code'],
                 'current_stage': ('Completed' if completed else
                     recorded.defense_stage.label if recorded and recorded.defense_stage_id else

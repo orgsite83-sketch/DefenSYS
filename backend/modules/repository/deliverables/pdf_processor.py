@@ -198,6 +198,12 @@ def _finish(result, pages, classify, extraction):
         try:
             from .naive_bayes_classifier import classify_document
             classification = classify_document(combined_text)
+            try:
+                # Stored with the upload so analytics reads never re-parse the manuscript.
+                from curriculum_analytics.application_areas import document_area
+                classification = {**classification, 'document_area': document_area(combined_text)}
+            except Exception as e:
+                logger.warning(f'Application area pre-computation failed: {e}')
             result['category'] = classification['predicted_category']
             result['confidence'] = classification['confidence']
             result['classification'] = classification

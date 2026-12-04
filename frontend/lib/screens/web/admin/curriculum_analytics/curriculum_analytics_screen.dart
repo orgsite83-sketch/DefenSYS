@@ -646,7 +646,7 @@ class _CurriculumAnalyticsScreenState
                           _projectGroup = null;
                           _page = 0;
                         }),
-                        projectList: _projectList(data),
+                        projectList: (rows) => _projectList(data, rows: rows),
                       )
                     else if (_projectGroup != null)
                       _projectList(data)
@@ -737,8 +737,13 @@ class _CurriculumAnalyticsScreenState
     );
   }
 
-  Widget _projectList(Map<String, dynamic> data) {
-    final rows = explorerRows(data['projects'])
+  /// [rows]: the linked view's selected-year, group-filtered projects, so the
+  /// list always matches the charts. Without it, filters the server's list.
+  Widget _projectList(
+    Map<String, dynamic> data, {
+    List<Map<String, dynamic>>? rows,
+  }) {
+    rows ??= explorerRows(data['projects'])
         .where(
           (p) =>
               _projectGroup == null ||
