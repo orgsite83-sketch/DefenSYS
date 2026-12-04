@@ -555,12 +555,16 @@ class _StageWeeklySettingsState extends State<StageWeeklySettings> {
         child: Container(
           key: const ValueKey('weekly-report-policy'),
           width: double.infinity,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: DefensysTokens.backgroundOf(context),
-            borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
-            border: Border.all(color: DefensysTokens.borderOf(context)),
-          ),
+          padding: widget.compact
+              ? const EdgeInsets.symmetric(horizontal: 16, vertical: 14)
+              : const EdgeInsets.all(16),
+          decoration: widget.compact
+              ? null
+              : BoxDecoration(
+                  color: DefensysTokens.backgroundOf(context),
+                  borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
+                  border: Border.all(color: DefensysTokens.borderOf(context)),
+                ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -568,10 +572,17 @@ class _StageWeeklySettingsState extends State<StageWeeklySettings> {
                 children: [
                   Expanded(
                     child: Text(
-                      'Weekly reports required',
-                      style: DefensysTokens.sectionTitle.copyWith(
-                        color: primary,
-                      ),
+                      widget.compact
+                          ? 'Weekly reports'
+                          : 'Weekly reports required',
+                      style: widget.compact
+                          ? DefensysTokens.body.copyWith(
+                              color: primary,
+                              fontWeight: FontWeight.w600,
+                            )
+                          : DefensysTokens.sectionTitle.copyWith(
+                              color: primary,
+                            ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -618,7 +629,7 @@ class _StageWeeklySettingsState extends State<StageWeeklySettings> {
                       ? '$count ${count == 1 ? 'report' : 'reports'} · Every ${weekdays[day]}, $time'
                       : active
                       ? 'Configure the report schedule and template.'
-                      : 'Require signed weekly reports before adviser endorsement.',
+                      : 'Signed reports required before adviser endorsement.',
                   style: description,
                 ),
                 if (active) ...[

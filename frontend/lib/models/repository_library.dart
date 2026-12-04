@@ -324,8 +324,13 @@ class VaultEntry {
       : isDocument
       ? 'Read document'
       : 'Open output';
+  // Documents show only an authored section chosen by the backend. Their
+  // `summary` is the raw start of the file (cover page, approval sheet), so it
+  // is never shown as an overview.
   String get previewText => overviewText.isNotEmpty
       ? overviewText
+      : isDocument
+      ? ''
       : summary.replaceAll(RegExp(r'<[^>]*>'), '').trim();
 }
 
@@ -367,12 +372,17 @@ class LibraryProject {
       _ => 0,
     };
     int overviewPriority(VaultEntry entry) =>
-        (const [
-              'Abstract',
-              'Background of the Study',
-            ].contains(entry.overviewLabel)
-            ? 10
-            : 0) +
+        switch (entry.overviewLabel) {
+          'Abstract' || 'Background of the Study' => 10,
+          'Introduction' ||
+          'Project Description' ||
+          'Project Purpose' ||
+          'Proposed System' ||
+          'Statement of the Problem' ||
+          'Objectives' => 5,
+          'Excerpt' => 1,
+          _ => 0,
+        } +
         priority(entry);
     docs.sort((a, b) => overviewPriority(b).compareTo(overviewPriority(a)));
     return docs.isEmpty ? null : docs.first;

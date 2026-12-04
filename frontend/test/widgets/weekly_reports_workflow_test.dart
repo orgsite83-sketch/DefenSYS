@@ -735,7 +735,7 @@ void main() {
           find.byKey(const ValueKey('configure-weekly-reports')),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Weekly reports required'), findsOneWidget);
+        expect(find.text('Weekly reports'), findsOneWidget);
         expect(find.text('Week 1 starts on'), findsOneWidget);
         for (final removed in [
           'More options',

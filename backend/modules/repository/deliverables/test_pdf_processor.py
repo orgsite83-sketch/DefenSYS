@@ -46,6 +46,94 @@ class PdfTextExtractionTests(SimpleTestCase):
         classify.assert_not_called()
 
 
+class GluedWordRetryTests(SimpleTestCase):
+    GLUED = ('3DVIRTUALREALITY-BASEDDISASTERTRAINING ACapstoneProjectandResearchStudyProposal '
+             'PresentedtotheDepartmentofInformationTechnology UniversityofScienceandTechnology')
+    SPACED = ('3D VIRTUAL REALITY-BASED DISASTER TRAINING A Capstone Project and Research Study Proposal '
+              'Presented to the Department of Information Technology University of Science and Technology')
+
+    def page(self, default, tight):
+        return MagicMock(extract_text=MagicMock(
+            side_effect=lambda **kw: tight if kw.get('x_tolerance') else default))
+
+    def extract(self, *pages):
+        pdf = MagicMock()
+        pdf.pages = list(pages)
+        with NamedTemporaryFile(suffix='.pdf') as source, patch('pdfplumber.open') as open_pdf, \
+                patch('repository.deliverables.pdf_processor.extract_topics_tfidf', return_value=[]):
+            open_pdf.return_value.__enter__.return_value = pdf
+            return extract_pdf_content(source.name)
+
+    def test_glued_page_is_reread_with_tighter_spacing(self):
+        result = self.extract(self.page(self.GLUED, self.SPACED))
+        self.assertEqual(result['text'], self.SPACED)
+        self.assertEqual(result['extraction']['repaired_pages'], [1])
+
+    def test_ordinary_page_is_not_reread(self):
+        page = self.page(self.SPACED, 'should not be used')
+        result = self.extract(page)
+        self.assertEqual(result['text'], self.SPACED)
+        page.extract_text.assert_called_once_with()
+        self.assertEqual(result['extraction']['repaired_pages'], [])
+
+    def test_retry_is_discarded_when_it_is_not_better(self):
+        result = self.extract(self.page(self.GLUED, self.GLUED), self.page(self.GLUED, ''))
+        self.assertEqual(result['text'], self.GLUED + '\f' + self.GLUED)
+        self.assertEqual(result['extraction']['repaired_pages'], [])
+
+    def test_long_legitimate_words_are_kept_unchanged(self):
+        from .pdf_processor import glued_ratio
+        prose = ('Telecommunications and internationalization requirements were analysed for the '
+                 'proposed system, which supports students, advisers and administrators.')
+        result = self.extract(self.page(prose, prose))
+        self.assertEqual(result['text'], prose)
+        self.assertEqual(result['extraction']['repaired_pages'], [])
+        self.assertGreater(glued_ratio(self.GLUED), 0.5)
+
+
+class OfficeDocumentTests(SimpleTestCase):
+    """Word and PowerPoint uploads are read with the standard library (2026-12-04)."""
+    W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+    A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
+
+    def office_file(self, suffix, parts):
+        import zipfile
+        source = NamedTemporaryFile(suffix=suffix, delete=False)
+        source.close()
+        with zipfile.ZipFile(source.name, 'w') as archive:
+            for name, xml in parts.items():
+                archive.writestr(name, xml)
+        self.addCleanup(lambda: __import__('os').unlink(source.name))
+        return source.name
+
+    def paragraphs(self, ns, prefix, lines):
+        return ''.join(f'<{prefix}:p><{prefix}:r><{prefix}:t>{line}</{prefix}:t></{prefix}:r></{prefix}:p>' for line in lines)
+
+    def test_word_paragraphs_become_lines(self):
+        body = self.paragraphs(self.W, 'w', ['Background of the Study', 'Clinics keep paper records.'])
+        path = self.office_file('.docx', {'word/document.xml': f'<w:document xmlns:w="{self.W}"><w:body>{body}</w:body></w:document>'})
+        with patch('repository.deliverables.pdf_processor.extract_topics_tfidf', return_value=[]):
+            result = extract_pdf_content(path)
+        self.assertEqual(result['text'], 'Background of the Study\nClinics keep paper records.')
+        self.assertEqual(result['extraction']['format'], 'docx')
+
+    def test_slides_become_pages_in_slide_order(self):
+        slide = lambda lines: f'<p:sld xmlns:p="p" xmlns:a="{self.A}">{self.paragraphs(self.A, "a", lines)}</p:sld>'
+        path = self.office_file('.pptx', {'ppt/slides/slide10.xml': slide(['Last']),
+                                          'ppt/slides/slide2.xml': slide(['02 / Core features', 'Track visits']),
+                                          'ppt/slides/slide1.xml': slide(['Clinic Tracker'])})
+        with patch('repository.deliverables.pdf_processor.extract_topics_tfidf', return_value=[]):
+            result = extract_pdf_content(path)
+        self.assertEqual(result['text'], 'Clinic Tracker\f02 / Core features\nTrack visits\fLast')
+
+    def test_a_fake_office_file_yields_no_text_instead_of_failing(self):
+        source = NamedTemporaryFile(suffix='.pptx', delete=False)
+        source.write(b'not a zip archive')
+        source.close()
+        self.addCleanup(lambda: __import__('os').unlink(source.name))
+        self.assertEqual(extract_pdf_content(source.name)['text'], '')
+
+
 class PdfUploadTextTests(APITestCase):
     setUp = deliverable_tests.CapstoneDeliverablesApiTests.setUp
     upload_payload = deliverable_tests.CapstoneDeliverablesApiTests.upload_payload

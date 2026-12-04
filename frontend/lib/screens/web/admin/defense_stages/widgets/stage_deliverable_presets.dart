@@ -36,7 +36,8 @@ class StageDeliverablePreset {
         name: json['name']?.toString() ?? 'Untitled Preset',
         description: json['description']?.toString() ?? '',
         icon: Icons.bookmark_border_rounded,
-        deliverables: (json['deliverables'] as List<dynamic>?)
+        deliverables:
+            (json['deliverables'] as List<dynamic>?)
                 ?.whereType<Map>()
                 .map((d) => Map<String, dynamic>.from(d))
                 .toList() ??
@@ -48,9 +49,13 @@ class StageDeliverablePreset {
 class StageDeliverablePresetManager {
   static const _prefKey = 'defensys_custom_stage_presets_v1';
 
-  static bool pitEventMatchesYearLevel(String eventYearLevel, String yearLevel) {
+  static bool pitEventMatchesYearLevel(
+    String eventYearLevel,
+    String yearLevel,
+  ) {
     if (yearLevel.trim().isEmpty) return false;
-    return eventYearLevel.trim().toLowerCase() == yearLevel.trim().toLowerCase();
+    return eventYearLevel.trim().toLowerCase() ==
+        yearLevel.trim().toLowerCase();
   }
 
   static String? _storageKey(DeliverablePresetScope scope, String? yearLevel) {
@@ -63,7 +68,8 @@ class StageDeliverablePresetManager {
   static const conceptHearing = StageDeliverablePreset(
     id: 'concept_hearing',
     name: 'Concept Proposal / Title Hearing',
-    description: 'Adviser acceptance, panel nomination, hearing form, and concept paper draft.',
+    description:
+        'Adviser acceptance, panel nomination, hearing form, and concept paper draft.',
     icon: Icons.lightbulb_outline_rounded,
     deliverables: [
       {
@@ -145,7 +151,8 @@ class StageDeliverablePresetManager {
   static const outlineProposal = StageDeliverablePreset(
     id: 'outline_proposal',
     name: 'Project Proposal / Outline Defense',
-    description: 'Adviser endorsement, manuscript draft, slides, and revision compliance matrix.',
+    description:
+        'Adviser endorsement, manuscript draft, slides, and revision compliance matrix.',
     icon: Icons.menu_book_rounded,
     deliverables: [
       {
@@ -225,7 +232,8 @@ class StageDeliverablePresetManager {
   static const finalDefense = StageDeliverablePreset(
     id: 'final_defense',
     name: 'Colloquium / Final Oral Defense & Archiving',
-    description: 'Final manuscript, similarity clearance, defense deck, archive package, and revisions.',
+    description:
+        'Final manuscript, similarity clearance, defense deck, archive package, and revisions.',
     icon: Icons.school_rounded,
     deliverables: [
       {
@@ -331,10 +339,10 @@ class StageDeliverablePresetManager {
   );
 
   static List<StageDeliverablePreset> get builtInPresets => [
-        conceptHearing,
-        outlineProposal,
-        finalDefense,
-      ];
+    conceptHearing,
+    outlineProposal,
+    finalDefense,
+  ];
 
   /// Deep clones a list of deliverable definitions, assigning clean order IDs.
   static List<Map<String, dynamic>> cloneDeliverables(List<dynamic> source) {
@@ -343,7 +351,9 @@ class StageDeliverablePresetManager {
       final raw = source[i];
       if (raw is! Map) continue;
       final original = Map<String, dynamic>.from(raw);
-      final item = cleanDeliverableDefinition(original)..remove('id')..remove('team_deliverable_id');
+      final item = cleanDeliverableDefinition(original)
+        ..remove('id')
+        ..remove('team_deliverable_id');
       item['submission_audience'] = deliverableSubmissionAudience(original);
       item['deliverable_id'] = 'D${i + 1}';
       item['display_order'] = i + 1;
@@ -359,13 +369,23 @@ class StageDeliverablePresetManager {
   }
 
   /// Copies deliverables from an existing stage or PIT event map.
-  static List<Map<String, dynamic>> copyFromSource(Map<String, dynamic> source) {
+  static List<Map<String, dynamic>> copyFromSource(
+    Map<String, dynamic> source,
+  ) {
     final delivs = source['deliverables'];
     if (delivs is List) {
-      return cloneDeliverables(deliverablePresetItems(
-        delivs.whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList(),
-        (source['shared_deliverables'] as List? ?? []).whereType<Map>().map((row) => Map<String, dynamic>.from(row)).toList(),
-      ));
+      return cloneDeliverables(
+        deliverablePresetItems(
+          delivs
+              .whereType<Map>()
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList(),
+          (source['shared_deliverables'] as List? ?? [])
+              .whereType<Map>()
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList(),
+        ),
+      );
     }
     return [];
   }
@@ -385,7 +405,11 @@ class StageDeliverablePresetManager {
       if (decoded is List) {
         return decoded
             .whereType<Map>()
-            .map((item) => StageDeliverablePreset.fromJson(Map<String, dynamic>.from(item)))
+            .map(
+              (item) => StageDeliverablePreset.fromJson(
+                Map<String, dynamic>.from(item),
+              ),
+            )
             .toList();
       }
     } catch (_) {}
@@ -403,7 +427,10 @@ class StageDeliverablePresetManager {
       final key = _storageKey(scope, yearLevel);
       if (key == null) return;
       final prefs = await SharedPreferences.getInstance();
-      final existing = await loadCustomPresets(scope: scope, yearLevel: yearLevel);
+      final existing = await loadCustomPresets(
+        scope: scope,
+        yearLevel: yearLevel,
+      );
       final newPreset = StageDeliverablePreset(
         id: 'custom_${DateTime.now().microsecondsSinceEpoch}_${existing.length}',
         name: name.trim().isEmpty ? 'Custom Preset' : name.trim(),
@@ -428,7 +455,10 @@ class StageDeliverablePresetManager {
       final key = _storageKey(scope, yearLevel);
       if (key == null) return;
       final prefs = await SharedPreferences.getInstance();
-      final existing = await loadCustomPresets(scope: scope, yearLevel: yearLevel);
+      final existing = await loadCustomPresets(
+        scope: scope,
+        yearLevel: yearLevel,
+      );
       existing.removeWhere((p) => p.id == id);
       final jsonList = existing.map((p) => p.toJson()).toList();
       await prefs.setString(key, jsonEncode(jsonList));
@@ -462,7 +492,9 @@ class StageDeliverablePresetManager {
           return preset.name.trim().toLowerCase() ==
                   event['label']?.toString().trim().toLowerCase() &&
               presetLabels.isNotEmpty &&
-              presetLabels.every((label) => label != null && label.isNotEmpty) &&
+              presetLabels.every(
+                (label) => label != null && label.isNotEmpty,
+              ) &&
               presetLabels.length == eventLabels.length &&
               _sameLabels(presetLabels, eventLabels);
         })) {

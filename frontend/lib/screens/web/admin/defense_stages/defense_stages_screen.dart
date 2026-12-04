@@ -35,6 +35,7 @@ import 'widgets/stage_setup_actions.dart';
 import 'widgets/stage_setup_validation.dart';
 import 'widgets/stage_setup_navigation.dart';
 import 'widgets/stage_publication_settings.dart';
+import 'widgets/stage_code_field.dart';
 import 'widgets/stage_deliverable_overview.dart';
 import 'widgets/stage_deliverable_choices.dart';
 import 'widgets/stage_deliverable_access_settings.dart';
@@ -1152,34 +1153,28 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
     final stageIsLocked = editing && stageSetupLocked(stage);
     final lockReason = stage?['lock_reason']?.toString();
 
-    // Calculate the highest order of locked stages
-    int lastLockedOrder = 0;
-    for (int i = 0; i < existingStages.length; i++) {
-      final s = existingStages[i];
-      if (stageSetupLocked(s)) {
-        final order = _asInt(s['display_order']) ?? (i + 1);
-        if (order > lastLockedOrder) {
-          lastLockedOrder = order;
-        }
-      }
-    }
-
+    // Unlocked stages may stay put, or move to after the last locked stage.
     final minPosition = stageIsLocked
         ? (currentOrder ?? 1)
-        : (lastLockedOrder + 1);
+        : firstMovablePosition(
+            existingStages,
+            isLocked: stageSetupLocked,
+            currentStageId: stage?['id'],
+          );
+    final lastPosition = totalExisting + (editing ? 0 : 1);
 
     int selectedPosition = editing
         ? (currentOrder ?? 1).clamp(1, totalExisting > 0 ? totalExisting : 1)
         : (totalExisting + 1);
-    final lastPosition = totalExisting + (editing ? 0 : 1);
-    selectedPosition = (_asInt(setup?['display_order']) ?? selectedPosition)
-        .clamp(
-          minPosition,
-          lastPosition < minPosition ? minPosition : lastPosition,
-        );
-
-    if (selectedPosition < minPosition) {
-      selectedPosition = minPosition;
+    final requestedPosition = _asInt(setup?['display_order']);
+    if (requestedPosition != null) selectedPosition = requestedPosition;
+    if (stageIsLocked) {
+      selectedPosition = currentOrder ?? selectedPosition;
+    } else if (selectedPosition != currentOrder) {
+      selectedPosition = selectedPosition.clamp(
+        minPosition,
+        lastPosition < minPosition ? minPosition : lastPosition,
+      );
     }
     final panelCtrl = TextEditingController(text: '50');
     final adviserCtrl = TextEditingController(text: '30');
@@ -1448,6 +1443,10 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
               );
 
               final review = currentReview();
+              final flaggedSteps = {
+                ...revealedSteps,
+                if (editing || draft != null) ...startedSteps,
+              };
 
               void reviewIssue(StageSetupIssue issue) {
                 setDialogState(() {
@@ -1519,38 +1518,51 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: Row(
                                 children: [
-                                  Text(
-                                    editing
-                                        ? 'Edit Defense Stage'
-                                        : 'Add Defense Stage',
-                                    style: TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w900,
-                                      color: DefensysTokens.textPrimaryOf(
-                                        context,
+                                  Flexible(
+                                    child: Text(
+                                      editing
+                                          ? 'Edit Defense Stage'
+                                          : 'Add Defense Stage',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily:
+                                            DefensysTokens.fontFamilyInter,
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w800,
+                                        color: DefensysTokens.textPrimaryOf(
+                                          context,
+                                        ),
+                                        letterSpacing: -0.3,
                                       ),
-                                      letterSpacing: -0.3,
                                     ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  StagePublicationBadge(
+                                    published: wasPublished,
                                   ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              onPressed: () =>
-                                  Navigator.pop(dialogContext, false),
-                              icon: const Icon(
-                                Icons.close_rounded,
-                                size: 20,
-                                color: Color(0xFF64748B),
-                              ),
-                              tooltip: 'Close',
-                              style: IconButton.styleFrom(
-                                hoverColor: const Color(0xFFF1F5F9),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(8),
+                            DefensysShadcnScope(
+                              child: ShadTooltip(
+                                builder: (_) => const Text('Close'),
+                                child: ShadButton.ghost(
+                                  width: 40,
+                                  height: 40,
+                                  padding: EdgeInsets.zero,
+                                  onPressed: () =>
+                                      Navigator.pop(dialogContext, false),
+                                  child: Icon(
+                                    LucideIcons.x,
+                                    size: 18,
+                                    semanticLabel: 'Close',
+                                    color: DefensysTokens.textSecondaryOf(
+                                      context,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -1558,41 +1570,22 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                         ),
                       ),
 
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-                        child: StagePublicationSettings(
-                          published: isActive,
-                          currentlyPublished: wasPublished,
-                          isNew: !editing,
-                          enabled: !savingDraft && !stageIsLocked,
-                          lockReason: stageIsLocked
-                              ? lockReason ??
-                                    'Publication is locked for this stage.'
-                              : null,
-                          onChanged: (value) =>
-                              setDialogState(() => isActive = value),
+                      Container(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compactDialog ? 12 : 24,
                         ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 24),
-                        child: StageSetupIssueAction(
-                          review: review,
-                          enabled: !savingDraft,
-                          readOnly: stageIsLocked,
-                          onReview: () => reviewIssue(review.details.first),
-                        ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          24,
-                          compactDialog ? 8 : 12,
-                          24,
-                          compactDialog ? 12 : 16,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: DefensysTokens.borderOf(context),
+                            ),
+                          ),
                         ),
                         child: StageSetupSteps(
                           activeTab: activeTab,
                           review: review,
                           startedSteps: startedSteps,
+                          flaggedSteps: flaggedSteps,
                           enabled: !savingDraft,
                           onSelected: (index) {
                             setDialogState(() {
@@ -1609,7 +1602,7 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                           key: ValueKey('stage-dialog-step-$activeTab'),
                           padding: EdgeInsets.fromLTRB(
                             compactDialog ? 16 : 24,
-                            12,
+                            20,
                             compactDialog ? 16 : 24,
                             20,
                           ),
@@ -1626,64 +1619,72 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                       builder: (context, constraints) {
                                         final isWide =
                                             constraints.maxWidth >= 600;
-                                        final nameField = setupTargets.field(
-                                          'name',
-                                          _buildDialogFormField(
-                                            label: 'Stage Name',
-                                            badge: 'Required',
-                                            child: TextField(
-                                              controller: label,
-                                              style: TextStyle(
-                                                color:
-                                                    DefensysTokens.textPrimaryOf(
-                                                      context,
-                                                    ),
-                                                fontFamily: DefensysTokens
-                                                    .fontFamilyInter,
-                                                fontSize: 13.5,
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                              decoration: _dialogInputDecoration(
-                                                hintText:
-                                                    'e.g. Concept Proposal, Colloquium, Final Defense',
-                                                errorText: review.errorFor(
-                                                  'name',
-                                                  revealedSteps,
+                                        final nameField = Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            setupTargets.field(
+                                              'name',
+                                              _buildDialogFormField(
+                                                label: 'Stage name',
+                                                child: TextField(
+                                                  controller: label,
+                                                  style: TextStyle(
+                                                    color:
+                                                        DefensysTokens.textPrimaryOf(
+                                                          context,
+                                                        ),
+                                                    fontFamily: DefensysTokens
+                                                        .fontFamilyInter,
+                                                    fontSize: 13.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                  decoration:
+                                                      _dialogInputDecoration(
+                                                        hintText:
+                                                            'e.g. Concept Proposal, Final Defense',
+                                                        errorText: review
+                                                            .errorFor(
+                                                              'name',
+                                                              revealedSteps,
+                                                            ),
+                                                      ),
+                                                  onChanged: (_) =>
+                                                      setDialogState(() {}),
                                                 ),
                                               ),
-                                              onChanged: (_) =>
+                                            ),
+                                            const SizedBox(height: 6),
+                                            StageCodeField(
+                                              controller: codeCtrl,
+                                              stageName: label.text,
+                                              editable: !stageIsLocked,
+                                              onChanged: () =>
                                                   setDialogState(() {}),
                                             ),
-                                          ),
+                                          ],
                                         );
 
-                                        final codeField = _buildDialogFormField(
-                                          label: 'Stage Code',
-                                          badge: 'System Identifier',
-                                          child: TextField(
-                                            controller: codeCtrl,
-                                            style: TextStyle(
-                                              color:
-                                                  DefensysTokens.textPrimaryOf(
-                                                    context,
-                                                  ),
-                                              fontFamily: DefensysTokens
-                                                  .fontFamilyInter,
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                            decoration: _dialogInputDecoration(
-                                              hintText: 'e.g. concept-proposal',
-                                              prefixIcon: const Icon(
-                                                Icons.tag_rounded,
-                                                size: 16,
-                                                color: Color(0xFF64748B),
-                                              ),
-                                            ),
-                                            onChanged: (_) =>
-                                                setDialogState(() {}),
-                                          ),
-                                        );
+                                        final positionField =
+                                            PipelinePositionSelector(
+                                              selectedPosition:
+                                                  selectedPosition,
+                                              totalSlots: editing
+                                                  ? totalExisting
+                                                  : totalExisting + 1,
+                                              existingStages: existingStages,
+                                              currentStageName: label.text,
+                                              editing: editing,
+                                              initialOrder: currentOrder,
+                                              isLocked: stageIsLocked,
+                                              minPosition: minPosition,
+                                              lockReason: lockReason,
+                                              onPositionChanged: (val) {
+                                                setDialogState(
+                                                  () => selectedPosition = val,
+                                                );
+                                              },
+                                            );
 
                                         if (!isWide) {
                                           return Column(
@@ -1692,7 +1693,7 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                             children: [
                                               nameField,
                                               const SizedBox(height: 14),
-                                              codeField,
+                                              positionField,
                                             ],
                                           );
                                         }
@@ -1703,12 +1704,15 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                           children: [
                                             Expanded(flex: 3, child: nameField),
                                             const SizedBox(width: 14),
-                                            Expanded(flex: 2, child: codeField),
+                                            Expanded(
+                                              flex: 2,
+                                              child: positionField,
+                                            ),
                                           ],
                                         );
                                       },
                                     ),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(height: 24),
 
                                     // Stage workflow
                                     ConceptSettings(
@@ -1744,10 +1748,10 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                         }
                                       }),
                                     ),
-                                    const SizedBox(height: 20),
+                                    const SizedBox(height: 24),
                                     // Stage requirements
                                     Text(
-                                      'Stage requirements',
+                                      'Requirements',
                                       key: stageRequirementsKey,
                                       style: TextStyle(
                                         fontFamily:
@@ -1759,97 +1763,63 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 8),
-                                    StageMinutesSettings(
-                                      compact: true,
-                                      requiredMinutes: minutesRequired,
-                                      enabled: !stageIsLocked,
-                                      onChanged: (value) => setDialogState(
-                                        () => minutesRequired = value,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    setupTargets.field(
-                                      'weekly',
-                                      StageWeeklySettings(
-                                        templateBuilder: (child) =>
-                                            setupTargets.field(
-                                              'weekly-template',
-                                              child,
-                                              error: review.errorFor(
-                                                'weekly-template',
-                                                revealedSteps,
-                                              ),
-                                            ),
-                                        compact: true,
-                                        value: weeklyConfig,
-                                        template: weeklyTemplate,
-                                        revealSettings: weeklyRevealRequest,
-                                        showValidationErrors: revealedSteps
-                                            .contains(0),
-                                        enabled: !stageIsLocked,
-                                        semesterLabel:
-                                            activePeriod?['display_name']
-                                                ?.toString() ??
-                                            activePeriod?['label']?.toString(),
-                                        onChanged: (value) => setDialogState(
-                                          () => weeklyConfig = value,
+                                    const SizedBox(height: 10),
+                                    StageRequirementsGroup(
+                                      children: [
+                                        StageMinutesSettings(
+                                          compact: true,
+                                          requiredMinutes: minutesRequired,
+                                          enabled: !stageIsLocked,
+                                          onChanged: (value) => setDialogState(
+                                            () => minutesRequired = value,
+                                          ),
                                         ),
-                                        onTemplateChanged: () =>
-                                            setDialogState(() {}),
-                                      ),
-                                      error: review.errorFor(
-                                        'weekly',
-                                        revealedSteps,
-                                      ),
+                                        setupTargets.field(
+                                          'weekly',
+                                          StageWeeklySettings(
+                                            templateBuilder: (child) =>
+                                                setupTargets.field(
+                                                  'weekly-template',
+                                                  child,
+                                                  error: review.errorFor(
+                                                    'weekly-template',
+                                                    revealedSteps,
+                                                  ),
+                                                ),
+                                            compact: true,
+                                            value: weeklyConfig,
+                                            template: weeklyTemplate,
+                                            revealSettings: weeklyRevealRequest,
+                                            showValidationErrors: revealedSteps
+                                                .contains(0),
+                                            enabled: !stageIsLocked,
+                                            semesterLabel:
+                                                activePeriod?['display_name']
+                                                    ?.toString() ??
+                                                activePeriod?['label']
+                                                    ?.toString(),
+                                            onChanged: (value) =>
+                                                setDialogState(
+                                                  () => weeklyConfig = value,
+                                                ),
+                                            onTemplateChanged: () =>
+                                                setDialogState(() {}),
+                                          ),
+                                          error: review.errorFor(
+                                            'weekly',
+                                            revealedSteps,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(height: 20),
+                                    const SizedBox(height: 16),
                                     StageSetupInformation(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          // Position in the defense pipeline
-                                          Container(
-                                            padding: const EdgeInsets.all(14),
-                                            decoration: BoxDecoration(
-                                              color:
-                                                  DefensysTokens.surfaceHigherOf(
-                                                    context,
-                                                  ),
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              border: Border.all(
-                                                color: DefensysTokens.borderOf(
-                                                  context,
-                                                ),
-                                              ),
-                                            ),
-                                            child: PipelinePositionSelector(
-                                              selectedPosition:
-                                                  selectedPosition,
-                                              totalSlots: editing
-                                                  ? totalExisting
-                                                  : totalExisting + 1,
-                                              existingStages: existingStages,
-                                              currentStageName: label.text,
-                                              editing: editing,
-                                              initialOrder: currentOrder,
-                                              isLocked: stageIsLocked,
-                                              minPosition: minPosition,
-                                              lockReason: lockReason,
-                                              onPositionChanged: (val) {
-                                                setDialogState(
-                                                  () => selectedPosition = val,
-                                                );
-                                              },
-                                            ),
-                                          ),
-                                          const SizedBox(height: 16),
-
-                                          _buildDialogFormField(
+                                          Semantics(
                                             label: 'Stage description',
-                                            badge: 'Optional',
                                             child: TextField(
                                               controller: description,
                                               minLines: 2,
@@ -1865,7 +1835,7 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                               ),
                                               decoration: _dialogInputDecoration(
                                                 hintText:
-                                                    'Provide brief guidance or objectives for this defense milestone...',
+                                                    'Brief guidance or objectives for this stage',
                                               ),
                                             ),
                                           ),
@@ -2185,174 +2155,141 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
 
                       // Footer Actions Bar
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compactDialog ? 12 : 24,
                           vertical: 14,
                         ),
                         decoration: BoxDecoration(
-                          color: DefensysTokens.surfaceHigherOf(context),
+                          color: DefensysTokens.backgroundOf(context),
                           border: Border(
                             top: BorderSide(
                               color: DefensysTokens.borderOf(context),
                             ),
                           ),
                         ),
-                        child: StageSetupActions(
-                          children: [
-                            TextButton(
-                              onPressed: () =>
-                                  Navigator.pop(dialogContext, false),
-                              style: TextButton.styleFrom(
+                        child: DefensysShadcnScope(
+                          maroonActions: true,
+                          child: StageSetupActions(
+                            children: [
+                              ShadButton.ghost(
+                                onPressed: () =>
+                                    Navigator.pop(dialogContext, false),
                                 foregroundColor: DefensysTokens.textSecondaryOf(
                                   context,
                                 ),
-                                textStyle: const TextStyle(
-                                  fontFamily: DefensysTokens.fontFamilyInter,
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                child: const Text('Cancel'),
                               ),
-                              child: const Text('Cancel'),
-                            ),
-                            if (!stageIsLocked) ...[
+                              if (!stageIsLocked) ...[
+                                const SizedBox(width: 4),
+                                ShadTooltip(
+                                  builder: (_) => const Text(
+                                    'Saved on this device until you finish setup.',
+                                  ),
+                                  child: ShadButton.outline(
+                                    key: const ValueKey('stage-save-progress'),
+                                    enabled: !savingDraft,
+                                    onPressed: () => saveAndLeave(),
+                                    child: Text(
+                                      savingDraft ? 'Saving…' : 'Save progress',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const Spacer(),
+                              StageSetupIssueAction(
+                                review: review,
+                                flaggedSteps: flaggedSteps,
+                                enabled: !savingDraft,
+                                readOnly: stageIsLocked,
+                                onReview: reviewIssue,
+                              ),
                               const SizedBox(width: 8),
-                              OutlinedButton.icon(
-                                onPressed: savingDraft
-                                    ? null
-                                    : () => saveAndLeave(),
-                                icon: const Icon(Icons.save_outlined, size: 16),
-                                label: Text(
-                                  savingDraft ? 'Saving draft…' : 'Save draft',
-                                ),
-                              ),
-                            ],
-                            const Spacer(),
-                            if (activeTab > 0) ...[
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  setDialogState(() => activeTab--);
-                                },
-                                icon: const Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 16,
-                                ),
-                                label: const Text('Back'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: DefensysTokens.textPrimaryOf(
-                                    context,
-                                  ),
-                                  side: BorderSide(
-                                    color: DefensysTokens.borderOf(context),
-                                  ),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 10,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontFamily: DefensysTokens.fontFamilyInter,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            if (activeTab < 2)
-                              ElevatedButton.icon(
-                                onPressed: savingDraft
-                                    ? null
-                                    : () {
-                                        final currentIssues = currentReview()
-                                            .details
-                                            .where(
-                                              (issue) =>
-                                                  issue.step == activeTab,
-                                            );
-                                        if (currentIssues.isNotEmpty) {
-                                          reviewIssue(currentIssues.first);
-                                          return;
-                                        }
-                                        setDialogState(() {
-                                          activeTab++;
-                                          startedSteps.add(activeTab);
-                                        });
-                                      },
-                                icon: const Icon(
-                                  Icons.arrow_forward_rounded,
-                                  size: 16,
-                                ),
-                                label: Text(
-                                  activeTab == 0
-                                      ? 'Next: Grading & Rubrics'
-                                      : 'Next: Deliverables',
-                                ),
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.maroon,
-                                  foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 10,
-                                  ),
-                                  textStyle: const TextStyle(
-                                    fontFamily: DefensysTokens.fontFamilyInter,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                ),
-                              ),
-                            if (activeTab == 2)
-                              DefensysShadcnScope(
-                                child: ShadButton(
-                                  onPressed: savingDraft
-                                      ? null
-                                      : () async {
-                                          final blockers = currentReview()
-                                              .issuesForSave(
-                                                publishing:
-                                                    isActive && !wasPublished,
-                                                weeklyError:
-                                                    weeklySettingsError(
-                                                      weeklyConfig,
-                                                      weeklyTemplate,
-                                                      requireTemplate: isActive,
-                                                    ),
-                                              );
-                                          if (blockers.isNotEmpty) {
-                                            reviewIssue(blockers.first);
-                                            return;
-                                          }
-                                          setDialogState(
-                                            () => savingDraft = true,
-                                          );
-                                          final savedDraft =
-                                              await persistDraft();
-                                          if (!dialogContext.mounted ||
-                                              stageDialogRoute?.isActive !=
-                                                  true) {
-                                            return;
-                                          }
-                                          if (!savedDraft) {
-                                            setDialogState(
-                                              () => savingDraft = false,
-                                            );
-                                            return;
-                                          }
-                                          Navigator.pop(dialogContext, true);
-                                        },
-                                  leading: Icon(
-                                    isActive
-                                        ? Icons.save_rounded
-                                        : Icons.check_circle_outline_rounded,
+                              if (activeTab > 0) ...[
+                                ShadButton.outline(
+                                  key: const ValueKey('stage-setup-back'),
+                                  onPressed: () =>
+                                      setDialogState(() => activeTab--),
+                                  leading: const Icon(
+                                    LucideIcons.arrowLeft,
                                     size: 16,
                                   ),
-                                  backgroundColor: DefensysTokens.maroon,
-                                  foregroundColor: Colors.white,
+                                  child: const Text('Back'),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              if (activeTab < 2)
+                                ShadButton(
+                                  key: const ValueKey('stage-setup-next'),
+                                  enabled: !savingDraft,
+                                  onPressed: () {
+                                    final currentIssues = currentReview()
+                                        .details
+                                        .where(
+                                          (issue) => issue.step == activeTab,
+                                        );
+                                    if (currentIssues.isNotEmpty) {
+                                      reviewIssue(currentIssues.first);
+                                      return;
+                                    }
+                                    setDialogState(() {
+                                      activeTab++;
+                                      startedSteps.add(activeTab);
+                                    });
+                                  },
+                                  trailing: const Icon(
+                                    LucideIcons.arrowRight,
+                                    size: 16,
+                                  ),
+                                  child: const Text('Next'),
+                                ),
+                              if (activeTab == 2) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: StagePublicationSettings(
+                                    published: isActive,
+                                    currentlyPublished: wasPublished,
+                                    isNew: !editing,
+                                    enabled: !savingDraft && !stageIsLocked,
+                                    lockReason: stageIsLocked
+                                        ? lockReason ??
+                                              'Publication is locked for this stage.'
+                                        : null,
+                                    onChanged: (value) =>
+                                        setDialogState(() => isActive = value),
+                                  ),
+                                ),
+                                ShadButton(
+                                  key: const ValueKey('stage-setup-save'),
+                                  enabled: !savingDraft,
+                                  onPressed: () async {
+                                    final blockers = currentReview()
+                                        .issuesForSave(
+                                          publishing: isActive && !wasPublished,
+                                          weeklyError: weeklySettingsError(
+                                            weeklyConfig,
+                                            weeklyTemplate,
+                                            requireTemplate: isActive,
+                                          ),
+                                        );
+                                    if (blockers.isNotEmpty) {
+                                      revealedSteps.addAll(
+                                        blockers.map((issue) => issue.step),
+                                      );
+                                      reviewIssue(blockers.first);
+                                      return;
+                                    }
+                                    setDialogState(() => savingDraft = true);
+                                    final savedDraft = await persistDraft();
+                                    if (!dialogContext.mounted ||
+                                        stageDialogRoute?.isActive != true) {
+                                      return;
+                                    }
+                                    if (!savedDraft) {
+                                      setDialogState(() => savingDraft = false);
+                                      return;
+                                    }
+                                    Navigator.pop(dialogContext, true);
+                                  },
                                   child: Text(
                                     wasPublished
                                         ? (isActive
@@ -2365,8 +2302,9 @@ class _DefenseStagesScreenState extends ConsumerState<DefenseStagesScreen> {
                                               : 'Save as draft'),
                                   ),
                                 ),
-                              ),
-                          ],
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     ],

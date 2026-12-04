@@ -33,78 +33,44 @@ class DefenseStagesMap extends StatelessWidget {
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
       decoration: BoxDecoration(
         color: DefensysTokens.surfaceOf(context),
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: DefensysTokens.borderOf(context)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
             children: [
               Expanded(
-                child: Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: DefensysTokens.maroonOf(
-                          context,
-                        ).withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(7),
-                      ),
-                      child: Icon(
-                        isCapstone
-                            ? Icons.alt_route_rounded
-                            : Icons.event_available_rounded,
-                        size: 16,
-                        color: DefensysTokens.maroonTextOf(context),
-                      ),
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    (title ?? (isCapstone ? 'Capstone journey' : 'Milestones'))
+                        .toUpperCase(),
+                    style: TextStyle(
+                      fontFamily: DefensysTokens.fontFamilyInter,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.8,
+                      color: DefensysTokens.textSecondaryOf(context),
                     ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        title ??
-                            (isCapstone
-                                ? 'Capstone Defense Stages'
-                                : 'Milestone Stages'),
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.bold,
-                          color: DefensysTokens.textPrimaryOf(context),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: DefensysTokens.maroonOf(
-                    context,
-                  ).withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Stage ${activeStageIdx >= 0 ? activeStageIdx + 1 : 1} of ${stageOptions.length}',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: DefensysTokens.maroonTextOf(context),
-                  ),
+              Text(
+                'Stage ${activeStageIdx >= 0 ? activeStageIdx + 1 : 1} of ${stageOptions.length}',
+                style: TextStyle(
+                  fontFamily: DefensysTokens.fontFamilyInter,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: DefensysTokens.textSecondaryOf(context),
                 ),
               ),
             ],
@@ -194,13 +160,13 @@ class DefenseStagesMap extends StatelessWidget {
                       statusIcon = Icons.assignment_late_rounded;
                     } else if (isStagePassed) {
                       statusLabel = 'Passed';
-                      statusColor = const Color(0xFF15803D);
+                      statusColor = DefensysTokens.successTextOf(context);
                       statusIcon = Icons.check_circle_rounded;
                     } else {
                       statusLabel = isActive ? 'Current' : 'Upcoming';
                       statusColor = isActive
-                          ? DefensysTokens.maroonOf(context)
-                          : const Color(0xFF94A3B8);
+                          ? DefensysTokens.maroonTextOf(context)
+                          : DefensysTokens.textSecondaryOf(context);
                       statusIcon = null;
                     }
 
@@ -216,48 +182,49 @@ class DefenseStagesMap extends StatelessWidget {
                       nodeBg = const Color(0xFF3B82F6);
                       nodeBorder = const Color(0xFF2563EB);
                     } else if (isStagePassed) {
-                      nodeBg = const Color(0xFF16A34A);
-                      nodeBorder = const Color(0xFF15803D);
+                      nodeBg = DefensysTokens.successFillOf(context);
+                      nodeBorder = DefensysTokens.successFillOf(context);
                     } else {
                       nodeBg = isActive
                           ? DefensysTokens.maroonOf(context)
-                          : const Color(0xFFF1F5F9);
+                          : DefensysTokens.surfaceHigherOf(context);
                       nodeBorder = isActive
                           ? DefensysTokens.maroonOf(context)
-                          : const Color(0xFFCBD5E1);
+                          : DefensysTokens.borderOf(context);
                     }
 
                     Widget nodeInner;
                     if (isForRedefense) {
                       nodeInner = const Icon(
                         Icons.replay_rounded,
-                        size: 18,
+                        size: 15,
                         color: Colors.white,
                       );
                     } else if (isRevisionsDue) {
                       nodeInner = const Icon(
                         Icons.pending_actions_rounded,
-                        size: 18,
+                        size: 15,
                         color: Colors.white,
                       );
                     } else if (isRequirementsDue) {
                       nodeInner = const Icon(
                         Icons.upload_file_rounded,
-                        size: 18,
+                        size: 15,
                         color: Colors.white,
                       );
                     } else if (isStagePassed) {
                       nodeInner = const Icon(
                         Icons.check_rounded,
-                        size: 19,
+                        size: 16,
                         color: Colors.white,
                       );
                     } else if (isActive) {
                       nodeInner = Text(
                         '${stageIdx + 1}',
                         style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w900,
+                          fontFamily: DefensysTokens.fontFamilyInter,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
                       );
@@ -281,140 +248,103 @@ class DefenseStagesMap extends StatelessWidget {
                             vertical: 4,
                             horizontal: 2,
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              // Status label
-                              Row(
+                          child: Semantics(
+                            selected: isSelected,
+                            button: true,
+                            label: '$stageLabel, $statusLabel',
+                            child: ExcludeSemantics(
+                              child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (statusIcon != null)
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 2),
-                                      child: Icon(
-                                        statusIcon,
-                                        size: 9,
-                                        color: statusColor,
-                                      ),
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 200),
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      color: nodeBg,
+                                      shape: BoxShape.circle,
+                                      border:
+                                          isActive || isCleared || isSelected
+                                          ? null
+                                          : Border.all(color: nodeBorder),
+                                      boxShadow: isSelected
+                                          ? [
+                                              BoxShadow(
+                                                color: nodeBorder.withValues(
+                                                  alpha: 0.18,
+                                                ),
+                                                spreadRadius: 4,
+                                              ),
+                                            ]
+                                          : null,
                                     ),
+                                    child: Center(child: nodeInner),
+                                  ),
+                                  const SizedBox(height: 8),
                                   Text(
-                                    statusLabel,
+                                    stageLabel,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w700,
-                                      color: statusColor,
+                                      fontFamily:
+                                          DefensysTokens.fontFamilyInter,
+                                      fontSize: 12.5,
+                                      height: 1.25,
+                                      fontWeight: isSelected
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color: isSelected
+                                          ? (isActive && !isCleared
+                                                ? DefensysTokens.maroonTextOf(
+                                                    context,
+                                                  )
+                                                : DefensysTokens.textPrimaryOf(
+                                                    context,
+                                                  ))
+                                          : (isActive || isCleared
+                                                ? DefensysTokens.textPrimaryOf(
+                                                    context,
+                                                  )
+                                                : DefensysTokens.textSecondaryOf(
+                                                    context,
+                                                  )),
                                     ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (statusIcon != null)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 3,
+                                          ),
+                                          child: Icon(
+                                            statusIcon,
+                                            size: 11,
+                                            color: statusColor,
+                                          ),
+                                        ),
+                                      Flexible(
+                                        child: Text(
+                                          statusLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily:
+                                                DefensysTokens.fontFamilyInter,
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w500,
+                                            color: statusColor,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 4),
-
-                              // Node Circle with Selection Ring
-                              Container(
-                                width: 34,
-                                height: 34,
-                                decoration: BoxDecoration(
-                                  color: nodeBg,
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: isSelected ? nodeBorder : nodeBg,
-                                    width: isSelected
-                                        ? 3.0
-                                        : (isActive ? 2.5 : 1.5),
-                                  ),
-                                  boxShadow: isSelected
-                                      ? [
-                                          BoxShadow(
-                                            color: nodeBorder.withValues(
-                                              alpha: 0.45,
-                                            ),
-                                            blurRadius: 10,
-                                            spreadRadius: 2,
-                                          ),
-                                        ]
-                                      : (isActive
-                                            ? [
-                                                BoxShadow(
-                                                  color:
-                                                      DefensysTokens.maroonOf(
-                                                        context,
-                                                      ).withValues(alpha: 0.35),
-                                                  blurRadius: 8,
-                                                  spreadRadius: 1,
-                                                ),
-                                              ]
-                                            : (isCleared
-                                                  ? [
-                                                      BoxShadow(
-                                                        color: nodeBorder
-                                                            .withValues(
-                                                              alpha: 0.25,
-                                                            ),
-                                                        blurRadius: 6,
-                                                        offset: const Offset(
-                                                          0,
-                                                          2,
-                                                        ),
-                                                      ),
-                                                    ]
-                                                  : null)),
-                                ),
-                                child: Center(child: nodeInner),
-                              ),
-                              const SizedBox(height: 6),
-
-                              // Stage Title
-                              Text(
-                                stageLabel,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: isSelected
-                                      ? FontWeight.w900
-                                      : (isActive
-                                            ? FontWeight.w800
-                                            : (isCleared
-                                                  ? FontWeight.w700
-                                                  : FontWeight.w600)),
-                                  color: isSelected
-                                      ? statusColor
-                                      : (isActive
-                                            ? DefensysTokens.textPrimaryOf(
-                                                context,
-                                              )
-                                            : (isCleared
-                                                  ? DefensysTokens.textPrimaryOf(
-                                                      context,
-                                                    )
-                                                  : DefensysTokens.textSecondaryOf(
-                                                      context,
-                                                    ))),
-                                ),
-                              ),
-                              if (isSelected) ...[
-                                const SizedBox(height: 2),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: statusColor.withValues(alpha: 0.12),
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Text(
-                                    'Viewing',
-                                    style: TextStyle(
-                                      fontSize: 8.5,
-                                      fontWeight: FontWeight.w800,
-                                      color: statusColor,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
+                            ),
                           ),
                         ),
                       ),
@@ -437,13 +367,13 @@ class DefenseStagesMap extends StatelessWidget {
                     return Expanded(
                       flex: 1,
                       child: Padding(
-                        padding: const EdgeInsets.only(top: 28),
+                        padding: const EdgeInsets.only(top: 18),
                         child: Container(
-                          height: 3,
+                          height: 2,
                           decoration: BoxDecoration(
                             color: isLineCompleted
-                                ? const Color(0xFF16A34A)
-                                : const Color(0xFFE2E8F0),
+                                ? DefensysTokens.successFillOf(context)
+                                : DefensysTokens.borderOf(context),
                             borderRadius: BorderRadius.circular(2),
                           ),
                         ),
@@ -453,7 +383,8 @@ class DefenseStagesMap extends StatelessWidget {
                 }),
               );
               final scale = MediaQuery.textScalerOf(context).scale(1);
-              final trackWidth = (stepCount * 4 - 1) / 3 * 96 * (scale > 1 ? scale : 1);
+              final trackWidth =
+                  (stepCount * 4 - 1) / 3 * 96 * (scale > 1 ? scale : 1);
               if (constraints.maxWidth < trackWidth) {
                 return SingleChildScrollView(
                   scrollDirection: Axis.horizontal,

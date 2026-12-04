@@ -131,4 +131,16 @@ void main() {
     ]);
     expect(project.overview?.previewText, 'Existing background');
   });
+  test('a document without an identified section never shows its raw start', () {
+    final cover = VaultEntry.fromJson({
+      'id': 'cover',
+      'file_name': 'manuscript.pdf',
+      'document_kind': 'final',
+      'summary': 'A Capstone Project Presented to the Department',
+      'overview_label': '',
+      'overview_text': '',
+    });
+    expect(cover.previewText, isEmpty);
+    expect(LibraryProject('team', [cover]).overview, isNull);
+  });
 }

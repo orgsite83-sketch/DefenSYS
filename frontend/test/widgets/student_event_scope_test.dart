@@ -159,8 +159,10 @@ void main() {
           capstoneDeliverablesProvider.overrideWith(_PastEventSelection.new),
         ],
       );
-      expect(find.text('System Pitching'), findsOneWidget);
+      // Title plus its step in the stage tracker.
+      expect(find.text('System Pitching'), findsNWidgets(2));
       expect(find.textContaining('Cleared'), findsNothing);
+      expect(find.textContaining('cleared'), findsNothing);
       expect(
         find.textContaining('Awaiting schedule assignment'),
         findsOneWidget,

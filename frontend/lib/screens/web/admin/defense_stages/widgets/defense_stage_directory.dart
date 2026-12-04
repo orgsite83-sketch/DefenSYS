@@ -11,11 +11,14 @@ import '../../../../../widgets/status_badge.dart';
 import '../../../../../widgets/setup/setup_requirement_panels.dart';
 import '../../../../../widgets/academic/capstone_history_filters.dart';
 import '../../student_teams/components/student_teams_toolbar.dart';
-import '../../user_management/bulk_import/official_class_list_parser.dart' show DashedBorder;
+import '../../user_management/bulk_import/official_class_list_parser.dart'
+    show DashedBorder;
 
 bool stageSetupLocked(Map<String, dynamic> stage) =>
     stage['history_read_only'] == true ||
-    stage['is_locked'] == true || stage['structure_locked'] == true || stage['status'] == 'locked';
+    stage['is_locked'] == true ||
+    stage['structure_locked'] == true ||
+    stage['status'] == 'locked';
 
 bool stagePublished(Map<String, dynamic> stage) => stage['is_active'] is bool
     ? stage['is_active'] == true
@@ -379,15 +382,15 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           child: Text(_refreshing ? 'Refreshing…' : 'Refresh'),
         ),
         if (widget.state.historyScope != 'history')
-        ShadButton(
-          enabled: !_busy && !_stale,
-          backgroundColor: DefensysTokens.maroonOf(context),
-          hoverBackgroundColor: DefensysTokens.maroonDark,
-          foregroundColor: Colors.white,
-          leading: const Icon(LucideIcons.plus, size: 16),
-          onPressed: _addStage,
-          child: Text(_adding ? 'Preparing stage…' : 'Add stage'),
-        ),
+          ShadButton(
+            enabled: !_busy && !_stale,
+            backgroundColor: DefensysTokens.maroonOf(context),
+            hoverBackgroundColor: DefensysTokens.maroonDark,
+            foregroundColor: Colors.white,
+            leading: const Icon(LucideIcons.plus, size: 16),
+            onPressed: _addStage,
+            child: Text(_adding ? 'Preparing stage…' : 'Add stage'),
+          ),
       ],
     );
     return compact
@@ -597,23 +600,44 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
   Widget _phaseEmptyState({required bool readOnly}) => DashedBorder(
     color: _border,
     radius: 6,
-    child: SizedBox(width: double.infinity, child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text('No stages configured for this semester', textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: _ink)),
-        const SizedBox(height: 6),
-        Text('Awaiting stage setup', textAlign: TextAlign.center, style: _small),
-        if (!readOnly) ...[
-          const SizedBox(height: 18),
-          ShadButton(size: ShadButtonSize.sm, enabled: !_busy,
-            backgroundColor: DefensysTokens.maroonOf(context),
-            foregroundColor: Colors.white,
-            leading: const Icon(LucideIcons.plus, size: 14),
-            onPressed: _addStage, child: const Text('Add stage')),
-        ],
-      ]),
-    )),
+    child: SizedBox(
+      width: double.infinity,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'No stages configured for this semester',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: _ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Awaiting stage setup',
+              textAlign: TextAlign.center,
+              style: _small,
+            ),
+            if (!readOnly) ...[
+              const SizedBox(height: 18),
+              ShadButton(
+                size: ShadButtonSize.sm,
+                enabled: !_busy,
+                backgroundColor: DefensysTokens.maroonOf(context),
+                foregroundColor: Colors.white,
+                leading: const Icon(LucideIcons.plus, size: 14),
+                onPressed: _addStage,
+                child: const Text('Add stage'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    ),
   );
 
   List<Widget> _phaseStageItems(
@@ -627,7 +651,8 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
         _stageItemWithSpine(
           stage: stages[i],
           index: widget.state.stages.indexWhere(
-            (s) => s['id'] == stages[i]['id'] &&
+            (s) =>
+                s['id'] == stages[i]['id'] &&
                 s['semester_id'] == stages[i]['semester_id'],
           ),
           isLast: lastGroup && i == stages.length - 1,
@@ -671,11 +696,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
                 _buildMilestoneNode(stage, index),
                 if (!isLast)
                   Expanded(
-                    child: Center(
-                      child: Container(
-                        width: 2,
-                        color: _border)
-                    ),
+                    child: Center(child: Container(width: 2, color: _border)),
                   ),
               ],
             ),
@@ -699,11 +720,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
         children: [
           SizedBox(
             width: 44,
-            child: Center(
-              child: Container(
-                width: 2,
-                color: _border)
-            ),
+            child: Center(child: Container(width: 2, color: _border)),
           ),
           const SizedBox(width: 14),
           const Spacer(),
@@ -739,7 +756,11 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           shape: BoxShape.circle,
           border: Border.all(color: _surface, width: 1.5),
         ),
-        child: const Icon(LucideIcons.lockKeyhole, size: 8, color: Colors.white,),
+        child: const Icon(
+          LucideIcons.lockKeyhole,
+          size: 8,
+          color: Colors.white,
+        ),
       );
       tooltipMessage =
           'Configuration locked · ${stage['lock_reason'] ?? stage['structure_lock_reason'] ?? 'Defenses scheduled'}';
@@ -753,7 +774,11 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           shape: BoxShape.circle,
           border: Border.all(color: _surface, width: 1.5),
         ),
-        child: const Icon(LucideIcons.circleDashed, size: 8, color: Colors.white,),
+        child: const Icon(
+          LucideIcons.circleDashed,
+          size: 8,
+          color: Colors.white,
+        ),
       );
       tooltipMessage = 'Draft milestone';
     } else if (ready) {
@@ -783,7 +808,11 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           shape: BoxShape.circle,
           border: Border.all(color: _surface, width: 1.5),
         ),
-        child: const Icon(LucideIcons.alertTriangle, size: 8, color: Colors.white,),
+        child: const Icon(
+          LucideIcons.alertTriangle,
+          size: 8,
+          color: Colors.white,
+        ),
       );
       tooltipMessage = issues.join('\n');
     }
@@ -814,11 +843,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
               ),
             ),
           ),
-          Positioned(
-            top: -3,
-            right: -3,
-            child: cornerBadge
-          ),
+          Positioned(top: -3, right: -3, child: cornerBadge),
         ],
       ),
     );
@@ -827,7 +852,8 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
   Widget _readiness(Map<String, dynamic> stage) {
     final issues = stageSetupIssues(stage);
     final ready = issues.isEmpty;
-    final draft = !stagePublished(stage) && stage['is_officially_complete'] != true;
+    final draft =
+        !stagePublished(stage) && stage['is_officially_complete'] != true;
     return Tooltip(
       key: ValueKey('stage-setup-status-${stage['id']}'),
       triggerMode: TooltipTriggerMode.tap,
@@ -1113,22 +1139,22 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
         ),
       ),
       if (stage['history_read_only'] != true)
-      _StageActionsMenu(
-        stage: stage,
-        busy: _busy || _stale,
-        canMoveUp:
-            index > 0 &&
-            !stageSetupLocked(stage) &&
-            !stageSetupLocked(widget.state.stages[index - 1]),
-        canMoveDown:
-            index < widget.state.stages.length - 1 &&
-            !stageSetupLocked(stage) &&
-            !stageSetupLocked(widget.state.stages[index + 1]),
-        onPublish: () => widget.onPublish(stage),
-        onDelete: () => widget.onDelete(stage),
-        onMoveUp: () => widget.onMove(stage, index, -1),
-        onMoveDown: () => widget.onMove(stage, index, 1),
-      ),
+        _StageActionsMenu(
+          stage: stage,
+          busy: _busy || _stale,
+          canMoveUp:
+              index > 0 &&
+              !stageSetupLocked(stage) &&
+              !stageSetupLocked(widget.state.stages[index - 1]),
+          canMoveDown:
+              index < widget.state.stages.length - 1 &&
+              !stageSetupLocked(stage) &&
+              !stageSetupLocked(widget.state.stages[index + 1]),
+          onPublish: () => widget.onPublish(stage),
+          onDelete: () => widget.onDelete(stage),
+          onMoveUp: () => widget.onMove(stage, index, -1),
+          onMoveDown: () => widget.onMove(stage, index, 1),
+        ),
     ],
   );
 
@@ -1168,8 +1194,13 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
       ],
     );
     final managed = _rows(stage['system_deliverables']);
-    final system = managed.where((row) => row['source'] != 'weekly_reports').toList();
-    final deliverables = [..._rows(stage['deliverables']), ...managed.where((row) => row['source'] == 'weekly_reports')];
+    final system = managed
+        .where((row) => row['source'] != 'weekly_reports')
+        .toList();
+    final deliverables = [
+      ..._rows(stage['deliverables']),
+      ...managed.where((row) => row['source'] == 'weekly_reports'),
+    ];
     final pre = deliverables
         .where((d) => (d['deliverable_type'] ?? d['type']) == 'pre')
         .toList();
@@ -1233,8 +1264,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           Text(
             widget.state.historyScope == 'history'
                 ? 'No stage records for this selection'
-                :
-            'Build your defense sequence',
+                : 'Build your defense sequence',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 17,
@@ -1246,8 +1276,7 @@ class _DefenseStageDirectoryState extends State<DefenseStageDirectory> {
           Text(
             widget.state.historyScope == 'history'
                 ? 'Choose another intake, phase, or stage.'
-                :
-            'Add your first stage, then configure its rubrics and requirements.',
+                : 'Add your first stage, then configure its rubrics and requirements.',
             textAlign: TextAlign.center,
             style: _small,
           ),

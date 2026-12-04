@@ -91,7 +91,12 @@ def submission_count(team, label):
     if not label:
         return 0
     scope = Q(archive_semester=team.semester)
-    if not team.term_participations.exclude(semester=team.semester).exists():
+    prefetched = getattr(team, '_overview_term_participations', None)
+    if prefetched is not None:
+        other_terms = any(row.semester_id != team.semester_id for row in prefetched)
+    else:
+        other_terms = team.term_participations.exclude(semester=team.semester).exists()
+    if not other_terms:
         scope |= Q(archive_semester__isnull=True)
     return team.deliverable_submissions.filter(stage_label=label,
         project_version=team.project_version).filter(scope).count()

@@ -35,15 +35,12 @@ void main() {
       await tester.pump();
       expect(requiredMinutes, isTrue);
       expect(tester.widget<ShadSwitch>(toggle).value, isTrue);
-      expect(find.textContaining('Adds signed minutes in Step 3'), findsOneWidget);
+      expect(find.text('Requires a documenter when scheduling.'), findsOneWidget);
       await tester.tap(toggle);
       await tester.pump();
       expect(requiredMinutes, isFalse);
       expect(tester.widget<ShadSwitch>(toggle).value, isFalse);
-      expect(
-        find.text('Signed minutes are not required for stage completion.'),
-        findsOneWidget,
-      );
+      expect(find.text('Signed minutes'), findsOneWidget);
     },
   );
 

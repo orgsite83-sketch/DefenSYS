@@ -684,11 +684,10 @@ void main() {
       (container.read(rubricEngineProvider.notifier) as _Rubrics).lockPanel();
       await tester.pumpAndSettle();
       expect(
-        tester
-            .widget<ShadInput>(find.byKey(const ValueKey('rubric-name')))
-            .enabled,
-        isFalse,
+        find.byKey(const ValueKey('rubric-read-only-summary')),
+        findsOneWidget,
       );
+      expect(find.byKey(const ValueKey('rubric-name')), findsNothing);
       await _tap(tester, const ValueKey('rubric-destination-3'));
       expect(
         tester
@@ -709,6 +708,65 @@ void main() {
       expect(_nameValue(tester), 'Concept selection — Panel Rubric');
     },
   );
+  testWidgets('evaluation types show each rubric status', (tester) async {
+    await _pump(tester);
+    final panel = find.byKey(const ValueKey('rubric-evaluation-panel'));
+    final adviser = find.byKey(const ValueKey('rubric-evaluation-adviser'));
+    expect(
+      find.descendant(of: panel, matching: find.text('Published')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: adviser, matching: find.text('Rubric needed')),
+      findsOneWidget,
+    );
+    expect(find.text('Assigned'), findsNothing);
+    // One export: the stage workspace header, not a second one in the card.
+    expect(find.byType(ReportExportMenu), findsOneWidget);
+    expect(find.text('Capstone Program'), findsNothing);
+  });
+  testWidgets(
+    'locked rubric shows a summary, no action bar, and duplicates to a draft',
+    (tester) async {
+      final container = await _pump(tester);
+      (container.read(rubricEngineProvider.notifier) as _Rubrics).lockPanel();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rubric-lock-notice')), findsOneWidget);
+      expect(find.text('Technical quality'), findsOneWidget);
+      expect(find.byKey(const ValueKey('rubric-editor-actions')), findsNothing);
+      await _tap(tester, const ValueKey('rubric-duplicate-to-edit'));
+      expect(find.text('Create reusable template'), findsOneWidget);
+      expect(_nameValue(tester), 'Proposal Defense — Panel Rubric (copy)');
+      expect(await container.read(unsavedChangesSaveDraftProvider)!(), isTrue);
+      await tester.pumpAndSettle();
+      final payload =
+          (container.read(rubricEngineProvider.notifier) as _Rubrics)
+              .savedPayload!;
+      expect(payload['defense_stage_id'], isNull);
+      expect(payload['status'], 'draft');
+      expect(payload['evaluation_type'], 'panel');
+      expect((payload['criteria'] as List).single['name'], 'Technical quality');
+      await tester.pumpAndSettle(const Duration(seconds: 8));
+    },
+  );
+  for (final width in [320.0, 1440.0]) {
+    for (final dark in [false, true]) {
+      testWidgets('locked summary fits $width pixels, dark=$dark', (
+        tester,
+      ) async {
+        final container = await _pump(tester, width: width, dark: dark);
+        (container.read(rubricEngineProvider.notifier) as _Rubrics).lockPanel();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await capturePreview(
+          tester,
+          find.byType(RubricEngineScreen),
+          'rubric-locked-${dark ? 'dark' : 'light'}-${width.toInt()}',
+          viewport: true,
+        );
+      });
+    }
+  }
   testWidgets(
     'templates and historical rubrics open inside the same workspace',
     (tester) async {
@@ -744,10 +802,12 @@ void main() {
         final bar = find.byKey(const ValueKey('rubric-editor-actions'));
         final before = tester.getRect(bar);
         expect(find.text('Save as Draft').hitTestable(), findsOneWidget);
-        final scroll = find.ancestor(
-          of: find.byKey(const ValueKey('rubric-editor-content')),
-          matching: find.byType(SingleChildScrollView),
-        ).first;
+        final scroll = find
+            .ancestor(
+              of: find.byKey(const ValueKey('rubric-editor-content')),
+              matching: find.byType(SingleChildScrollView),
+            )
+            .first;
         await tester.drag(scroll, const Offset(0, -500));
         await tester.pumpAndSettle();
         expect(tester.getRect(bar), before);

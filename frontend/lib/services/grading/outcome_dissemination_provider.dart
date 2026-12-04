@@ -36,7 +36,12 @@ class OutcomeDisseminationApi {
                     headers: {'Content-Type': 'application/json'},
                     body: jsonEncode(body),
                   ))
-            .timeout(const Duration(seconds: 30));
+            .timeout(
+              const Duration(seconds: 30),
+              onTimeout: () => throw Exception(
+                'The server took too long to respond. Try again.',
+              ),
+            );
     final decoded = jsonDecode(utf8.decode(response.bodyBytes));
     if (response.statusCode != 200) {
       final detail = decoded is Map

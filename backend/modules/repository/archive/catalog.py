@@ -17,7 +17,8 @@ from rest_framework.exceptions import NotFound, ValidationError
 from defensys_backend.media_sessions import grant_cache
 from repository.deliverables.models import DeliverableSubmissionFile
 from repository.deliverables.services import definition_for
-from .library import enrich_library_entry
+from repository.deliverables.manuscript_sections import SECTION_VERSION
+from .library import OVERVIEW_VERSION, enrich_library_entry
 from .public_taxonomy import VERSION, enrich_public_tags
 from .ml_search import filter_and_rank_entries
 from .services import (capstone_visible_queryset, pit_visible_deliverables_queryset,
@@ -81,7 +82,8 @@ def visible_projects(project_key=None):
                 semester = source.archive_semester or (team.semester if team else None)
                 context.append([semester.label, semester.school_year.label] if semester else None)
             fingerprint.append(context)
-        digest = hashlib.sha256(json.dumps([settings.SECRET_KEY, VERSION, fingerprint],
+        # Reader/overview versions: a parser change must not serve cached overviews.
+        digest = hashlib.sha256(json.dumps([settings.SECRET_KEY, VERSION, SECTION_VERSION, OVERVIEW_VERSION, fingerprint],
             cls=DjangoJSONEncoder, sort_keys=True).encode()).hexdigest()
         cache = grant_cache()
         cache_key = 'repository-project-v1:' + digest

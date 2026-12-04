@@ -38,7 +38,8 @@ class FacultyCalendarScopeTests(APITestCase):
         old.team.adviser = self.lead
         old.team.save()
 
-        self.assertEqual(self.rows('adviser'), {advised.pk})
+        # Earlier-term defenses of an advised team remain part of its record.
+        self.assertEqual(self.rows('adviser'), {advised.pk, old.pk})
         self.assertEqual(self.rows('instructor'), {taught.pk})
         self.assertEqual(self.rows('operations'), {lead_only.pk})
         self.assertIn(panel_only.pk, self.rows())

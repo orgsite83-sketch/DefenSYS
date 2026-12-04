@@ -20,7 +20,21 @@ from student_teams.models import StudentTeam, TeamMembership
 
 
 class CurriculumExplorerTests(APITestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        # These tests check counting, source selection and refresh workflows, not model
+        # quality. Pin the deterministic authored-example classifier so retraining the
+        # deployed artifact (naive_bayes_model.pkl) cannot change their expectations.
+        from repository.deliverables.naive_bayes_classifier import NaiveBayesClassifier
+        cls.authored_classifier = NaiveBayesClassifier()
+        cls.authored_classifier.train_from_examples()
+
     def setUp(self):
+        pinned = patch('repository.deliverables.naive_bayes_classifier.get_classifier',
+                       return_value=self.authored_classifier)
+        pinned.start()
+        self.addCleanup(pinned.stop)
         user = get_user_model()
         self.admin = user.objects.create_user(username='analytics-admin', role='admin')
         self.student = user.objects.create_user(username='analytics-student', role='student')

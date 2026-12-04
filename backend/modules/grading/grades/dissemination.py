@@ -10,6 +10,7 @@ from django.utils import timezone
 from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from authentication_access_control.scopes import is_admin_user, grade_records_for
+from defensys_backend.read_projection import read_projection
 from .dissemination_models import OutcomeRelease, OutcomeReleaseBatch, OutcomeReleaseControl
 from .models import TeamGrade
 
@@ -90,10 +91,10 @@ def snapshot(grade):
             'concepts': concepts}
 
 
-def metadata(grade, *, panel_complete=None):
+def metadata(grade, *, panel_complete=None, public=None):
     if not hasattr(grade, '_release_control'):
         hydrate([grade])
-    public = snapshot(grade)
+    public = public if public is not None else snapshot(grade)
     control = grade._release_control
     releases = list(control.releases.all()) if control else []
     latest = max(releases, key=lambda r: r.pk) if releases else None
@@ -136,8 +137,8 @@ def reviewed_entry(grade):
     from .services import team_grading_readiness
     rule = outcome_payload(grade)
     complete = rule['panel_complete'] if rule else team_grading_readiness(grade, grade.semester, grade.scope)['panel_complete']
-    info = metadata(grade, panel_complete=complete)
     public = snapshot(grade)
+    info = metadata(grade, panel_complete=complete, public=public)
     ids = recipients(grade)
     if public['revision_deadline'] and not public['revisions_cleared_at'] and grade.revision_deadline < timezone.localdate():
         info.update(can_release=False, reason='Correct the expired student deadline before dissemination.')
@@ -161,7 +162,23 @@ def scope_data(request, params):
     return data
 
 
+# Relations every reviewed_entry reads through `.all()`; loading them up front
+# keeps preview cost flat per team instead of ~25 queries each.
+REVIEW_RELATED = ('team', 'semester', 'schedule', 'schedule__team', 'schedule__rubric')
+REVIEW_PREFETCH = ('team__memberships', 'team__term_participations', 'schedule__team__memberships',
+                   'schedule__rubric__criteria', 'schedule__panel_assignments', 'schedule__guest_invitations',
+                   'schedule__guest_panelist_codes', 'panelist_submissions__criterion_scores',
+                   'panelist_submissions__section_scores', 'student_grades')
+
+
 def preview(request, data):
+    # Preview only reads, so shared rubric/policy lookups can be reused across
+    # teams for this request; the cache still discards itself on any write.
+    with read_projection():
+        return _preview(request, data)
+
+
+def _preview(request, data):
     require_admin(request.user)
     if not isinstance(data, dict):
         raise ValidationError('Submit a release selection object.')
@@ -171,11 +188,19 @@ def preview(request, data):
     selected = data.get('grade_ids')
     if selected is not None and (not isinstance(selected, list) or not selected or any(type(v) is not int for v in selected)):
         raise ValidationError('Select one or more team assessments.')
-    ids = set(selected) if selected is not None else set(cells)
+    excluded = []
+    if selected is not None:
+        ids = set(selected)
+    else:
+        # The masterlist already evaluated release state; only fully review the
+        # teams it marked ready. Confirm re-checks every included team.
+        ids = {gid for gid, cell in cells.items() if cell['dissemination'].get('can_release')}
+        excluded = sorted(({'team_name': (cell.get('team') or {}).get('name', ''), **cell['dissemination']}
+                           for gid, cell in cells.items() if gid not in ids), key=lambda e: (e['team_name'], e.get('schedule_id') or 0))
     if not ids <= cells.keys():
         raise PermissionDenied('The selection is outside the current authorized masterlist.')
-    grades = hydrate(TeamGrade.all_objects.filter(pk__in=ids).select_related('team', 'semester', 'schedule'))
-    entries, excluded = [], []
+    grades = hydrate(TeamGrade.all_objects.filter(pk__in=ids).select_related(*REVIEW_RELATED).prefetch_related(*REVIEW_PREFETCH))
+    entries = []
     for grade in sorted(grades, key=lambda g: (g.team.name, g.pk)):
         entry = reviewed_entry(grade)
         if entry['metadata']['can_release']:

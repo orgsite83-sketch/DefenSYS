@@ -1,3 +1,5 @@
+import 'package:defensys/widgets/defense/defense_minutes_panel.dart';
+import 'package:defensys/widgets/repository/stage_next_step.dart';
 import 'package:defensys/navigation/workspace_http_context.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -714,7 +716,21 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
             _buildNoSignatureBanner(),
 
           // Horizontal Progress Step Header
-          _buildSigningFlowStepper(status, isDocumenter: isDocumenter),
+          _buildSigningFlowStepper(
+            status,
+            isDocumenter: isDocumenter,
+            yourTurn: _userNeedsToSign(
+              status,
+              isDocumenter,
+              isAdviser,
+              isAdmin,
+            ),
+            names: [
+              minutes['documenter_name']?.toString(),
+              minutes['adviser_name']?.toString(),
+              'Administrator',
+            ],
+          ),
           const SizedBox(height: 24),
           if (minutes['outcome_required'] == true &&
               minutes['decision_context'] == null) ...[
@@ -1142,19 +1158,12 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
     ),
   );
 
-  Widget _buildSigningFlowStepper(String? status, {bool isDocumenter = true}) {
-    final activeStep = switch (status) {
-      'submitted' => 1,
-      'adviser_signed' => 2,
-      'completed' => 3,
-      _ => 0,
-    };
-    final labels = [
-      'Editing',
-      'Documenter signed',
-      'Adviser signed',
-      'Chairman signed',
-    ];
+  Widget _buildSigningFlowStepper(
+    String? status, {
+    bool isDocumenter = true,
+    bool yourTurn = false,
+    List<String?> names = const [],
+  }) {
     final message = switch (status) {
       'submitted' => 'Awaiting the project adviser’s signature.',
       'adviser_signed' => 'Awaiting the administrator’s signature as chairman.',
@@ -1165,52 +1174,29 @@ class _MinutesFormScreenState extends ConsumerState<MinutesFormScreen>
             : 'The documenter is preparing these minutes.',
     };
     return Container(
-      padding: const EdgeInsets.all(16),
+      key: const ValueKey('minutes-signing-tracker'),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
       decoration: BoxDecoration(
         color: DefensysTokens.surfaceOf(context),
         border: Border.all(color: DefensysTokens.borderOf(context)),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 10,
-            children: [
-              for (var index = 0; index < labels.length; index++)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      index <= activeStep
-                          ? Icons.check_circle_outline
-                          : Icons.radio_button_unchecked,
-                      size: 18,
-                      color: index <= activeStep
-                          ? DefensysTokens.isDark(context)
-                                ? DefensysTokens.textPrimaryOf(context)
-                                : DefensysTokens.maroon
-                          : DefensysTokens.textSecondaryOf(context),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      labels[index],
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: index <= activeStep
-                            ? FontWeight.w600
-                            : FontWeight.normal,
-                      ),
-                    ),
-                  ],
-                ),
-            ],
+          StageStepTracker(
+            steps: minutesSigningSteps(
+              status,
+              yourTurn: yourTurn,
+              names: names,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
             message,
+            textAlign: TextAlign.center,
             style: TextStyle(
+              fontFamily: DefensysTokens.fontFamilyInter,
               fontSize: 13,
               color: DefensysTokens.textSecondaryOf(context),
             ),

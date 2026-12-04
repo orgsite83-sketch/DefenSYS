@@ -59,7 +59,6 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Position 2 of 3'), findsOneWidget);
-    expect(find.text('Manage the order on the main stage sequence.'), findsOneWidget);
     final positionText = tester.widget<Text>(find.text('Position 2 of 3'));
     expect(positionText.style?.color, DefensysTokens.mistTextPrimary);
     expect(tester.takeException(), isNull);

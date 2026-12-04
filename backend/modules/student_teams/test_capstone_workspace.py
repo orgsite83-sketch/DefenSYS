@@ -294,3 +294,64 @@ class CapstoneWorkspaceTests(APITestCase):
         self.assertEqual(response.status_code, 403, response.data)
         submission.refresh_from_db()
         self.assertEqual(submission.status, 'pending')
+
+
+class StageViewDefaultTests(APITestCase):
+    """The adviser's default Stage View follows the teams still progressing."""
+    make_team = fixtures.CapstoneTransitionTests.make_team
+    enroll = fixtures.CapstoneTransitionTests.enroll
+    assess = fixtures.CapstoneTransitionTests.assess
+
+    def setUp(self):
+        fixtures.CapstoneTransitionTests.setUp(self)
+        self.adviser = get_user_model().objects.create_user(username='stage-view-adviser', role='faculty', is_adviser=True)
+        self.teams = [self.team] + [self.make_team(f'Stage-view-{index}') for index in range(3)]
+        for team in self.teams:
+            team.adviser = self.adviser
+            team.save(update_fields=['adviser'])
+
+    def workspace(self, view='ongoing'):
+        self.client.force_authenticate(self.adviser)
+        response = self.client.get('/api/repository/deliverables/', {'workspace': 'adviser', 'scope': 'capstone',
+            'capstone_view': view, 'stage_sequence': 'all'})
+        self.assertEqual(response.status_code, 200, response.data)
+        return response
+
+    def key(self, stage):
+        return f'{self.intake.pk}:{stage.pk}'
+
+    def close_as_failed(self, team):
+        """Mark Complete's failure closure: a re-defense outcome closed as Failed, then the team result."""
+        from grading.grades.services import _apply_team_result_from_grade
+        grade = self.assess(team, self.first, verdict='for_redefense')
+        grade.outcome_metadata = {'closure': {'failed': True}}
+        grade.published_by = self.admin
+        grade.save(clean=False)
+        _apply_team_result_from_grade(grade)
+        return grade
+
+    def test_team_failed_at_mark_complete_does_not_pull_default_back(self):
+        for team in self.teams[:3]:
+            self.assess(team, self.first)
+        failed = self.teams[3]
+        self.close_as_failed(failed)
+        row = TeamTermParticipation.objects.get(team=failed, semester=self.intake)
+        self.assertEqual((row.outcome, row.closed_at is not None), ('failed', True))
+        response = self.workspace()
+        self.assertEqual(response.data['capstone_workspace']['selected_stage_key'], self.key(self.second))
+        stage = next(t for t in response.data['teams'] if t['id'] == failed.pk)['selected_stage']
+        self.assertTrue(stage['read_only'])
+        self.assertEqual(stage['stage_status_detail'], 'failed')
+
+    def test_open_redefense_keeps_default_on_its_stage(self):
+        for team in self.teams[:3]:
+            self.assess(team, self.first)
+        self.assess(self.teams[3], self.first, verdict='for_redefense')
+        self.assertEqual(self.workspace().data['capstone_workspace']['selected_stage_key'], self.key(self.first))
+
+    def test_every_team_failed_still_opens_a_stage_in_history(self):
+        for team in self.teams:
+            self.close_as_failed(team)
+        # An ended batch leaves Ongoing; History falls back to all teams' stage.
+        self.assertEqual(self.workspace().data['capstone_workspace']['selected_stage_key'], '')
+        self.assertEqual(self.workspace('history').data['capstone_workspace']['selected_stage_key'], self.key(self.first))

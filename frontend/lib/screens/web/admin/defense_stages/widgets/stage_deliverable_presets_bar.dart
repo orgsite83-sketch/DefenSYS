@@ -22,10 +22,12 @@ class StageDeliverablePresetsBar extends StatefulWidget {
   });
 
   @override
-  State<StageDeliverablePresetsBar> createState() => _StageDeliverablePresetsBarState();
+  State<StageDeliverablePresetsBar> createState() =>
+      _StageDeliverablePresetsBarState();
 }
 
-class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar> {
+class _StageDeliverablePresetsBarState
+    extends State<StageDeliverablePresetsBar> {
   List<StageDeliverablePreset> _customPresets = [];
   bool _loadingCustom = false;
 
@@ -45,19 +47,21 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
   }
 
   bool get _isPit => widget.scope == DeliverablePresetScope.pit;
-  bool get _hasPresetScope => !_isPit || widget.yearLevel?.trim().isNotEmpty == true;
+  bool get _hasPresetScope =>
+      !_isPit || widget.yearLevel?.trim().isNotEmpty == true;
   String get _sourceLabel => _isPit ? 'Event' : 'Stage';
 
-  List<Map<String, dynamic>> get _scopedSources => widget.existingStages.where((s) {
-    if (_isPit) {
-      return s['scope'] == 'pit' &&
-          StageDeliverablePresetManager.pitEventMatchesYearLevel(
-            s['year_level']?.toString() ?? '',
-            widget.yearLevel ?? '',
-          );
-    }
-    return s['scope'] != 'pit';
-  }).toList();
+  List<Map<String, dynamic>> get _scopedSources =>
+      widget.existingStages.where((s) {
+        if (_isPit) {
+          return s['scope'] == 'pit' &&
+              StageDeliverablePresetManager.pitEventMatchesYearLevel(
+                s['year_level']?.toString() ?? '',
+                widget.yearLevel ?? '',
+              );
+        }
+        return s['scope'] != 'pit';
+      }).toList();
 
   Future<void> _loadCustomPresets() async {
     setState(() => _loadingCustom = true);
@@ -81,14 +85,21 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
     }
   }
 
-  Future<void> _handlePresetSelected(List<Map<String, dynamic>> presetDeliverables, String title) async {
+  Future<void> _handlePresetSelected(
+    List<Map<String, dynamic>> presetDeliverables,
+    String title,
+  ) async {
     if (!widget.enabled) return;
 
     if (widget.currentDeliverables.isEmpty) {
-      widget.onApplyDeliverables(StageDeliverablePresetManager.cloneDeliverables(presetDeliverables));
+      widget.onApplyDeliverables(
+        StageDeliverablePresetManager.cloneDeliverables(presetDeliverables),
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Loaded "$title" (${presetDeliverables.length} deliverables).'),
+          content: Text(
+            'Loaded "$title" (${presetDeliverables.length} deliverables).',
+          ),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -128,13 +139,14 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
     );
 
     if (action == 'replace') {
-      widget.onApplyDeliverables(StageDeliverablePresetManager.cloneDeliverables(presetDeliverables));
+      widget.onApplyDeliverables(
+        StageDeliverablePresetManager.cloneDeliverables(presetDeliverables),
+      );
     } else if (action == 'append') {
-      final combined = [
-        ...widget.currentDeliverables,
-        ...presetDeliverables,
-      ];
-      widget.onApplyDeliverables(StageDeliverablePresetManager.cloneDeliverables(combined));
+      final combined = [...widget.currentDeliverables, ...presetDeliverables];
+      widget.onApplyDeliverables(
+        StageDeliverablePresetManager.cloneDeliverables(combined),
+      );
     }
   }
 
@@ -149,7 +161,11 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
       builder: (dialogCtx) => AlertDialog(
         title: const Row(
           children: [
-            Icon(Icons.bookmark_add_outlined, color: Color(0xFF334155), size: 22),
+            Icon(
+              Icons.bookmark_add_outlined,
+              color: Color(0xFF334155),
+              size: 22,
+            ),
             SizedBox(width: 8),
             Text('Save as Custom Preset'),
           ],
@@ -200,7 +216,9 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Saved custom preset "${nameController.text.trim()}".'),
+            content: Text(
+              'Saved custom preset "${nameController.text.trim()}".',
+            ),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -247,7 +265,11 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                   color: const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(6),
                 ),
-                child: const Icon(Icons.flash_on_rounded, color: Color(0xFF475569), size: 15),
+                child: const Icon(
+                  Icons.flash_on_rounded,
+                  color: Color(0xFF475569),
+                  size: 15,
+                ),
               ),
               const SizedBox(width: 8),
               const Text(
@@ -294,30 +316,37 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
 
                 // Capstone templates are not valid for PIT event checklists.
                 if (!_isPit) {
-                  items.add(const PopupMenuItem<StageDeliverablePreset>(
-                    enabled: false,
-                    height: 28,
-                    child: Text(
-                      'RECOMMENDED TEMPLATES',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.6,
-                        color: Color(0xFF64748B),
+                  items.add(
+                    const PopupMenuItem<StageDeliverablePreset>(
+                      enabled: false,
+                      height: 28,
+                      child: Text(
+                        'RECOMMENDED TEMPLATES',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.6,
+                          color: Color(0xFF64748B),
+                        ),
                       ),
                     ),
-                  ));
+                  );
                 }
 
-                for (final preset in _isPit
-                    ? <StageDeliverablePreset>[]
-                    : StageDeliverablePresetManager.builtInPresets) {
+                for (final preset
+                    in _isPit
+                        ? <StageDeliverablePreset>[]
+                        : StageDeliverablePresetManager.builtInPresets) {
                   items.add(
                     PopupMenuItem<StageDeliverablePreset>(
                       value: preset,
                       child: Row(
                         children: [
-                          Icon(preset.icon, size: 16, color: const Color(0xFF334155)),
+                          Icon(
+                            preset.icon,
+                            size: 16,
+                            color: const Color(0xFF334155),
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(
@@ -334,7 +363,10 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                                 ),
                                 Text(
                                   '${preset.deliverables.length} files • ${preset.description}',
-                                  style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF64748B),
+                                  ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -357,7 +389,9 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                       enabled: false,
                       height: 28,
                       child: Text(
-                        _isPit ? 'SAVED ${widget.yearLevel?.toUpperCase() ?? 'PIT'} PIT PRESETS' : 'SAVED CUSTOM PRESETS',
+                        _isPit
+                            ? 'SAVED ${widget.yearLevel?.toUpperCase() ?? 'PIT'} PIT PRESETS'
+                            : 'SAVED CUSTOM PRESETS',
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
@@ -374,7 +408,11 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                         value: custom,
                         child: Row(
                           children: [
-                            const Icon(Icons.bookmark_added_rounded, size: 16, color: Color(0xFF475569)),
+                            const Icon(
+                              Icons.bookmark_added_rounded,
+                              size: 16,
+                              color: Color(0xFF475569),
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -394,22 +432,31 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                 }
 
                 if (_isPit && _customPresets.isEmpty) {
-                  items.add(PopupMenuItem<StageDeliverablePreset>(
-                    enabled: false,
-                    child: Text(
-                      _loadingCustom
-                          ? 'Loading saved presets...'
-                          : 'No saved presets for ${widget.yearLevel ?? 'this PIT year'} yet',
-                      style: const TextStyle(fontSize: 12, color: Color(0xFF64748B)),
+                  items.add(
+                    PopupMenuItem<StageDeliverablePreset>(
+                      enabled: false,
+                      child: Text(
+                        _loadingCustom
+                            ? 'Loading saved presets...'
+                            : 'No saved presets for ${widget.yearLevel ?? 'this PIT year'} yet',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
                     ),
-                  ));
+                  );
                 }
 
                 return items;
               },
-              onSelected: (preset) => _handlePresetSelected(preset.deliverables, preset.name),
+              onSelected: (preset) =>
+                  _handlePresetSelected(preset.deliverables, preset.name),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(6),
@@ -425,14 +472,26 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.flash_on_rounded, size: 14, color: Color(0xFF334155)),
+                    Icon(
+                      Icons.flash_on_rounded,
+                      size: 14,
+                      color: Color(0xFF334155),
+                    ),
                     SizedBox(width: 5),
                     Text(
                       'Load Preset',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
                     ),
                     SizedBox(width: 4),
-                    Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF64748B)),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: Color(0xFF64748B),
+                    ),
                   ],
                 ),
               ),
@@ -449,7 +508,8 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
               ),
               child: PopupMenuButton<Map<String, dynamic>>(
                 enabled: widget.enabled,
-                tooltip: 'Copy checklist from another ${_sourceLabel.toLowerCase()}',
+                tooltip:
+                    'Copy checklist from another ${_sourceLabel.toLowerCase()}',
                 offset: const Offset(0, 38),
                 color: Colors.white,
                 surfaceTintColor: Colors.transparent,
@@ -479,7 +539,11 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                         value: stage,
                         child: Row(
                           children: [
-                            const Icon(Icons.copy_rounded, size: 15, color: Color(0xFF475569)),
+                            const Icon(
+                              Icons.copy_rounded,
+                              size: 15,
+                              color: Color(0xFF475569),
+                            ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
@@ -497,11 +561,19 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                   ];
                 },
                 onSelected: (stage) {
-                  final delivs = StageDeliverablePresetManager.copyFromSource(stage);
-                  _handlePresetSelected(delivs, stage['label']?.toString() ?? _sourceLabel);
+                  final delivs = StageDeliverablePresetManager.copyFromSource(
+                    stage,
+                  );
+                  _handlePresetSelected(
+                    delivs,
+                    stage['label']?.toString() ?? _sourceLabel,
+                  );
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 7,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     borderRadius: BorderRadius.circular(6),
@@ -517,14 +589,26 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.content_copy_rounded, size: 14, color: Color(0xFF334155)),
+                      const Icon(
+                        Icons.content_copy_rounded,
+                        size: 14,
+                        color: Color(0xFF334155),
+                      ),
                       const SizedBox(width: 5),
                       Text(
                         'Copy from $_sourceLabel',
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF1E293B),
+                        ),
                       ),
                       const SizedBox(width: 4),
-                      const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0xFF64748B)),
+                      const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: Color(0xFF64748B),
+                      ),
                     ],
                   ),
                 ),
@@ -537,7 +621,10 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
               onTap: widget.enabled ? _handleSaveAsPreset : null,
               borderRadius: BorderRadius.circular(6),
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.white,
                   borderRadius: BorderRadius.circular(6),
@@ -553,11 +640,19 @@ class _StageDeliverablePresetsBarState extends State<StageDeliverablePresetsBar>
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.bookmark_add_outlined, size: 14, color: Color(0xFF334155)),
+                    Icon(
+                      Icons.bookmark_add_outlined,
+                      size: 14,
+                      color: Color(0xFF334155),
+                    ),
                     SizedBox(width: 5),
                     Text(
                       'Save as Preset',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF1E293B)),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF1E293B),
+                      ),
                     ),
                   ],
                 ),

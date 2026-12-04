@@ -40,7 +40,11 @@ class TeamDefenseNotifier extends Notifier<TeamDefenseState> {
     return const TeamDefenseState();
   }
 
+  String? _workspace;
+
+  /// Refreshes without an explicit workspace keep the last one requested.
   Future<void> fetch({String? workspace}) async {
+    workspace = _workspace = workspace ?? _workspace;
     final version = ++_requestVersion;
     state = TeamDefenseState(isLoading: true, schedules: state.schedules);
     try {

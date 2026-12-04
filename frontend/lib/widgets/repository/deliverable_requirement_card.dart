@@ -19,12 +19,17 @@ class DeliverableRequirementCard extends StatelessWidget {
     required this.onOpen,
     this.enabled = true,
     this.compact = false,
+    this.grouped = false,
   });
 
   final Map<String, dynamic> item;
   final VoidCallback onOpen;
   final bool enabled;
   final bool compact;
+
+  /// Renders as a row inside a [DeliverableGroupedList]: no outer card, and a
+  /// tinted file tile in place of the bare icon.
+  final bool grouped;
 
   @override
   Widget build(BuildContext context) {
@@ -133,32 +138,44 @@ class DeliverableRequirementCard extends StatelessWidget {
         ),
       );
     }
+    final leadingIcon = Icon(
+      weekly ? Icons.assignment_outlined : Icons.description_outlined,
+      size: 20,
+      color: DefensysTokens.maroonTextOf(context),
+    );
     return DefensysShadcnScope(
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
+        padding: EdgeInsets.only(bottom: grouped ? 0 : 8),
         child: Material(
           color: DefensysTokens.surfaceOf(context),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: DefensysTokens.borderOf(context)),
-          ),
-          clipBehavior: Clip.antiAlias,
+          shape: grouped
+              ? null
+              : RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: DefensysTokens.borderOf(context)),
+                ),
+          clipBehavior: grouped ? Clip.none : Clip.antiAlias,
           child: InkWell(
             onTap: enabled ? onOpen : null,
             hoverColor: DefensysTokens.surfaceHigherOf(context),
             focusColor: DefensysTokens.surfaceHigherOf(context),
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: EdgeInsets.all(grouped ? 14 : 12),
               child: Row(
                 children: [
-                  Icon(
-                    weekly
-                        ? Icons.assignment_outlined
-                        : Icons.description_outlined,
-                    size: 20,
-                    color: DefensysTokens.maroonTextOf(context),
-                  ),
-                  const SizedBox(width: 10),
+                  if (grouped)
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: DefensysTokens.surfaceHigherOf(context),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: leadingIcon,
+                    )
+                  else
+                    leadingIcon,
+                  SizedBox(width: grouped ? 12 : 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

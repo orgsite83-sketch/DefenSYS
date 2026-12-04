@@ -27,21 +27,30 @@ class StageMinutesSettings extends StatelessWidget {
     final primaryColor = theme.colorScheme.primary;
 
     if (compact) {
-      return DefensysShadcnScope(child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: DefensysTokens.backgroundOf(context),
-          borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
-          border: Border.all(color: borderColor),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(
+      return DefensysShadcnScope(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Session documentation',
-                  style: DefensysTokens.sectionTitle.copyWith(color: textPrimary),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Signed minutes',
+                      style: DefensysTokens.body.copyWith(
+                        color: textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      'Requires a documenter when scheduling.',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 12),
@@ -51,19 +60,14 @@ class StageMinutesSettings extends StatelessWidget {
                   key: const ValueKey('stage-minutes-switch'),
                   value: requiredMinutes,
                   enabled: enabled,
-                  checkedTrackColor: DefensysTokens.maroon,
+                  checkedTrackColor: DefensysTokens.maroonOf(context),
                   onChanged: onChanged,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Text(requiredMinutes
-              ? 'Adds signed minutes in Step 3. A documenter is required when scheduling.'
-              : 'Signed minutes are not required for stage completion.',
-            style: theme.textTheme.bodySmall?.copyWith(color: textSecondary)),
-        ]),
-      ));
+        ),
+      );
     }
 
     Widget option(
@@ -84,8 +88,8 @@ class StageMinutesSettings extends StatelessWidget {
             decoration: BoxDecoration(
               color: isSelected
                   ? (isDark
-                      ? primaryColor.withValues(alpha: 0.12)
-                      : primaryColor.withValues(alpha: 0.05))
+                        ? primaryColor.withValues(alpha: 0.12)
+                        : primaryColor.withValues(alpha: 0.05))
                   : DefensysTokens.surfaceOf(context),
               borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
               border: Border.all(
@@ -108,7 +112,9 @@ class StageMinutesSettings extends StatelessWidget {
                           : textSecondary.withValues(alpha: 0.5),
                       width: isSelected ? 5.5 : 1.5,
                     ),
-                    color: isSelected ? theme.colorScheme.surface : Colors.transparent,
+                    color: isSelected
+                        ? theme.colorScheme.surface
+                        : Colors.transparent,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -266,17 +272,18 @@ class StageMinutesDeliverableCard extends StatelessWidget {
     final textPrimary = DefensysTokens.textPrimaryOf(context);
     final textSecondary = DefensysTokens.textSecondaryOf(context);
     final panelBg = DefensysTokens.panelOf(context);
-    final inputFill = isDark ? DefensysTokens.mistInputFill : const Color(0xFFF8FAFC);
+    final inputFill = isDark
+        ? DefensysTokens.mistInputFill
+        : const Color(0xFFF8FAFC);
     final headerBg = isDark
         ? const Color(0xFF1E293B).withValues(alpha: 0.25)
         : const Color(0xFFF8FAFC);
     final headerBorder = isDark ? borderColor : const Color(0xFFE2E8F0);
-    final accentColor = isDark ? const Color(0xFF94A3B8) : const Color(0xFF0F172A);
+    final accentColor = isDark
+        ? const Color(0xFF94A3B8)
+        : const Color(0xFF0F172A);
 
-    InputDecoration inputDeco({
-      required String labelText,
-      String? hintText,
-    }) {
+    InputDecoration inputDeco({required String labelText, String? hintText}) {
       return InputDecoration(
         labelText: labelText,
         hintText: hintText,
@@ -295,14 +302,21 @@ class StageMinutesDeliverableCard extends StatelessWidget {
         ),
         filled: true,
         fillColor: inputFill,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 12,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: isDark ? borderColor : const Color(0xFFCBD5E1)),
+          borderSide: BorderSide(
+            color: isDark ? borderColor : const Color(0xFFCBD5E1),
+          ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: isDark ? borderColor : const Color(0xFFCBD5E1)),
+          borderSide: BorderSide(
+            color: isDark ? borderColor : const Color(0xFFCBD5E1),
+          ),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
@@ -329,7 +343,9 @@ class StageMinutesDeliverableCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: headerBg,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(9)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(9),
+              ),
               border: Border(bottom: BorderSide(color: headerBorder)),
             ),
             child: Row(
@@ -351,10 +367,7 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         'Generated automatically by the system upon completion.',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          color: textSecondary,
-                        ),
+                        style: TextStyle(fontSize: 11.5, color: textSecondary),
                       ),
                     ],
                   ),
@@ -377,10 +390,14 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                       // Deliverable Editor Card (matching _deliverableRow styling)
                       Container(
                         decoration: BoxDecoration(
-                          color: isDark ? DefensysTokens.mistSurface : Colors.white,
+                          color: isDark
+                              ? DefensysTokens.mistSurface
+                              : Colors.white,
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(
-                            color: isDark ? borderColor : const Color(0xFFE2E8F0),
+                            color: isDark
+                                ? borderColor
+                                : const Color(0xFFE2E8F0),
                           ),
                           boxShadow: isDark
                               ? null
@@ -397,24 +414,36 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                           children: [
                             // 1. Distinct Item Header
                             Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
                               decoration: BoxDecoration(
                                 color: inputFill,
                                 borderRadius: const BorderRadius.only(
                                   topLeft: Radius.circular(9),
                                   topRight: Radius.circular(9),
                                 ),
-                                border: Border(bottom: BorderSide(color: borderColor)),
+                                border: Border(
+                                  bottom: BorderSide(color: borderColor),
+                                ),
                               ),
                               child: Row(
                                 children: [
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2.5,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color: isDark ? const Color(0xFF334155) : const Color(0xFFF1F5F9),
+                                      color: isDark
+                                          ? const Color(0xFF334155)
+                                          : const Color(0xFFF1F5F9),
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(
-                                        color: isDark ? const Color(0xFF475569) : const Color(0xFFCBD5E1),
+                                        color: isDark
+                                            ? const Color(0xFF475569)
+                                            : const Color(0xFFCBD5E1),
                                       ),
                                     ),
                                     child: Text(
@@ -422,7 +451,9 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.w800,
-                                        color: isDark ? const Color(0xFFE2E8F0) : const Color(0xFF334155),
+                                        color: isDark
+                                            ? const Color(0xFFE2E8F0)
+                                            : const Color(0xFF334155),
                                       ),
                                     ),
                                   ),
@@ -441,15 +472,22 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                   ),
                                   const SizedBox(width: 8),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: isDark
-                                          ? const Color(0xFF1E3A8A).withValues(alpha: 0.3)
+                                          ? const Color(
+                                              0xFF1E3A8A,
+                                            ).withValues(alpha: 0.3)
                                           : const Color(0xFFEFF6FF),
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(
                                         color: isDark
-                                            ? const Color(0xFF3B82F6).withValues(alpha: 0.4)
+                                            ? const Color(
+                                                0xFF3B82F6,
+                                              ).withValues(alpha: 0.4)
                                             : const Color(0xFFBFDBFE),
                                       ),
                                     ),
@@ -458,7 +496,9 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                       style: TextStyle(
                                         fontSize: 10,
                                         fontWeight: FontWeight.w700,
-                                        color: isDark ? const Color(0xFF93C5FD) : const Color(0xFF1D4ED8),
+                                        color: isDark
+                                            ? const Color(0xFF93C5FD)
+                                            : const Color(0xFF1D4ED8),
                                         letterSpacing: 0.3,
                                       ),
                                     ),
@@ -485,7 +525,9 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                   LayoutBuilder(
                                     builder: (context, constraints) {
                                       final numberField = TextField(
-                                        key: const ValueKey('minutes-deliverable-number'),
+                                        key: const ValueKey(
+                                          'minutes-deliverable-number',
+                                        ),
                                         controller: number,
                                         readOnly: !enabled,
                                         maxLength: 20,
@@ -495,12 +537,15 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                           color: textPrimary,
                                         ),
                                         decoration: inputDeco(
-                                          labelText: 'Official deliverable number',
+                                          labelText:
+                                              'Official deliverable number',
                                           hintText: 'e.g. MINUTES',
                                         ),
                                       );
                                       final nameField = TextField(
-                                        key: const ValueKey('minutes-deliverable-name'),
+                                        key: const ValueKey(
+                                          'minutes-deliverable-name',
+                                        ),
                                         controller: name,
                                         readOnly: !enabled,
                                         maxLength: 180,
@@ -510,8 +555,10 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                           color: textPrimary,
                                         ),
                                         decoration: inputDeco(
-                                          labelText: 'Official deliverable name',
-                                          hintText: 'Signed Minutes - $stageName',
+                                          labelText:
+                                              'Official deliverable name',
+                                          hintText:
+                                              'Signed Minutes - $stageName',
                                         ),
                                       );
                                       return constraints.maxWidth < 600
@@ -526,21 +573,31 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                               children: [
                                                 Expanded(child: numberField),
                                                 const SizedBox(width: 12),
-                                                Expanded(flex: 3, child: nameField),
+                                                Expanded(
+                                                  flex: 3,
+                                                  child: nameField,
+                                                ),
                                               ],
                                             );
                                     },
                                   ),
                                   const SizedBox(height: 12),
                                   Container(
-                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: isDark
-                                          ? const Color(0xFF0F172A).withValues(alpha: 0.6)
+                                          ? const Color(
+                                              0xFF0F172A,
+                                            ).withValues(alpha: 0.6)
                                           : const Color(0xFFF8FAFC),
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(
-                                        color: isDark ? const Color(0xFF334155) : const Color(0xFFE2E8F0),
+                                        color: isDark
+                                            ? const Color(0xFF334155)
+                                            : const Color(0xFFE2E8F0),
                                       ),
                                     ),
                                     child: Row(
@@ -570,8 +627,13 @@ class StageMinutesDeliverableCard extends StatelessWidget {
                                       size: ShadButtonSize.sm,
                                       expands: true,
                                       onPressed: onConfigure,
-                                      leading: const Icon(Icons.settings_outlined, size: 14),
-                                      child: const Text('Change in Stage Details'),
+                                      leading: const Icon(
+                                        Icons.settings_outlined,
+                                        size: 14,
+                                      ),
+                                      child: const Text(
+                                        'Change in Stage Details',
+                                      ),
                                     ),
                                   ),
                                 ],

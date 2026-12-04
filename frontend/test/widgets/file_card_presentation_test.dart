@@ -304,7 +304,13 @@ void main() {
         expect(find.byType(DeliverableUploadTile), findsNothing);
         await tester.tap(find.byType(DeliverableRequirementCard).first);
         await tester.pumpAndSettle();
-        expect(find.text('Upload Project poster'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byType(DeliverableRequirementDialog),
+            matching: find.text('Upload Project poster'),
+          ),
+          findsOneWidget,
+        );
         expect(find.text('PDF'), findsOneWidget);
         expect(find.byIcon(Icons.cloud_upload_rounded), findsNothing);
         final upload = find.byType(DeliverableUploadTile);
@@ -349,7 +355,13 @@ void main() {
       await tester.tap(find.byType(DeliverableRequirementCard).first);
       await tester.pumpAndSettle();
       expect(find.text('poster.pdf'), findsOneWidget);
-      expect(find.textContaining('Add the validation method.'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(DeliverableRequirementDialog),
+          matching: find.textContaining('Add the validation method.'),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('poster.pdf'));
       await tester.pumpAndSettle();
       expect(find.text('File name'), findsOneWidget);

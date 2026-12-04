@@ -9,6 +9,7 @@ import '../../../../theme/defensys_tokens.dart';
 import '../../admin/widgets/defensys_admin_shell.dart';
 import '../../shared/team_deliverables/deliverables_view_types.dart';
 import '../dashboard_widgets.dart';
+import '../faculty_workspace_tasks.dart';
 
 class AdviserDashboardContent extends ConsumerStatefulWidget {
   final Map<String, dynamic>? data;
@@ -338,21 +339,10 @@ class _AdviserDashboardContentState
   @override
   Widget build(BuildContext context) {
     final activeTerm = widget.data?['active_semester']?.toString();
-    final advisedTeams = (widget.data?['advised_teams'] as List? ?? [])
-        .whereType<Map>()
-        .map((team) => Map<String, dynamic>.from(team))
-        .where((team) {
-          final semester = team['semester']?.toString();
-          final schoolYear = team['schoolYear']?.toString();
-          if (activeTerm == null ||
-              activeTerm == 'Not configured' ||
-              semester == null ||
-              schoolYear == null) {
-            return true;
-          }
-          return '$semester, A.Y. $schoolYear' == activeTerm;
-        })
-        .toList();
+    final advisedTeams = FacultyWorkspaceTasks.activeTermTeams(
+      widget.data?['advised_teams'] as List?,
+      activeTerm,
+    );
     final teamNames = <int, String>{
       for (final team in advisedTeams)
         if (_id(team['id']) != null)
@@ -395,12 +385,7 @@ class _AdviserDashboardContentState
         );
       }
       final stage = DeliverablesTriageHelper.resolveActiveStage(team);
-      if (stage != null &&
-          pending == 0 &&
-          stage['required_complete'] == true &&
-          (stage['deliverables_configured'] == true ||
-              stage['is_presentation_only'] == true) &&
-          stage['endorsed'] != true) {
+      if (FacultyWorkspaceTasks.adviserAwaitsEndorsement(stage, pending)) {
         tasks.add(
           _AdviserTask(
             name,

@@ -275,21 +275,28 @@ void main() {
       expect(find.text('Shared system concepts'), findsNothing);
       expect(find.text('AI Defense Evaluation System'), findsOneWidget);
       expect(find.text('Colloquium'), findsWidgets);
-      expect(find.text('Team Members (2)'), findsOneWidget);
+      expect(find.text('Team members'), findsOneWidget);
       expect(find.text('ID: student_10'), findsNothing);
       expect(find.text('ID: student_11'), findsNothing);
       expect(find.text('Maria Santos'), findsWidgets);
       expect(find.text('Carlos Reyes'), findsWidgets);
-      expect(find.text('Current Defense Stage'), findsOneWidget);
-      expect(find.text('View Details'), findsOneWidget);
+      // The published pass belongs to Project Proposal, not the active
+      // Colloquium, so the focal card must not claim this stage is cleared.
+      expect(find.text('NEXT DEFENSE'), findsOneWidget);
+      expect(find.text('Stage cleared'), findsNothing);
+      expect(find.text('10:00 AM'), findsOneWidget);
+      expect(find.text('Room 402'), findsOneWidget);
       expect(find.textContaining('Score: 94.5'), findsNothing);
-      await tester.ensureVisible(find.text('View Details'));
-      await tester.tap(find.text('View Details'));
+      await tester.ensureVisible(find.text('View schedule & panel'));
+      await tester.tap(find.text('View schedule & panel'));
       expect(selectedTab, equals(1));
 
+      // Carlos has no submission on record, so peer evaluation is still
+      // pending (StudentTaskBadgeHelper) and offered as the one action.
       selectedTab = null;
-      await tester.ensureVisible(find.text('Peer Eval'));
-      await tester.tap(find.text('Peer Eval'));
+      expect(find.text('Peer reviews submitted'), findsNothing);
+      await tester.ensureVisible(find.text('Start evaluations'));
+      await tester.tap(find.text('Start evaluations'));
       expect(selectedTab, equals(1));
 
       await tester.pump(const Duration(seconds: 1));
@@ -343,9 +350,10 @@ void main() {
         ),
       );
 
+      // A single stage shows no pipeline tracker, so the name appears once.
       expect(find.text('Concept Proposal'), findsOneWidget);
-      expect(find.text('Current Defense Stage'), findsOneWidget);
-      expect(find.text('View Details'), findsOneWidget);
+      expect(find.text('NEXT DEFENSE'), findsOneWidget);
+      expect(find.text('View schedule & panel'), findsOneWidget);
 
       await tester.pump(const Duration(seconds: 1));
     },
@@ -449,8 +457,8 @@ void main() {
         ],
       );
 
-      // 1. Verify Top Capstone Defense Stages Stepper
-      expect(find.text('Capstone Defense Stages'), findsOneWidget);
+      // 1. Verify Top Capstone journey stepper
+      expect(find.text('CAPSTONE JOURNEY'), findsOneWidget);
       expect(find.text('Stage 2 of 3'), findsOneWidget);
       expect(find.text('Project Proposal'), findsWidgets);
       expect(find.text('Colloquium'), findsWidgets);

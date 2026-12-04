@@ -48,6 +48,52 @@ PROJECT_DOCUMENT = re.compile(
     r'executive journal|final paper|source code|documentation|abstract)\b|'
     r'\bchapters?\s+(?:[1-5]|[ivx]+)\b', re.I,
 )
+# A Capstone concept paper often has too little evidence for a category yet. That
+# is an early project stage, not a problem to review: say so until chapters arrive.
+# PIT projects stop at the concept paper, so this never applies to PIT.
+CONCEPT_STAGE = re.compile(r'\bconcept\b', re.I)
+LATER_STAGE = re.compile(r'chapter|manuscript|final|thesis|appendi', re.I)
+EVIDENCE_REASONS = {'insufficient_evidence', 'low_score', 'ambiguous'}
+AWAITING_MANUSCRIPT_REASON = ('Only concept-stage documents are available. The category is estimated '
+                              'once Chapters 1–3 are uploaded.')
+
+
+# PIT policy (owner decision 2026-12-04): PIT projects are short and mostly information
+# systems, and confirming dozens of projects by hand is not practical. After the strict
+# checks fail, PIT uses weaker evidence and finally an explicit Information Systems default.
+# Capstone keeps the strict policy. Every PIT estimate names its decision method.
+PIT_PLATFORMS = {'Web Development', 'Mobile Development', 'Desktop Applications', 'Game Development'}
+PIT_NOT_SPECIALIST = {'Information Systems'} | PIT_PLATFORMS - {'Game Development'}
+PIT_DEFAULT = 'Information Systems'
+PIT_DEFAULT_REASON = ('PIT default: no specialist technology is evidenced, so this is treated as an '
+                      'information system. Check it if the project is a game, website or another kind of output.')
+
+
+def _pit_estimate(document):
+    """A PIT estimate for one document whose strict classification failed on evidence, or None."""
+    prediction = document['classification']
+    if prediction['status'] == 'estimated' or prediction.get('reason_code') not in EVIDENCE_REASONS:
+        return None  # unreadable/unrelated text never receives a default
+    probability = {c['category']: c['probability'] for c in prediction.get('all_probabilities') or prediction.get('top_3') or []}
+    specialists = [c for c in prediction.get('secondary_categories', []) if c not in PIT_NOT_SPECIALIST]
+    candidate, evidence = prediction.get('candidate_category'), prediction.get('evidence') or []
+    if specialists:  # two or more independent terms for a specialist focus
+        label, method = max(specialists, key=lambda c: probability.get(c, 0)), 'pit_specialist_evidence'
+        reason = f'PIT estimate: {label} has independent supporting terms in the document.'
+    elif candidate in PIT_PLATFORMS and evidence:  # model choice backed by at least one term
+        label, method = candidate, 'pit_platform_evidence'
+        reason = f'PIT estimate: {label} from "{evidence[0]["term"]}" in the document.'
+    else:
+        label, method, reason, evidence = PIT_DEFAULT, 'pit_default', PIT_DEFAULT_REASON, []
+    return {**document, 'classification': {
+        **prediction, 'status': 'estimated', 'predicted_category': label, 'decision_method': method,
+        'reason_code': 'supported', 'reason': reason, 'confidence_score': None, 'margin': None,
+        'evidence': evidence if method != 'pit_default' else []}}
+
+
+def _concept_stage_only(documents):
+    return bool(documents) and all(CONCEPT_STAGE.search(d['label']) and not LATER_STAGE.search(d['label'])
+                                   for d in documents)
 
 
 def _name(user):
@@ -78,15 +124,24 @@ def _context_key(grade):
 
 
 def _is_project_document(label, config=None):
-    # A restricted administrative attachment cannot become ML evidence merely
-    # because its filename or text contains the team's project title.
+    return _document_eligibility(label, config) == 'project'
+
+
+def _document_eligibility(label, config=None):
+    """'project' (manuscripts, proposals, concept papers, defense material), 'fallback'
+    (any other non-administrative upload, e.g. a PIT prototype report or poster), or None.
+
+    Fallback files are only consulted when no project document supports a category,
+    so the usual sources keep priority. A restricted or administrative attachment can
+    never become ML evidence merely because its text mentions the project title.
+    """
     if config and config.is_restricted:
-        return False
+        return None
     label = (config.label if config else label) or ''
     label = re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', label).replace('_', ' ')
     if ADMIN_DOCUMENT.search(label):
-        return False
-    return bool((config and config.is_defense_material) or PROJECT_DOCUMENT.search(label))
+        return None
+    return 'project' if (config and config.is_defense_material) or PROJECT_DOCUMENT.search(label) else 'fallback'
 
 
 def _document(obj, label, source):
@@ -279,7 +334,8 @@ class CurriculumExplorer:
         if key not in self.projects:
             self.projects[key] = {'key': f'{team.pk}:{version}', 'team': team, 'version': version,
                                   'title': title or (team.project_title if current_title else ''), 'periods': set(),
-                                  'grades': [], 'documents': [], 'completed_periods': set()}
+                                  'grades': [], 'documents': [], 'fallback_documents': [],
+                                  'completed_periods': set()}
         project = self.projects[key]
         project['periods'].add(str(semester.pk))
         if title:
@@ -325,7 +381,8 @@ class CurriculumExplorer:
             if submission.stage_label.casefold() not in context_labels:
                 continue
             config = configs.get((submission.stage_label.casefold(), submission.deliverable_id))
-            if not _is_project_document(submission.label, config):
+            eligibility = _document_eligibility(submission.label, config)
+            if not eligibility:
                 continue
             # Captured upload semester is authoritative for Capstone and PIT.
             # The team's current semester cannot move last year's manuscript
@@ -344,16 +401,23 @@ class CurriculumExplorer:
             # Repository displays one current upload per deliverable. The
             # parent is a compatibility mirror, and child files retain history.
             latest_file = submission.latest_file
-            doc = _document(latest_file or submission, submission.label,
-                            'file' if latest_file else 'submission')
-            doc.update({
+            details = {
                 'display_name': f'{submission.deliverable_id} · {submission.label}',
                 'submission_id': submission.pk, 'deliverable_id': submission.deliverable_id,
                 'stage': submission.stage_label, 'deliverable_type': submission.deliverable_type,
                 'status': {'pending': 'Pending Review', 'accepted': 'Approved',
                            'rejected': 'Needs Revision'}.get(submission.status, submission.status),
                 'uploaded_by': _name(submission.uploaded_by), 'period_ids': period_ids,
-            })
+            }
+            if eligibility == 'fallback':
+                # Built (and classified) only if no project document supports a category.
+                project['fallback_documents'].append({'source': latest_file or submission, 'label': submission.label,
+                                                      'kind': 'file' if latest_file else 'submission',
+                                                      'details': details, 'period_ids': period_ids})
+                continue
+            doc = _document(latest_file or submission, submission.label,
+                            'file' if latest_file else 'submission')
+            doc.update(details)
             project['documents'].append(doc)
             for period in period_ids:
                 key = (submission.team_id, submission.project_version, period)
@@ -591,12 +655,12 @@ class CurriculumExplorer:
                            'teams': sorted(teams, key=lambda t: (t['score'] is None, t['score'] or 0, t['team_name']))})
         return sorted(result, key=lambda c: (c['score'] is None, c['score'] or 0, c['name'], c['rubric_name']))
 
-    def _documents(self, project, year=None, semester_id=None):
+    def _documents(self, project, year=None, semester_id=None, key='documents'):
         year = self.year if year is None else year
         semester_id = self.semester_id if semester_id is None else semester_id
         if not year and not semester_id:
-            return project['documents']
-        return [d for d in project['documents'] if any(p in self.semesters and
+            return project[key]
+        return [d for d in project[key] if any(p in self.semesters and
                 (not year or self.semesters[p].school_year.label == year) and
                 (not semester_id or p == semester_id) for p in d['period_ids'])]
 
@@ -605,13 +669,41 @@ class CurriculumExplorer:
                      self.semester_id if semester_id is None else semester_id)
         if cache_key in self._classification_cache:
             return self._classification_cache[cache_key]
-        docs = self._documents(project, year, semester_id)
+        documents = self._documents(project, year, semester_id)
+        result = self._classify_sources(project, cache_key, documents)
+        if result['status'] != 'estimated':
+            # No project document supports a category: try other non-administrative uploads
+            # (e.g. a PIT output that is not a concept paper). Project documents keep priority.
+            fallback = self._fallback_documents(project, year, semester_id)
+            if fallback:
+                alternative = self._classify_sources(project, cache_key, fallback)
+                if alternative['status'] == 'estimated':
+                    alternative['source_basis'] = 'other_upload'
+                    result = alternative
+            if result['status'] != 'estimated' and self.scope == 'pit':
+                # Only after every strict check failed: the PIT policy over all uploads.
+                relaxed = self._classify_sources(project, cache_key, documents + fallback, pit_rule=True)
+                if relaxed['status'] == 'estimated':
+                    result = relaxed
+            self._classification_cache[cache_key] = result
+        return result
+
+    def _fallback_documents(self, project, year, semester_id):
+        documents = []
+        for pending in self._documents(project, year, semester_id, key='fallback_documents'):
+            if 'document' not in pending:  # classify lazily, once
+                pending['document'] = _document(pending['source'], pending['label'], pending['kind'])
+                pending['document'].update(pending['details'])
+            documents.append(pending['document'])
+        return documents
+
+    def _classify_sources(self, project, cache_key, docs, pit_rule=False):
         readable = [d for d in docs if d['readable']]
         related = self._related_documents(project, readable)
         # Identical parent/file/archive copies never add votes or evidence.
         unique = {d['classification']['input_hash']: d for d in related}
         related = list(unique.values())
-        return self._classify_documents(project, cache_key, docs, readable, related)
+        return self._classify_documents(project, cache_key, docs, readable, related, pit_rule=pit_rule)
 
     @staticmethod
     def _related_documents(project, readable):
@@ -625,11 +717,13 @@ class CurriculumExplorer:
                        for t in set(re.findall(r'[a-z]{3,}', d['_source_title'].lower()))
                        if t not in {'project', 'system', 'application', 'and', 'the'}) >= 2]
 
-    def _classify_documents(self, project, cache_key, docs, readable, related):
+    def _classify_documents(self, project, cache_key, docs, readable, related, pit_rule=False):
         from .application_areas import application_area
         usable = [d for d in related if d['classification']['status'] == 'estimated' and
                   (d['classification'].get('decision_method') == 'concept_functions' or
                    (d['classification']['confidence_score'] or 0) >= getattr(settings, 'CURRICULUM_ML_MIN_SCORE', MIN_MODEL_SCORE))]
+        if not usable and pit_rule:
+            usable = [estimate for estimate in map(_pit_estimate, related) if estimate]
         candidates = sorted(related, key=lambda d: -(d['classification']['confidence_score'] or 0))
         domain_docs = [d for d in related if d['classification']['domain'] != 'Unresolved domain']
         domain_source = max(domain_docs, key=lambda d: len(d['classification']['domain_evidence']), default=None)
@@ -655,6 +749,9 @@ class CurriculumExplorer:
             else:
                 code = candidates[0]['classification']['reason_code']
                 reason = candidates[0]['classification']['reason']
+                # Capstone only: PIT projects end at the concept paper, so nothing is "waiting".
+                if code in EVIDENCE_REASONS and self.scope == 'capstone' and _concept_stage_only(related):
+                    code, reason = 'awaiting_manuscript', AWAITING_MANUSCRIPT_REASON
             result = {**common, 'label': UNCLASSIFIED, 'status': 'unresolved',
                       'reason_code': code, 'reason': reason, 'model_score': None,
                       'candidates': candidates[0]['classification']['top_3'] if candidates else [],

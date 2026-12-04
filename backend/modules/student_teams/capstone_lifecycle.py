@@ -53,6 +53,22 @@ USED_GRADE_EVIDENCE = (Q(status='published') | ~Q(verdict='') | Q(schedule__isnu
                        | Q(panel_score__isnull=False))
 
 
+def lifecycle_prefetches():
+    """Prefetches that let requirements_for/used_stage_ids/inherited_stage_ids
+    answer from memory for every team in a list, instead of per-team queries."""
+    from django.db.models import Prefetch
+    from grading.grades.models import TeamGrade
+    return (
+        Prefetch('term_participations', queryset=TeamTermParticipation.objects.select_related(
+            'semester__school_year'), to_attr='_overview_term_participations'),
+        Prefetch('stage_progress', queryset=TeamStageProgress.all_objects.exclude(
+            status=TeamStageProgress.STATUS_LOCKED).only('id', 'team_id', 'project_version', 'defense_stage_id'),
+            to_attr='_overview_stage_progress'),
+        Prefetch('grade_records', queryset=TeamGrade.all_objects.filter(USED_GRADE_EVIDENCE).only(
+            'id', 'team_id', 'project_version', 'defense_stage_id'), to_attr='_overview_used_grades'),
+    )
+
+
 def used_stage_ids(team):
     """Stages with progress or grade evidence for the team's project version.
 

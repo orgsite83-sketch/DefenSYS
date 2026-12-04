@@ -17,26 +17,66 @@ def active_teams_by_adviser(adviser_ids):
     from .models import StudentTeam
     from django.db.models import Exists, F, OuterRef, Q
     from grading.grades.models import TeamGrade
-    teams = StudentTeam.objects.filter(adviser_id__in=adviser_ids, level__icontains='Capstone').filter(
+    from .capstone_lifecycle import lifecycle_prefetches
+    teams = list(StudentTeam.objects.filter(adviser_id__in=adviser_ids, level__icontains='Capstone').filter(
         Q(semester__is_active=True) | Q(
             term_participations__project_version=F('project_version'),
             term_participations__outcome__in=['open', 'needs_review'])).distinct().select_related(
-                'semester__school_year', 'intake_semester__school_year').prefetch_related('term_participations').annotate(
+                'semester__school_year', 'intake_semester__school_year').prefetch_related(
+                    'term_participations').annotate(
                     has_published_capacity_grade=Exists(TeamGrade.all_objects.filter(
-                        team_id=OuterRef('pk'), project_version=OuterRef('project_version'), status='published')))
+                        team_id=OuterRef('pk'), project_version=OuterRef('project_version'), status='published'))))
+    graded = [team for team in teams if team.has_published_capacity_grade]
+    if graded:
+        # Only graded teams reach requirements_for in _may_be_closed.
+        from django.db.models import prefetch_related_objects
+        prefetch_related_objects(graded, *lifecycle_prefetches())
+    published = _published_capstone_grades(graded)
     result = {pk: [] for pk in adviser_ids}
     for team in teams:
         latest = max((row for row in team.term_participations.all() if row.project_version == team.project_version),
                      key=lambda row: row.pk, default=None)
         if team.status == StudentTeam.STATUS_FAILED or (latest and latest.closed_at and latest.outcome in ('completed', 'failed')):
             continue
-        if team.has_published_capacity_grade:
+        if team.has_published_capacity_grade and _may_be_closed(team, published.get(team.pk, [])):
             from .capstone_lifecycle import project_outcome
             outcome, _, _ = project_outcome(team)
             if outcome in ('completed', 'failed'):
                 continue
         result[team.adviser_id].append(team)
     return result
+
+
+def _published_capstone_grades(teams):
+    """One query for the published Capstone grades of each team's current project."""
+    from grading.grades.models import TeamGrade
+    if not teams:
+        return {}
+    versions = {team.pk: team.project_version for team in teams}
+    rows = {}
+    for grade in TeamGrade.all_objects.filter(team_id__in=versions, scope=TeamGrade.SCOPE_CAPSTONE,
+            status=TeamGrade.STATUS_PUBLISHED).only('id', 'team_id', 'project_version', 'defense_stage_id',
+            'verdict', 'outcome_metadata'):
+        if grade.project_version == versions[grade.team_id]:
+            rows.setdefault(grade.team_id, []).append(grade)
+    return rows
+
+
+def _may_be_closed(team, published):
+    """False only when project_outcome cannot return 'completed' or 'failed'.
+
+    'failed' needs a published failed (or closed-as-failed) Capstone grade.
+    'completed' needs every requirement's latest assessment to be published, so
+    each requirement stage must have at least one published grade. When neither
+    is possible the outcome is 'needs_review' and the full evaluation is skipped.
+    """
+    from grading.grades.models import TeamGrade
+    if any(g.verdict == TeamGrade.VERDICT_FAILED or g.closed_as_failed for g in published):
+        return True
+    from .capstone_lifecycle import requirements_for
+    requirements = requirements_for(team)
+    stages = {g.defense_stage_id for g in published}
+    return bool(requirements) and all(r['id'] in stages for r in requirements)
 
 
 def validate_adviser_capacity(team, adviser_id):

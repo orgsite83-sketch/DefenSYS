@@ -1,12 +1,15 @@
-import 'package:defensys/theme/program_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../services/capstone_deliverables_provider.dart';
 import '../../../theme/defensys_tokens.dart';
-import '../../../widgets/program_badge.dart';
 import '../../../widgets/student_team_setup_tasks.dart';
+import 'team/next_defense_card.dart';
+import 'team/peer_review_card.dart';
+import 'team/team_members_card.dart';
+import 'team/team_overview_card.dart';
+import 'team/team_overview_format.dart';
 import '../../../services/academic/team_formation_service.dart';
 import '../../../services/dashboard_provider.dart';
 import '../../../services/app/data_refresh_provider.dart';
@@ -18,11 +21,10 @@ import '../../../services/academic/team_concept_service.dart';
 import '../../../widgets/repository/title_review_card.dart';
 import '../../../widgets/shadcn/defensys_shadcn_scope.dart';
 
-/// Screen 1: Academic Defense Overview & Student Team Workspace.
-/// Features clean, professional white surfaces, crisp hairline borders,
-/// direct deep-linking quick actions (Repository & Peer Eval sub-tab),
-/// the "Upcoming PIT Event" (or "Current Defense Stage") spotlight,
-/// and an interactive team roster list.
+/// Screen 1: the student's Team tab.
+/// Resolves the dashboard payload and lays out the section widgets in
+/// `team/`: team identity, next defense (countdown + stage tracker), the
+/// peer-evaluation call to action, and the roster.
 class TeamTab extends ConsumerStatefulWidget {
   final Map<String, dynamic>? studentData;
   final Future<void> Function()? onRefresh;
@@ -273,23 +275,6 @@ class _TeamTabState extends ConsumerState<TeamTab> {
       fallback: studentData?['grades'] as Map<String, dynamic>?,
     );
 
-    // Calculate deliverables file count
-    final deliverables =
-        (studentData?['deliverables'] as List?)?.cast<Map<String, dynamic>>() ??
-        [];
-    int fileCount = 0;
-    for (final d in deliverables) {
-      final files = d['files'] as List?;
-      if (files != null && files.isNotEmpty) {
-        fileCount += files.length;
-      } else if (d['file_url'] != null || d['file_name'] != null) {
-        fileCount += 1;
-      }
-    }
-    if (fileCount == 0 && deliverables.isNotEmpty) {
-      fileCount = deliverables.length;
-    }
-
     final hasPendingPeer = StudentTaskBadgeHelper.hasPendingPeerEval(
       studentData,
     );
@@ -384,8 +369,39 @@ class _TeamTabState extends ConsumerState<TeamTab> {
         rawProjectTitle.trim().isEmpty ||
         conceptWorkflow?['status'] != 'approved';
 
+    // Roster rows resolved once so the roster and peer-review card agree.
+    final memberEntries = [
+      for (final m in members)
+        () {
+          final rawName = m['name']?.toString().trim() ?? '';
+          final username = m['username']?.toString() ?? '';
+          final name = rawName.isEmpty || rawName == username
+              ? 'Student'
+              : displayPersonName(rawName);
+          final isCurrent =
+              m['id']?.toString() == studentInfo?['id']?.toString() ||
+              (username.isNotEmpty &&
+                  username == studentInfo?['username']?.toString());
+          final isEvaluated =
+              peerEvalComplete ||
+              evaluatedTeammateKeys.contains(m['id']?.toString() ?? '') ||
+              evaluatedTeammateKeys.contains(rawName.toLowerCase()) ||
+              (username.isNotEmpty && evaluatedTeammateKeys.contains(username));
+          return TeamMemberEntry(
+            name: name,
+            isLeader: m['isLeader'] == true || m['is_leader'] == true,
+            isCurrent: isCurrent,
+            isEvaluated: isEvaluated,
+          );
+        }(),
+    ];
+    // Peer evaluation covers every member, including the student's own
+    // self-evaluation (see PeerEvalTab and StudentTaskBadgeHelper).
+    void openPeerEval() => onSelectTab?.call(1, subTabIndex: 2);
+    final teamId = team['id'] as int?;
+
     final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (onRefresh != null ||
             team['setup_pending'] == true ||
@@ -398,8 +414,9 @@ class _TeamTabState extends ConsumerState<TeamTab> {
             refreshKey: delivState.teams,
             showConceptTasks: false,
           ),
-        // 1. TEAM & PROJECT OVERVIEW (CLEAN WHITE CARD)
-        _buildTeamHeaderCard(
+        // 1. Team identity
+        TeamOverviewCard(
+          teamData: team,
           teamName: teamName,
           projectTitle: projectTitle,
           isCapstone: isCapstone,
@@ -408,15 +425,14 @@ class _TeamTabState extends ConsumerState<TeamTab> {
           semester: semester,
           schoolYear: schoolYear,
           adviserName: adviserName,
-          needsName: needsName,
-          isLeader: isLeader,
           leaderName: leaderName,
-          teamId: team['id'] as int?,
-          hasConceptWorkflow: hasConceptWorkflow,
-          conceptProgress:
-              '${concepts.where((c) => '${c['title'] ?? ''}'.trim().isNotEmpty).length} of ${concepts.length} ${isSharedSystem ? 'module' : 'concept'} titles provided',
-          isPendingSelection: isPendingSelection,
-          isSharedSystem: isSharedSystem,
+          needsName: needsName,
+          onNameTeam: needsName && isLeader && teamId != null
+              ? () => _handleNameTeam(teamId, teamName)
+              : null,
+          conceptProgress: hasConceptWorkflow && isPendingSelection
+              ? '${concepts.where((c) => '${c['title'] ?? ''}'.trim().isNotEmpty).length} of ${concepts.length} ${isSharedSystem ? 'module' : 'concept'} titles provided'
+              : null,
         ),
         if (hasConceptWorkflow && isPendingSelection) ...[
           const SizedBox(height: 12),
@@ -432,44 +448,44 @@ class _TeamTabState extends ConsumerState<TeamTab> {
             onSelectTab: onSelectTab,
           ),
         ],
-        const SizedBox(height: 12),
+        const SizedBox(height: DefensysTokens.spacingMd),
 
-        // 2. DIRECT ACTION SHORTCUTS (REPOSITORY & PEER EVAL SUB-TAB)
-        _buildQuickActionCards(
-          fileCount: fileCount,
-          peerEvalComplete: peerEvalComplete,
-          hasPendingPeer: hasPendingPeer,
-          onSelectTab: onSelectTab,
-        ),
-        const SizedBox(height: 12),
-
-        // 3. UPCOMING PIT EVENT (OR CURRENT DEFENSE STAGE)
-        _buildUpcomingEventCard(
+        // 2. Next defense / current stage (focal card)
+        NextDefenseCard(
           activeStageName: activeStageName,
+          isCapstone: isCapstone,
+          stageOptions: stageOptions,
+          stages: stagesList,
           schedule: schedule,
           grades: grades,
-          isCapstone: isCapstone,
-          onSelectTab: onSelectTab,
+          onOpenDetails: () => onSelectTab?.call(1, subTabIndex: 0),
         ),
-        const SizedBox(height: 12),
 
-        // 4. TEAM MEMBERS ROSTER
-        _buildTeamRosterCard(
-          members: members,
-          studentInfo: studentInfo,
-          peerEvalComplete: peerEvalComplete,
-          evaluatedTeammateKeys: evaluatedTeammateKeys,
-          onSelectTab: onSelectTab,
+        // 3. Peer evaluation — the one place this task is asked for
+        if (hasPendingPeer || peerEvalComplete) ...[
+          const SizedBox(height: DefensysTokens.spacingMd),
+          PeerReviewCard(
+            reviewed: memberEntries.where((m) => m.isEvaluated).length,
+            total: memberEntries.length,
+            complete: peerEvalComplete,
+            onOpen: openPeerEval,
+          ),
+        ],
+        const SizedBox(height: DefensysTokens.spacingMd),
+
+        // 4. Roster
+        TeamMembersCard(
+          members: memberEntries,
+          showReviewStatus: hasPendingPeer || peerEvalComplete,
+          onOpenPeerEval: openPeerEval,
         ),
-        const SizedBox(height: 24),
+        const SizedBox(height: DefensysTokens.spacing2xl),
       ],
     );
 
+    const pagePadding = EdgeInsets.all(DefensysTokens.spacingLg);
     if (onRefresh == null) {
-      return SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        child: content,
-      );
+      return SingleChildScrollView(padding: pagePadding, child: content);
     }
 
     return RefreshIndicator(
@@ -477,7 +493,7 @@ class _TeamTabState extends ConsumerState<TeamTab> {
       onRefresh: onRefresh,
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        padding: pagePadding,
         child: content,
       ),
     );
@@ -531,281 +547,6 @@ class _TeamTabState extends ConsumerState<TeamTab> {
       ),
     );
     await widget.onRefresh?.call();
-  }
-
-  // ─── 1. TEAM & PROJECT OVERVIEW CARD ───────────────────────────────────────
-
-  Widget _buildTeamHeaderCard({
-    required String teamName,
-    required String projectTitle,
-    required bool isCapstone,
-    required String yearLevel,
-    required String section,
-    required String semester,
-    required String schoolYear,
-    required String adviserName,
-    String leaderName = '',
-    bool needsName = false,
-    bool isLeader = false,
-    int? teamId,
-    bool hasConceptWorkflow = false,
-    bool isPendingSelection = false,
-    bool isSharedSystem = false,
-    String conceptProgress = '',
-  }) {
-    final monogram = _extractTeamMonogram(teamName);
-    final compactSemester = semester
-        .replaceAll('1st Semester', '1st Sem')
-        .replaceAll('2nd Semester', '2nd Sem')
-        .replaceAll('Summer Semester', 'Summer');
-    final compactSchoolYear = schoolYear.contains('-') && schoolYear.length >= 9
-        ? schoolYear
-              .split('-')
-              .map((y) => y.length == 4 ? y.substring(2) : y)
-              .join('-')
-        : schoolYear;
-    final termText = compactSemester.isNotEmpty && compactSchoolYear.isNotEmpty
-        ? '$compactSemester, AY $compactSchoolYear'
-        : (compactSchoolYear.isNotEmpty ? 'AY $compactSchoolYear' : '');
-
-    final scopeLabel = isCapstone
-        ? 'Capstone Project'
-        : (yearLevel.isNotEmpty ? '$yearLevel PIT' : 'PIT Project');
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: DefensysTokens.surfaceOf(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: DefensysTokens.borderOf(context)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: ProgramColors.of(
-                    context,
-                    data: widget.studentData?['team'] as Map?,
-                  ).accent.withValues(alpha: 0.08),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(
-                    color: ProgramColors.of(
-                      context,
-                      data: widget.studentData?['team'] as Map?,
-                    ).accent.withValues(alpha: 0.2),
-                  ),
-                ),
-                child: Center(
-                  child: Text(
-                    monogram,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: ProgramColors.of(
-                        context,
-                        data: widget.studentData?['team'] as Map?,
-                      ).text,
-                      letterSpacing: 0.5,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            teamName,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.bold,
-                              color: DefensysTokens.textPrimaryOf(context),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (needsName && isLeader && teamId != null) ...[
-                          const SizedBox(width: 6),
-                          InkWell(
-                            onTap: () => _handleNameTeam(teamId, teamName),
-                            borderRadius: BorderRadius.circular(6),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: DefensysTokens.maroonOf(
-                                  context,
-                                ).withValues(alpha: 0.1),
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: DefensysTokens.maroonOf(
-                                    context,
-                                  ).withValues(alpha: 0.3),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.edit_outlined,
-                                    size: 12,
-                                    color: DefensysTokens.maroonOf(context),
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    'Name team',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: DefensysTokens.maroonOf(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ] else if (!needsName) ...[
-                          const SizedBox(width: 6),
-                          Tooltip(
-                            message: 'Official team name finalized',
-                            child: Icon(
-                              Icons.lock_outline_rounded,
-                              size: 13,
-                              color: DefensysTokens.steelGrey.withValues(
-                                alpha: 0.6,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      isPendingSelection && hasConceptWorkflow
-                          ? conceptProgress
-                          : projectTitle,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: isPendingSelection && hasConceptWorkflow
-                            ? DefensysTokens.darkGold
-                            : DefensysTokens.textSecondaryOf(context),
-                        height: 1.25,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              ProgramBadge(
-                scope: isCapstone ? 'capstone' : 'pit',
-                label: scopeLabel,
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          const Divider(height: 1, color: Color(0xFFF1F5F9)),
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.school_outlined,
-                      size: 13,
-                      color: DefensysTokens.steelGrey,
-                    ),
-                    const SizedBox(width: 5),
-                    Expanded(
-                      child: Text(
-                        '${section.isNotEmpty ? '$section · ' : ''}$termText',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: DefensysTokens.textSecondaryOf(context),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (isCapstone) ...[
-                const SizedBox(width: 10),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.person_outline_rounded,
-                      size: 14,
-                      color: DefensysTokens.steelGrey,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      adviserName != 'N/A' && adviserName != 'Unassigned'
-                          ? 'Adviser: $adviserName'
-                          : 'Adviser: Unassigned',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: DefensysTokens.textSecondaryOf(context),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ] else if (leaderName.isNotEmpty) ...[
-                const SizedBox(width: 10),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.person_outline_rounded,
-                      size: 14,
-                      color: DefensysTokens.steelGrey,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Lead: $leaderName',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: DefensysTokens.textSecondaryOf(context),
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
   }
 
   // ─── 1B. PROPOSED CONCEPTS OVERVIEW CARD ──────────────────────────────────
@@ -1271,897 +1012,5 @@ class _TeamTabState extends ConsumerState<TeamTab> {
         ],
       ),
     );
-  }
-
-  // ─── 2. QUICK ACTION SHORTCUTS (DIRECT DEEP NAVIGATION) ───────────────────
-
-  Widget _buildQuickActionCards({
-    required int fileCount,
-    required bool peerEvalComplete,
-    bool hasPendingPeer = false,
-    required void Function(int index, {int? subTabIndex})? onSelectTab,
-  }) {
-    return Row(
-      children: [
-        Expanded(
-          child: InkWell(
-            onTap: () =>
-                onSelectTab?.call(2), // Directly opens Tab 2 (Repository)
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                color: DefensysTokens.surfaceOf(context),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: DefensysTokens.borderOf(context)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEFF6FF),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.folder_outlined,
-                      size: 18,
-                      color: Color(0xFF2563EB),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Repository',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.bold,
-                            color: DefensysTokens.textPrimaryOf(context),
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          fileCount > 0 ? '$fileCount Files' : 'Deliverables',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: DefensysTokens.textSecondaryOf(context),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 11,
-                    color: DefensysTokens.steelGrey,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: InkWell(
-            onTap: () => onSelectTab?.call(
-              1,
-              subTabIndex: 2,
-            ), // Directly opens Tab 1, Sub-tab 2 (Peer Eval)
-            borderRadius: BorderRadius.circular(14),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-              decoration: BoxDecoration(
-                color: DefensysTokens.surfaceOf(context),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: DefensysTokens.borderOf(context)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.02),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-              ),
-              child: Row(
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: DefensysTokens.maroonOf(
-                            context,
-                          ).withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Icon(
-                          Icons.rate_review_outlined,
-                          size: 18,
-                          color: DefensysTokens.maroonTextOf(context),
-                        ),
-                      ),
-                      if (hasPendingPeer)
-                        Positioned(
-                          top: -2,
-                          right: -2,
-                          child: Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: Colors.redAccent,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 1.5,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                'Peer Eval',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: DefensysTokens.textPrimaryOf(context),
-                                ),
-                              ),
-                            ),
-                            if (hasPendingPeer) ...[
-                              const SizedBox(width: 5),
-                              Container(
-                                width: 6,
-                                height: 6,
-                                decoration: const BoxDecoration(
-                                  color: Colors.redAccent,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          peerEvalComplete ? 'Completed ✓' : 'Review Peers',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: peerEvalComplete
-                                ? const Color(0xFF15803D)
-                                : DefensysTokens.maroonTextOf(context),
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(
-                    Icons.arrow_forward_ios_rounded,
-                    size: 11,
-                    color: DefensysTokens.steelGrey,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ─── 3. UPCOMING PIT EVENT / CURRENT DEFENSE STAGE ─────────────────────────
-
-  Widget _buildUpcomingEventCard({
-    required String activeStageName,
-    required Map<String, dynamic>? schedule,
-    required Map<String, dynamic>? grades,
-    required bool isCapstone,
-    required void Function(int index, {int? subTabIndex})? onSelectTab,
-  }) {
-    if (activeStageName.isEmpty) {
-      return Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: DefensysTokens.surfaceOf(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: DefensysTokens.borderOf(context)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              isCapstone ? 'Current Defense Stage' : 'Upcoming PIT Event',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.bold,
-                color: DefensysTokens.textPrimaryOf(context),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              isCapstone
-                  ? 'Awaiting stage setup'
-                  : 'No PIT events configured yet',
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.bold,
-                color: DefensysTokens.textPrimaryOf(context),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              isCapstone
-                  ? 'Your schedule and defense status will appear after an administrator adds a stage.'
-                  : 'Your event and schedule will appear after an administrator adds a PIT event.',
-              style: TextStyle(
-                fontSize: 11.5,
-                color: DefensysTokens.textSecondaryOf(context),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    final scheduledDate =
-        schedule?['date']?.toString() ??
-        schedule?['scheduled_date']?.toString();
-    final startTime =
-        schedule?['start_time']?.toString() ?? schedule?['time']?.toString();
-    final room = schedule?['room']?.toString();
-    final hasSchedule =
-        scheduledDate != null && scheduledDate.trim().isNotEmpty;
-    final panelChair =
-        schedule?['chair']?.toString() ?? schedule?['panel_chair']?.toString();
-    final isPassed =
-        grades != null &&
-        (grades['is_published'] == true || grades['status'] == 'published') &&
-        grades['result']?.toString().toUpperCase() == 'PASSED';
-
-    String monthLabel = 'DATE';
-    String dayLabel = '—';
-    if (hasSchedule) {
-      try {
-        if (scheduledDate.contains('-')) {
-          final parts = scheduledDate.split('-');
-          if (parts.length == 3) {
-            final m = int.tryParse(parts[1]) ?? 1;
-            const months = [
-              'JAN',
-              'FEB',
-              'MAR',
-              'APR',
-              'MAY',
-              'JUN',
-              'JUL',
-              'AUG',
-              'SEP',
-              'OCT',
-              'NOV',
-              'DEC',
-            ];
-            monthLabel = (m >= 1 && m <= 12) ? months[m - 1] : 'DATE';
-            dayLabel = parts[2].split(' ')[0];
-          }
-        } else if (scheduledDate.contains('/')) {
-          final parts = scheduledDate.split('/');
-          if (parts.length == 3) {
-            final m = int.tryParse(parts[0]) ?? 1;
-            const months = [
-              'JAN',
-              'FEB',
-              'MAR',
-              'APR',
-              'MAY',
-              'JUN',
-              'JUL',
-              'AUG',
-              'SEP',
-              'OCT',
-              'NOV',
-              'DEC',
-            ];
-            monthLabel = (m >= 1 && m <= 12) ? months[m - 1] : 'DATE';
-            dayLabel = parts[1];
-          }
-        }
-      } catch (_) {}
-    }
-
-    final cardTitle = isCapstone
-        ? 'Current Defense Stage'
-        : 'Upcoming PIT Event';
-
-    return InkWell(
-      onTap: () => onSelectTab?.call(
-        1,
-        subTabIndex: 0,
-      ), // Directly opens Tab 1, Sub-tab 0 (Schedule)
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: DefensysTokens.surfaceOf(context),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: DefensysTokens.borderOf(context)),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.03),
-              blurRadius: 10,
-              offset: const Offset(0, 2),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    cardTitle,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.bold,
-                      color: DefensysTokens.textPrimaryOf(context),
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'View Details',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: DefensysTokens.maroonTextOf(context),
-                      ),
-                    ),
-                    SizedBox(width: 2),
-                    Icon(
-                      Icons.arrow_forward_rounded,
-                      size: 12,
-                      color: DefensysTokens.maroonTextOf(context),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                if (hasSchedule)
-                  Container(
-                    width: 48,
-                    height: 52,
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(
-                      color: DefensysTokens.surfaceOf(context),
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: DefensysTokens.borderOf(context),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.03),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(vertical: 2.5),
-                          decoration: BoxDecoration(
-                            color: DefensysTokens.maroonOf(context),
-                            borderRadius: BorderRadius.vertical(
-                              top: Radius.circular(9),
-                            ),
-                          ),
-                          child: Text(
-                            monthLabel,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 8.5,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Text(
-                              dayLabel,
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w900,
-                                color: DefensysTokens.textPrimaryOf(context),
-                                height: 1.1,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Container(
-                    width: 46,
-                    height: 46,
-                    margin: const EdgeInsets.only(right: 12),
-                    decoration: BoxDecoration(
-                      color: DefensysTokens.surfaceHigherOf(context),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: const Icon(
-                      Icons.event_note_outlined,
-                      color: DefensysTokens.steelGrey,
-                      size: 22,
-                    ),
-                  ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        activeStageName,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          fontWeight: FontWeight.bold,
-                          color: DefensysTokens.textPrimaryOf(context),
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 3),
-                      if (isPassed)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDCFCE7),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Text(
-                            'Stage cleared',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFF15803D),
-                            ),
-                          ),
-                        )
-                      else if (hasSchedule)
-                        Text(
-                          '${startTime?.isNotEmpty == true ? '$startTime · ' : ''}${room?.isNotEmpty == true ? room : 'Room TBA'}${panelChair != null ? ' · Chair: $panelChair' : ''}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            color: DefensysTokens.textSecondaryOf(context),
-                            fontWeight: FontWeight.w500,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        )
-                      else
-                        Text(
-                          'Preparation Phase · Awaiting schedule assignment',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: DefensysTokens.textSecondaryOf(context),
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Divider(height: 1, color: Color(0xFFF1F5F9)),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(
-                  Icons.info_outline_rounded,
-                  size: 13,
-                  color: DefensysTokens.steelGrey,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    isCapstone
-                        ? 'Evaluation: Panel Deliberation, Adviser Endorsement & Peer Reviews'
-                        : 'Evaluation Formula: 80% Panel Deliberation · 20% Peer Review',
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      color: DefensysTokens.textSecondaryOf(context),
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // ─── 4. TEAM MEMBERS ROSTER LIST ───────────────────────────────────────────
-
-  Widget _buildTeamRosterCard({
-    required List<Map<String, dynamic>> members,
-    required Map<String, dynamic>? studentInfo,
-    required bool peerEvalComplete,
-    required Set<String> evaluatedTeammateKeys,
-    required void Function(int index, {int? subTabIndex})? onSelectTab,
-  }) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: DefensysTokens.surfaceOf(context),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: DefensysTokens.borderOf(context)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.03),
-            blurRadius: 10,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.group_outlined,
-                      size: 16,
-                      color: DefensysTokens.maroonTextOf(context),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        'Team Members (${members.length})',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: DefensysTokens.textPrimaryOf(context),
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 7,
-                  vertical: 2.5,
-                ),
-                decoration: BoxDecoration(
-                  color: peerEvalComplete
-                      ? const Color(0xFFDCFCE7)
-                      : const Color(0xFFFEF2F2),
-                  borderRadius: BorderRadius.circular(5),
-                ),
-                child: Text(
-                  peerEvalComplete ? 'All Evaluated ✓' : 'Reviews Pending',
-                  style: TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w600,
-                    color: peerEvalComplete
-                        ? const Color(0xFF15803D)
-                        : DefensysTokens.dangerText,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (members.isEmpty)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                'No teammates listed yet.',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: DefensysTokens.textSecondaryOf(context),
-                ),
-              ),
-            )
-          else
-            ListView.separated(
-              physics: const NeverScrollableScrollPhysics(),
-              shrinkWrap: true,
-              itemCount: members.length,
-              separatorBuilder: (context, index) => const Divider(
-                height: 14,
-                thickness: 0.8,
-                color: Color(0xFFF1F5F9),
-              ),
-              itemBuilder: (context, index) {
-                final m = members[index];
-                final memberName = m['name']?.toString().trim() ?? '';
-                final name =
-                    memberName.isEmpty ||
-                        memberName == m['username']?.toString()
-                    ? 'Student'
-                    : memberName;
-                final isLeader =
-                    m['isLeader'] == true || m['is_leader'] == true;
-                final isCurrent =
-                    m['id']?.toString() == studentInfo?['id']?.toString() ||
-                    m['username']?.toString() ==
-                        studentInfo?['username']?.toString();
-
-                final mId = m['id']?.toString() ?? '';
-                final mName = name.toLowerCase();
-                final mUsername = m['username']?.toString() ?? '';
-                final isEvaluated =
-                    evaluatedTeammateKeys.contains(mId) ||
-                    evaluatedTeammateKeys.contains(mName) ||
-                    (mUsername.isNotEmpty &&
-                        evaluatedTeammateKeys.contains(mUsername));
-
-                final initials = name.isNotEmpty
-                    ? name
-                          .split(' ')
-                          .where((w) => w.isNotEmpty)
-                          .map((e) => e[0])
-                          .take(2)
-                          .join()
-                          .toUpperCase()
-                    : 'S';
-
-                return Row(
-                  children: [
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: isLeader
-                          ? const Color(0xFF7F1D1D)
-                          : DefensysTokens.maroonOf(
-                              context,
-                            ).withValues(alpha: 0.1),
-                      child: Text(
-                        initials,
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                          color: isLeader
-                              ? Colors.white
-                              : DefensysTokens.maroonTextOf(context),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  name,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.bold,
-                                    color: DefensysTokens.textPrimaryOf(
-                                      context,
-                                    ),
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              if (isCurrent)
-                                const Text(
-                                  ' (You)',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    color: DefensysTokens.steelGrey,
-                                  ),
-                                ),
-                              if (isLeader) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 5,
-                                    vertical: 1.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFFEF3C7),
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(
-                                      color: const Color(0xFFFDE68A),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Leader',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xFFB45309),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (isCurrent)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: DefensysTokens.surfaceHigherOf(context),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          'Self',
-                          style: TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w500,
-                            color: DefensysTokens.textSecondaryOf(context),
-                          ),
-                        ),
-                      )
-                    else if (isEvaluated)
-                      InkWell(
-                        onTap: () => onSelectTab?.call(
-                          1,
-                          subTabIndex: 2,
-                        ), // Directly opens Tab 1, Sub-tab 2 (Peer Eval)
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFDCFCE7),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: const Color(0xFF86EFAC)),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: const [
-                              Icon(
-                                Icons.check_rounded,
-                                size: 12,
-                                color: Color(0xFF15803D),
-                              ),
-                              SizedBox(width: 3),
-                              Text(
-                                'Evaluated',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: Color(0xFF15803D),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    else
-                      InkWell(
-                        onTap: () => onSelectTab?.call(
-                          1,
-                          subTabIndex: 2,
-                        ), // Directly opens Tab 1, Sub-tab 2 (Peer Eval)
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: DefensysTokens.maroonOf(
-                              context,
-                            ).withValues(alpha: 0.08),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: DefensysTokens.maroonOf(
-                                context,
-                              ).withValues(alpha: 0.2),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.edit_note_rounded,
-                                size: 12,
-                                color: DefensysTokens.maroonTextOf(context),
-                              ),
-                              SizedBox(width: 3),
-                              Text(
-                                'Evaluate',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: DefensysTokens.maroonTextOf(context),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
-            ),
-        ],
-      ),
-    );
-  }
-
-  // ─── HELPER: EXTRACT TEAM MONOGRAM ─────────────────────────────────────────
-
-  static String _extractTeamMonogram(String name) {
-    final clean = name
-        .replaceFirst(RegExp(r'^Team\s+', caseSensitive: false), '')
-        .trim();
-    if (clean.isEmpty) return 'TM';
-    final parts = clean
-        .split(RegExp(r'[\s\-_]+'))
-        .where((p) => p.isNotEmpty)
-        .toList();
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    final matches = RegExp(
-      r'[A-Z]',
-    ).allMatches(clean).map((m) => m.group(0)!).toList();
-    if (matches.length >= 2) {
-      return '${matches[0]}${matches[1]}'.toUpperCase();
-    }
-    return clean.substring(0, clean.length >= 2 ? 2 : 1).toUpperCase();
   }
 }

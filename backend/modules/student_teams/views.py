@@ -282,10 +282,15 @@ class StudentTeamListCreateView(APIView):
                 historical.append(data)
             legacy = queryset.exclude(pk__in=covered)
             return list(StudentTeamSerializer(legacy, many=True, context={'user': user, 'request': self.request}).data) + historical
+        from .capstone_lifecycle import lifecycle_prefetches
+        from . import participation
+        teams = list(queryset.select_related('intake_semester__school_year').prefetch_related(
+            'stage_progress__defense_stage', 'roster_details', *lifecycle_prefetches()))
         return StudentTeamSerializer(
-            queryset.prefetch_related('stage_progress__defense_stage', 'roster_details'),
+            teams,
             many=True,
-            context={'user': user, 'request': self.request},
+            context={'user': user, 'request': self.request, '_member_participations':
+                     participation.member_participations(team.pk for team in teams if team.is_capstone)},
         ).data
 
     def get(self, request):

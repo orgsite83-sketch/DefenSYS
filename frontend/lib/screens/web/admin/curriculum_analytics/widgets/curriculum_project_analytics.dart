@@ -14,6 +14,7 @@ const classificationReasonLabels = {
   'insufficient_evidence': 'Insufficient computing evidence',
   'low_score': 'Model score below threshold',
   'ambiguous': 'Competing computing categories',
+  'awaiting_manuscript': 'Waiting for Chapters 1–3',
 };
 
 class CurriculumProjectAnalytics extends StatefulWidget {

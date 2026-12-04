@@ -248,6 +248,17 @@ class AutomaticConceptOutcomeTests(APITestCase):
         from student_teams.models import TeamStageProgress
         self.assertEqual(TeamStageProgress.objects.get(team=self.capstone_team, defense_stage=self.stage).status, 'failed')
 
+    def test_mark_complete_failure_closes_term_participation_as_failed(self):
+        # The adviser Stage View default ignores exactly this closed-failed state.
+        self.submit([5, 6, 7])
+        preview = self.closure_preview()
+        update_group_settings(semester=self.semester, scope='capstone', stage_label=self.stage.label,
+            user=self.admin, is_officially_complete=True, failure_grade_ids=[self.grade.pk],
+            closure_reason='Assessment window closed.', completion_token=preview['completion_token'])
+        row = self.capstone_team.term_participations.get(semester=self.semester)
+        self.assertEqual(row.outcome, 'failed')
+        self.assertIsNotNone(row.closed_at)
+
     def test_failure_closure_does_not_waive_required_signed_minutes(self):
         from .test_workflow_completion import WorkflowCompletionTests
         WorkflowCompletionTests.require_minutes(self)

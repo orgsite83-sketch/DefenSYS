@@ -4,6 +4,10 @@ import 'package:defensys/widgets/export/report_export_menu.dart';
 import 'package:defensys/widgets/export/report_catalog.dart';
 import 'package:defensys/widgets/export/report_export_configuration.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:defensys/models/team_workflow_status.dart';
+import 'package:defensys/widgets/defense/defense_minutes_panel.dart';
+import 'package:defensys/widgets/repository/stage_next_step.dart';
+import 'package:defensys/widgets/repository/workflow_status_style.dart';
 import '../../../../widgets/shadcn/defensys_action_menu.dart';
 import '../../../../widgets/shadcn/defensys_shadcn_scope.dart';
 import 'components/schedule_operations_dialog.dart';
@@ -1102,6 +1106,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
                 ),
                 const SizedBox(height: 8),
                 _buildDefenseSummary(state),
+                _buildChairSignatureBanner(state),
                 const SizedBox(height: 12),
                 _buildFilterBar(state),
                 if (_plannerDate != null) _buildPlannerContext(),
@@ -1135,6 +1140,164 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  /// Minutes waiting on the admin's chair signature, oldest defense first.
+  List<Map<String, dynamic>> _awaitingChairSignature(List<dynamic> schedules) =>
+      schedules
+          .whereType<Map>()
+          .map((schedule) => Map<String, dynamic>.from(schedule))
+          .where(_chairCanSign)
+          .toList()
+        ..sort(
+          (a, b) => '${a['scheduled_date']} ${a['start_time']}'.compareTo(
+            '${b['scheduled_date']} ${b['start_time']}',
+          ),
+        );
+
+  Widget _buildChairSignatureBanner(DefenseBoardState state) {
+    final pending = _awaitingChairSignature(state.schedules);
+    if (pending.isEmpty) return const SizedBox.shrink();
+    final count = pending.length;
+    final maroon = DefensysTokens.maroonOf(context);
+    final text = Text(
+      count == 1
+          ? '1 set of minutes is waiting for your signature as chair'
+          : '$count sets of minutes are waiting for your signature as chair',
+      style: TextStyle(
+        fontFamily: DefensysTokens.fontFamilyInter,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: DefensysTokens.textPrimaryOf(context),
+      ),
+    );
+    final review = ShadButton(
+      key: const ValueKey('board-chair-signature-review'),
+      size: ShadButtonSize.sm,
+      backgroundColor: maroon,
+      hoverBackgroundColor: _isDark
+          ? DefensysTokens.maroonLight
+          : DefensysTokens.maroonDark,
+      foregroundColor: Colors.white,
+      hoverForegroundColor: Colors.white,
+      onPressed: () => _previewMinutes(pending.first),
+      child: Text(count == 1 ? 'Sign now' : 'Start signing'),
+    );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
+        key: const ValueKey('board-chair-signature-banner'),
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        decoration: BoxDecoration(
+          color: maroon.withValues(alpha: _isDark ? 0.16 : 0.06),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: maroon.withValues(alpha: 0.25)),
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final icon = Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: maroon,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(
+                LucideIcons.signature,
+                size: 16,
+                color: Colors.white,
+              ),
+            );
+            if (constraints.maxWidth < 520) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      icon,
+                      const SizedBox(width: 10),
+                      Expanded(child: text),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  review,
+                ],
+              );
+            }
+            return Row(
+              children: [
+                icon,
+                const SizedBox(width: 12),
+                Expanded(child: text),
+                const SizedBox(width: 12),
+                review,
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget? _sessionMinutesSummary(_SessionGroup group) {
+    final tracked = group.schedules
+        .whereType<Map>()
+        .map((schedule) => Map<String, dynamic>.from(schedule))
+        .where(_minutesTracked)
+        .toList();
+    if (tracked.isEmpty) return null;
+    final finalized = tracked
+        .where((schedule) => schedule['minutes_status'] == 'completed')
+        .length;
+    final toSign = tracked.where(_chairCanSign).length;
+    final complete = finalized == tracked.length;
+    return Wrap(
+      key: ValueKey('session-minutes-summary-${group.key}'),
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              complete ? LucideIcons.fileCheck : LucideIcons.fileText,
+              size: 13,
+              color: complete
+                  ? DefensysTokens.successTextOf(context)
+                  : _textSecondaryColor,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              'Minutes $finalized/${tracked.length} finalized',
+              style: DefensysTokens.subtitle.copyWith(
+                color: complete
+                    ? DefensysTokens.successTextOf(context)
+                    : _textSecondaryColor,
+              ),
+            ),
+          ],
+        ),
+        if (toSign > 0)
+          Container(
+            key: ValueKey('session-minutes-to-sign-${group.key}'),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            decoration: BoxDecoration(
+              color: DefensysTokens.maroonOf(context),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$toSign to sign',
+              style: const TextStyle(
+                fontFamily: DefensysTokens.fontFamilyInter,
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: Colors.white,
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -1962,6 +2125,7 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
     final timeLabel = window.isConfigured
         ? window.timeRange
         : _actualSessionRange(group);
+    final minutesSummary = _sessionMinutesSummary(group);
     return Container(
       padding: const EdgeInsets.all(DefensysTokens.spacingMd),
       decoration: BoxDecoration(
@@ -2010,13 +2174,22 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
               ],
             ],
           ),
-          if (timeLabel.isNotEmpty) ...[
+          if (timeLabel.isNotEmpty || minutesSummary != null) ...[
             const SizedBox(height: 4),
-            Text(
-              timeLabel,
-              style: DefensysTokens.subtitle.copyWith(
-                color: _textSecondaryColor,
-              ),
+            Wrap(
+              spacing: 16,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (timeLabel.isNotEmpty)
+                  Text(
+                    timeLabel,
+                    style: DefensysTokens.subtitle.copyWith(
+                      color: _textSecondaryColor,
+                    ),
+                  ),
+                ?minutesSummary,
+              ],
             ),
           ],
           if (isCollapsed) ...[
@@ -2838,6 +3011,12 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       label: 'More actions for ${schedule['team_name']}',
       enabled: !state.isSaving,
       items: [
+        if (_chairCanSign(schedule))
+          DefensysMenuItem(
+            label: 'Sign minutes as chair',
+            icon: LucideIcons.signature,
+            onPressed: () => _previewMinutes(schedule),
+          ),
         DefensysMenuItem(
           label: 'View details',
           icon: LucideIcons.info,
@@ -3965,6 +4144,22 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
     }
   }
 
+  /// The chair's signature is the admin's own task on this board.
+  bool _chairCanSign(Map<String, dynamic> schedule) =>
+      isAdminWorkspace(ref.read(authProvider).user) &&
+      schedule['scope'] == 'capstone' &&
+      schedule['activity_type'] != 're_demo' &&
+      schedule['status'] != 'cancelled' &&
+      schedule['minutes_status'] == 'adviser_signed';
+
+  bool _minutesTracked(Map<String, dynamic> schedule) =>
+      schedule['scope'] == 'capstone' &&
+      schedule['activity_type'] != 're_demo' &&
+      schedule['status'] != 'cancelled' &&
+      !(schedule['minutes_required'] == false &&
+          schedule['minutes_status'] == null &&
+          schedule['documenter'] == null);
+
   Widget _minutesStatusChip(Map<String, dynamic> schedule) {
     final status = schedule['minutes_status']?.toString();
     final isReDemo = schedule['activity_type'] == 're_demo';
@@ -3990,23 +4185,111 @@ class _DefenseBoardScreenState extends ConsumerState<DefenseBoardScreen> {
       'completed' => 'Finalized',
       _ => 'Not started',
     };
-    return ShadButton.link(
-      height: 0,
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      foregroundColor: status == 'completed'
-          ? (_isDark ? const Color(0xFF6EE7B7) : DefensysTokens.successText)
-          : _textSecondaryColor,
-      onPressed: () =>
-          isReDemo ? _openReDemo(schedule) : _previewMinutes(schedule),
-      child: Flexible(
-        child: Text(
-          label,
-          style: const TextStyle(
+    void open() => isReDemo ? _openReDemo(schedule) : _previewMinutes(schedule);
+    final chairTurn = _chairCanSign(schedule);
+    final steps = minutesSigningSteps(status, short: true);
+    final signed = steps.where((step) => step.state == StagePathState.done);
+    final bar = Tooltip(
+      message: [
+        for (final step in steps)
+          '${step.label} ${step.state == StagePathState.done ? 'signed' : 'pending'}',
+      ].join(' · '),
+      child: Row(
+        key: ValueKey('board-minutes-bar-${schedule['id']}'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var index = 0; index < 3; index++) ...[
+            if (index > 0) const SizedBox(width: 3),
+            Container(
+              width: 16,
+              height: 4,
+              decoration: BoxDecoration(
+                color: index < signed.length
+                    ? DefensysTokens.successFillOf(context)
+                    : chairTurn && index == 2
+                    ? DefensysTokens.maroonOf(context)
+                    : DefensysTokens.borderOf(context),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+
+    final Widget control;
+    if (chairTurn) {
+      control = ShadButton(
+        key: ValueKey('board-minutes-sign-${schedule['id']}'),
+        size: ShadButtonSize.sm,
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        backgroundColor: DefensysTokens.maroonOf(context),
+        hoverBackgroundColor: _isDark
+            ? DefensysTokens.maroonLight
+            : DefensysTokens.maroonDark,
+        foregroundColor: Colors.white,
+        hoverForegroundColor: Colors.white,
+        onPressed: open,
+        leading: const Icon(LucideIcons.signature, size: 14),
+        child: const Text(
+          'Sign as chair',
+          style: TextStyle(
             fontFamily: DefensysTokens.fontFamilyInter,
             fontSize: 12,
+            fontWeight: FontWeight.w600,
           ),
         ),
-      ),
+      );
+    } else {
+      final tone = switch (status) {
+        'completed' => WorkflowStatusTone.success,
+        'submitted' || 'adviser_signed' => WorkflowStatusTone.attention,
+        _ => WorkflowStatusTone.neutral,
+      };
+      final style = WorkflowStatusStyle.of(context, tone);
+      control = Material(
+        key: ValueKey('board-minutes-status-${schedule['id']}'),
+        color: style.background,
+        shape: StadiumBorder(side: BorderSide(color: style.border)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: open,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  status == 'completed'
+                      ? LucideIcons.fileCheck
+                      : LucideIcons.fileText,
+                  size: 12,
+                  color: style.foreground,
+                ),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: DefensysTokens.fontFamilyInter,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: style.foreground,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [control, const SizedBox(height: 6), bar],
     );
   }
 

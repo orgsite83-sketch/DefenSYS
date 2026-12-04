@@ -4,6 +4,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../../../../theme/defensys_tokens.dart';
 import '../../../../../widgets/shadcn/defensys_shadcn_scope.dart';
 
+/// Footer publish switch shown beside the final save action. The saved status
+/// itself is shown by [StagePublicationBadge] in the header.
 class StagePublicationSettings extends StatelessWidget {
   const StagePublicationSettings({
     super.key,
@@ -20,73 +22,51 @@ class StagePublicationSettings extends StatelessWidget {
   final String? lockReason;
   final bool isNew;
 
+  String get label => currentlyPublished
+      ? (published ? 'Published' : 'Return to draft')
+      : 'Publish on save';
+
   @override
-  Widget build(BuildContext context) => DefensysShadcnScope(
-    child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: DefensysTokens.backgroundOf(context),
-        border: Border.all(color: DefensysTokens.borderOf(context)),
-        borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
-      ),
+  Widget build(BuildContext context) {
+    final secondary = DefensysTokens.textSecondaryOf(context);
+    return DefensysShadcnScope(
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  currentlyPublished ? 'Published' : 'Draft',
-                  key: const ValueKey('stage-saved-publication-status'),
-                  style: DefensysTokens.body.copyWith(
-                    color: DefensysTokens.textPrimaryOf(context),
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  lockReason ??
-                      (published && !currentlyPublished
-                          ? 'Will publish when you save.'
-                          : currentlyPublished
-                          ? (published
-                                ? 'Changes apply when you save.'
-                                : 'Will return to draft when you save.')
-                          : isNew
-                          ? 'Not yet saved to Defense Stages.'
-                          : 'Saved as an unpublished stage.'),
-                  style: DefensysTokens.subtitle.copyWith(
-                    color: DefensysTokens.textSecondaryOf(context),
-                  ),
-                ),
-              ],
+          if (lockReason != null) ...[
+            Icon(LucideIcons.lock, size: 14, color: secondary),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 220),
+              child: Text(
+                lockReason!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: DefensysTokens.caption.copyWith(color: secondary),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+          Text(
+            label,
+            style: DefensysTokens.tableCell.copyWith(
+              color: DefensysTokens.textPrimaryOf(context),
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(width: 16),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                'Publish on save',
-                style: DefensysTokens.caption.copyWith(
-                  color: DefensysTokens.textPrimaryOf(context),
-                ),
-              ),
-              const SizedBox(height: 4),
-              Semantics(
-                label: 'Publish on save',
-                child: ShadSwitch(
-                  key: const ValueKey('stage-publication-switch'),
-                  value: published,
-                  enabled: enabled && lockReason == null,
-                  checkedTrackColor: DefensysTokens.maroonOf(context),
-                  onChanged: onChanged,
-                ),
-              ),
-            ],
+          const SizedBox(width: 8),
+          Semantics(
+            label: label,
+            child: ShadSwitch(
+              key: const ValueKey('stage-publication-switch'),
+              value: published,
+              enabled: enabled && lockReason == null,
+              checkedTrackColor: DefensysTokens.maroonOf(context),
+              onChanged: onChanged,
+            ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

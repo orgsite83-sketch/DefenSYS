@@ -56,14 +56,20 @@ class TeamDefenseRecords {
           (s) =>
               !{'cancelled', 'archived'}.contains(s['status']) &&
               (projectVersion == null ||
-                  defenseRecordId(s['project_version']) == projectVersion) &&
-              (semesterId == null ||
-                  defenseRecordId(s['semester_id']) == semesterId),
+                  defenseRecordId(s['project_version']) == projectVersion),
         )
         .toList();
-    final open = eligible.where((s) => s['status'] == 'scheduled').toList()
+    // Prefer the viewed term, but a continuing team's completed defense from
+    // an earlier term is still its record for this stage, not an empty state.
+    final inTerm = semesterId == null
+        ? eligible
+        : eligible
+              .where((s) => defenseRecordId(s['semester_id']) == semesterId)
+              .toList();
+    final open = inTerm.where((s) => s['status'] == 'scheduled').toList()
       ..sort((a, b) => _newestFirst(b, a));
-    final current = open.firstOrNull ?? eligible.firstOrNull;
+    final current =
+        open.firstOrNull ?? inTerm.firstOrNull ?? eligible.firstOrNull;
     return TeamDefenseRecords(
       current: current,
       history: records.where((s) => !identical(s, current)).toList(),

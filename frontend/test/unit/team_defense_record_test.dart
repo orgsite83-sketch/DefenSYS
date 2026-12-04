@@ -43,6 +43,22 @@ void main() {
     },
   );
 
+  test('a completed defense from an earlier term is still the record', () {
+    final records = TeamDefenseRecords.fromSchedules(
+      [
+        schedule(20, status: 'done', semester: 2),
+        schedule(21, status: 'cancelled', semester: 3),
+        schedule(22, version: 1, semester: 2),
+      ],
+      teamId: 7,
+      selectedStage: 'Project Proposal',
+      projectVersion: 2,
+      semesterId: 3,
+    );
+    expect(records.current?['id'], 20);
+    expect(records.history.map((s) => s['id']), [22, 21]);
+  });
+
   test(
     'viewing a stage filters both its current defense and entire history',
     () {

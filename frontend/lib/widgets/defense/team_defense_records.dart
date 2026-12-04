@@ -9,6 +9,7 @@ import '../../services/defense/team_defense_provider.dart';
 import '../../theme/defensys_tokens.dart';
 import '../../toasts/feedback_toast.dart';
 import '../minutes/minutes_pdf_dialog.dart';
+import 'defense_minutes_panel.dart';
 import 'concept_hearing_history.dart';
 import 'defense_history_menu.dart';
 import 'panel_recommendations.dart';
@@ -430,6 +431,7 @@ class DefenseRecordCard extends StatelessWidget {
             : 'Not started',
     };
     final minutesGuidance = AdviserMinutesStatus.fromSchedule(schedule);
+    final adviserSigns = allowAdviserReview && minutesGuidance.needsSignature;
     final secondary = DefensysTokens.textSecondaryOf(context);
     final deadline =
         assessment['revision_deadline'] ?? grade?['revision_deadline'];
@@ -460,8 +462,7 @@ class DefenseRecordCard extends StatelessWidget {
               title: minutesGuidance.title,
               detail: minutesGuidance.detail,
               tone: minutesGuidance.tone,
-              actionLabel: 'Review and sign minutes',
-              onAction: minutesGuidance.needsSignature ? onOpenMinutes : null,
+              // The sign action lives in the minutes panel below.
             ),
             const SizedBox(height: 18),
           ],
@@ -657,26 +658,25 @@ class DefenseRecordCard extends StatelessWidget {
                   ),
             ),
           ],
-          const Divider(height: 30),
-          _section('Minutes'),
-          Text(minutesLabel, style: TextStyle(fontSize: 13, color: secondary)),
-          if (canOpen && !minutesGuidance.needsSignature) ...[
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                onPressed: onOpenMinutes,
-                icon: const Icon(Icons.description_outlined, size: 16),
-                label: Text(
-                  minutes == 'submitted'
+          const SizedBox(height: 20),
+          DefenseMinutesPanel(
+            status: minutes,
+            statusLabel: minutesLabel,
+            notRequired:
+                schedule['minutes_required'] == false &&
+                (minutes == null || minutes == 'not_started'),
+            yourTurn: adviserSigns,
+            actionLabel: adviserSigns
+                ? 'Review and sign minutes'
+                : canOpen
+                ? (minutes == 'submitted'
                       ? 'Review and sign minutes'
                       : minutes == 'completed'
                       ? 'View final minutes'
-                      : 'View signed minutes',
-                ),
-              ),
-            ),
-          ],
+                      : 'View signed minutes')
+                : null,
+            onOpen: onOpenMinutes,
+          ),
         ],
       ),
     );

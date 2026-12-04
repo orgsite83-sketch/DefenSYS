@@ -17,27 +17,18 @@ bool stagePublishEnabled(WidgetTester tester) {
       null;
 }
 
+/// The publish switch sits beside the save action on the final step.
 Future<void> chooseStagePublication(WidgetTester tester, bool published) async {
-  final originalTab = [0, 1, 2].firstWhere(
-    (tab) =>
-        find.byKey(ValueKey('stage-dialog-step-$tab')).evaluate().isNotEmpty ||
-        find.byKey(ValueKey('stage-editor-step-$tab')).evaluate().isNotEmpty,
-  );
-  if (originalTab != 0) {
-    await tester.ensureVisible(find.text('1. Stage Details'));
-    await tester.tap(find.text('1. Stage Details'));
+  final finalStep = find.byKey(const ValueKey('stage-setup-step-2'));
+  if (find.byKey(const ValueKey('stage-publication-switch')).evaluate().isEmpty) {
+    await tester.ensureVisible(finalStep);
+    await tester.tap(finalStep);
     await tester.pumpAndSettle();
   }
   final toggle = find.byKey(const ValueKey('stage-publication-switch'));
   if (tester.widget<ShadSwitch>(toggle).value != published) {
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
-    await tester.pumpAndSettle();
-  }
-  if (originalTab != 0) {
-    final label = originalTab == 1 ? '2. Grading & Rubrics' : '3. Deliverables';
-    await tester.ensureVisible(find.text(label));
-    await tester.tap(find.text(label));
     await tester.pumpAndSettle();
   }
 }

@@ -35,6 +35,8 @@ import 'widgets/stage_setup_actions.dart';
 import 'widgets/stage_setup_validation.dart';
 import 'widgets/stage_setup_navigation.dart';
 import 'widgets/stage_publication_settings.dart';
+import 'widgets/stage_code_field.dart';
+import 'widgets/defense_stage_directory.dart' show stageSetupLocked;
 import 'widgets/stage_deliverable_overview.dart';
 import 'widgets/stage_deliverable_choices.dart';
 import 'widgets/stage_deliverable_access_settings.dart';
@@ -667,6 +669,7 @@ class _DefenseStageEditorScreenState
       ),
     );
     if (blockers.isNotEmpty) {
+      _revealedSteps.addAll(blockers.map((issue) => issue.step));
       _reviewSetupIssue(blockers.first);
       return;
     }
@@ -820,25 +823,14 @@ class _DefenseStageEditorScreenState
     );
     final initialOrder = _asInt(_stage?['display_order']);
 
-    // Calculate highest order of completed stages
-    int lastCompletedOrder = 0;
-    for (int i = 0; i < allStages.length; i++) {
-      final s = allStages[i];
-      final isStageLocked =
-          s['is_locked'] == true ||
-          s['structure_locked'] == true ||
-          s['status'] == 'locked';
-      if (isStageLocked) {
-        final order = _asInt(s['display_order']) ?? (i + 1);
-        if (order > lastCompletedOrder) {
-          lastCompletedOrder = order;
-        }
-      }
-    }
-
+    // Unlocked stages may stay put, or move to after the last locked stage.
     final minPosition = _structureLocked
         ? (initialOrder ?? 1)
-        : (lastCompletedOrder + 1);
+        : firstMovablePosition(
+            allStages,
+            isLocked: stageSetupLocked,
+            currentStageId: widget.stageId,
+          );
 
     return PipelinePositionSelector(
       selectedPosition: currentPos,
@@ -975,6 +967,7 @@ class _DefenseStageEditorScreenState
     }
 
     final review = _setupValidation;
+    final flaggedSteps = {..._revealedSteps, ..._startedSteps};
     final compactEditor = MediaQuery.sizeOf(context).width < 700;
     final preDeliverables = deliverableSetupItems(
       _deliverables,
@@ -1024,6 +1017,8 @@ class _DefenseStageEditorScreenState
                           ),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      StagePublicationBadge(published: _wasPublished),
                     ],
                   ),
                 )
@@ -1033,36 +1028,43 @@ class _DefenseStageEditorScreenState
                   title: stageTitle,
                   subtitle:
                       'Configure lifecycle sequence, role grading weights, and submission requirements.',
-                  actions: OutlinedButton.icon(
-                    onPressed: _saving ? null : _handleBack,
-                    icon: Icon(
-                      Icons.arrow_back_rounded,
-                      size: 16,
-                      color: _isDark
-                          ? const Color(0xFFF87171)
-                          : DefensysUi.primaryMaroon,
-                    ),
-                    label: Text(
-                      'Back to Defense Stages Setup',
-                      style: TextStyle(
-                        fontFamily: DefensysUi.fontFamily,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                        color: _isDark
-                            ? const Color(0xFFF87171)
-                            : DefensysUi.primaryMaroon,
+                  actions: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      StagePublicationBadge(published: _wasPublished),
+                      const SizedBox(width: 12),
+                      OutlinedButton.icon(
+                        onPressed: _saving ? null : _handleBack,
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          size: 16,
+                          color: _isDark
+                              ? const Color(0xFFF87171)
+                              : DefensysUi.primaryMaroon,
+                        ),
+                        label: Text(
+                          'Back to Defense Stages Setup',
+                          style: TextStyle(
+                            fontFamily: DefensysUi.fontFamily,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                            color: _isDark
+                                ? const Color(0xFFF87171)
+                                : DefensysUi.primaryMaroon,
+                          ),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: _isDark
+                              ? const Color(0xFFF87171)
+                              : DefensysUi.primaryMaroon,
+                          side: BorderSide(
+                            color: _isDark
+                                ? const Color(0xFFF87171).withValues(alpha: 0.6)
+                                : DefensysUi.primaryMaroon,
+                          ),
+                        ),
                       ),
-                    ),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _isDark
-                          ? const Color(0xFFF87171)
-                          : DefensysUi.primaryMaroon,
-                      side: BorderSide(
-                        color: _isDark
-                            ? const Color(0xFFF87171).withValues(alpha: 0.6)
-                            : DefensysUi.primaryMaroon,
-                      ),
-                    ),
+                    ],
                   ),
                 ),
               const SizedBox(height: 20),
@@ -1150,43 +1152,14 @@ class _DefenseStageEditorScreenState
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                        child: StagePublicationSettings(
-                          published: _isActive,
-                          currentlyPublished: _wasPublished,
-                          enabled:
-                              !_saving && !_savingDraft && !_structureLocked,
-                          lockReason: _structureLocked
-                              ? _lockReason ??
-                                    'Publication is locked because this stage has defense activity.'
-                              : null,
-                          onChanged: (value) {
-                            setState(() => _isActive = value);
-                            _markDirty();
-                          },
-                        ),
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: StageSetupIssueAction(
-                          review: review,
-                          enabled: !_saving && !_savingDraft,
-                          readOnly: _isLocked,
-                          onReview: () =>
-                              _reviewSetupIssue(review.details.first),
-                        ),
-                      ),
-                      Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          20,
-                          compactEditor ? 8 : 12,
-                          20,
-                          compactEditor ? 12 : 16,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compactEditor ? 12 : 20,
                         ),
                         child: StageSetupSteps(
                           activeTab: _activeTab,
                           review: review,
                           startedSteps: _startedSteps,
+                          flaggedSteps: flaggedSteps,
                           enabled: !_saving && !_savingDraft,
                           onSelected: (tab) => setState(() => _activeTab = tab),
                         ),
@@ -1206,59 +1179,85 @@ class _DefenseStageEditorScreenState
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          flex: 3,
-                                          child: _setupTargets.field(
-                                            'name',
-                                            TextField(
-                                              controller: _label,
-                                              readOnly: _identityLocked,
+                                    Builder(
+                                      builder: (context) {
+                                        final nameField = Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Text(
+                                              'Stage name',
                                               style: TextStyle(
+                                                fontFamily: DefensysTokens
+                                                    .fontFamilyInter,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w600,
                                                 color: _textPrimaryColor,
                                               ),
-                                              decoration: _inputDecoration(
-                                                labelText: 'Stage Name',
-                                                errorText: review.errorFor(
-                                                  'name',
-                                                  _revealedSteps,
+                                            ),
+                                            const SizedBox(height: 6),
+                                            _setupTargets.field(
+                                              'name',
+                                              TextField(
+                                                controller: _label,
+                                                readOnly: _identityLocked,
+                                                style: TextStyle(
+                                                  color: _textPrimaryColor,
                                                 ),
-                                                hintText:
-                                                    'e.g. Concept Proposal, Colloquium, Final Defense',
-                                                helperText:
-                                                    _identityLocked &&
-                                                        !_structureLocked
-                                                    ? 'Stage name is retained for recorded team activity.'
-                                                    : null,
+                                                decoration: _inputDecoration(
+                                                  errorText: review.errorFor(
+                                                    'name',
+                                                    _revealedSteps,
+                                                  ),
+                                                  hintText:
+                                                      'e.g. Concept Proposal, Final Defense',
+                                                  helperText:
+                                                      _identityLocked &&
+                                                          !_structureLocked
+                                                      ? 'Stage name is retained for recorded team activity.'
+                                                      : null,
+                                                ),
+                                                onChanged: (_) =>
+                                                    setState(() {}),
                                               ),
-                                              onChanged: (_) => setState(() {}),
                                             ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 14),
-                                        Expanded(
-                                          flex: 2,
-                                          child: TextField(
-                                            controller: _code,
-                                            readOnly: _identityLocked,
-                                            style: TextStyle(
-                                              color: _textPrimaryColor,
+                                            const SizedBox(height: 6),
+                                            StageCodeField(
+                                              controller: _code,
+                                              stageName: _label.text,
+                                              editable: !_identityLocked,
+                                              onChanged: () => setState(() {}),
                                             ),
-                                            decoration: _inputDecoration(
-                                              labelText: 'Stage Code',
-                                              hintText: 'e.g. CAPS101',
-                                              helperText:
-                                                  'Unique system identifier',
+                                          ],
+                                        );
+                                        final positionField =
+                                            _buildPositionSelector();
+                                        if (compactEditor) {
+                                          return Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              nameField,
+                                              const SizedBox(height: 16),
+                                              positionField,
+                                            ],
+                                          );
+                                        }
+                                        return Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Expanded(flex: 3, child: nameField),
+                                            const SizedBox(width: 16),
+                                            Expanded(
+                                              flex: 2,
+                                              child: positionField,
                                             ),
-                                            onChanged: (_) => setState(() {}),
-                                          ),
-                                        ),
-                                      ],
+                                          ],
+                                        );
+                                      },
                                     ),
-                                    const SizedBox(height: 16),
+                                    const SizedBox(height: 24),
                                     ConceptSettings(
                                       showWorkflowChoices: true,
                                       value: _conceptConfig,
@@ -1296,80 +1295,77 @@ class _DefenseStageEditorScreenState
                                         _markDirty();
                                       },
                                     ),
-                                    const SizedBox(height: 20),
+                                    const SizedBox(height: 24),
                                     Text(
-                                      'Stage requirements',
+                                      'Requirements',
                                       key: _stageRequirementsKey,
-                                      style: Theme.of(
-                                        context,
-                                      ).textTheme.titleSmall,
+                                      style: TextStyle(
+                                        fontFamily:
+                                            DefensysTokens.fontFamilyInter,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: _textPrimaryColor,
+                                      ),
                                     ),
-                                    const SizedBox(height: 12),
-                                    StageMinutesSettings(
-                                      compact: true,
-                                      requiredMinutes: _minutesRequired,
-                                      enabled: !_structureLocked,
-                                      onChanged: (value) {
-                                        setState(() {
-                                          _minutesRequired = value;
-                                          _error = null;
-                                        });
-                                        _markDirty();
-                                      },
+                                    const SizedBox(height: 10),
+                                    StageRequirementsGroup(
+                                      children: [
+                                        StageMinutesSettings(
+                                          compact: true,
+                                          requiredMinutes: _minutesRequired,
+                                          enabled: !_structureLocked,
+                                          onChanged: (value) {
+                                            setState(() {
+                                              _minutesRequired = value;
+                                              _error = null;
+                                            });
+                                            _markDirty();
+                                          },
+                                        ),
+                                        _setupTargets.field(
+                                          'weekly',
+                                          StageWeeklySettings(
+                                            templateBuilder: (child) =>
+                                                _setupTargets.field(
+                                                  'weekly-template',
+                                                  child,
+                                                  error: review.errorFor(
+                                                    'weekly-template',
+                                                    _revealedSteps,
+                                                  ),
+                                                ),
+                                            compact: true,
+                                            value: _weeklyConfig,
+                                            template: _weeklyTemplate,
+                                            revealSettings:
+                                                _weeklyRevealRequest,
+                                            showValidationErrors: _revealedSteps
+                                                .contains(0),
+                                            enabled: !_structureLocked,
+                                            onChanged: (value) {
+                                              setState(
+                                                () => _weeklyConfig = value,
+                                              );
+                                              _markDirty();
+                                            },
+                                            onTemplateChanged: () {
+                                              setState(() {});
+                                              _markDirty();
+                                            },
+                                          ),
+                                          error: review.errorFor(
+                                            'weekly',
+                                            _revealedSteps,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     const SizedBox(height: 16),
-                                    _setupTargets.field(
-                                      'weekly',
-                                      StageWeeklySettings(
-                                        templateBuilder: (child) =>
-                                            _setupTargets.field(
-                                              'weekly-template',
-                                              child,
-                                              error: review.errorFor(
-                                                'weekly-template',
-                                                _revealedSteps,
-                                              ),
-                                            ),
-                                        compact: true,
-                                        value: _weeklyConfig,
-                                        template: _weeklyTemplate,
-                                        revealSettings: _weeklyRevealRequest,
-                                        showValidationErrors: _revealedSteps
-                                            .contains(0),
-                                        enabled: !_structureLocked,
-                                        onChanged: (value) {
-                                          setState(() => _weeklyConfig = value);
-                                          _markDirty();
-                                        },
-                                        onTemplateChanged: () {
-                                          setState(() {});
-                                          _markDirty();
-                                        },
-                                      ),
-                                      error: review.errorFor(
-                                        'weekly',
-                                        _revealedSteps,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 20),
                                     StageSetupInformation(
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.stretch,
                                         children: [
-                                          Container(
-                                            padding: const EdgeInsets.all(16),
-                                            decoration: BoxDecoration(
-                                              color: _panelBgColor,
-                                              borderRadius:
-                                                  BorderRadius.circular(10),
-                                              border: Border.all(
-                                                color: _borderColor,
-                                              ),
-                                            ),
-                                            child: _buildPositionSelector(),
-                                          ),
-                                          const SizedBox(height: 16),
                                           TextField(
                                             controller: _description,
                                             readOnly: _structureLocked,
@@ -1379,10 +1375,8 @@ class _DefenseStageEditorScreenState
                                               color: _textPrimaryColor,
                                             ),
                                             decoration: _inputDecoration(
-                                              labelText:
-                                                  'Stage Description (Optional)',
                                               hintText:
-                                                  'Provide brief guidance or objectives for this defense milestone...',
+                                                  'Brief guidance or objectives for this stage',
                                             ),
                                           ),
                                         ],
@@ -1704,112 +1698,111 @@ class _DefenseStageEditorScreenState
 
                       // Pinned Navigation & Action Footer
                       Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 16,
+                        padding: EdgeInsets.symmetric(
+                          horizontal: compactEditor ? 12 : 20,
+                          vertical: 14,
                         ),
-                        child: StageSetupActions(
-                          children: [
-                            TextButton(
-                              onPressed: _saving ? null : _handleBack,
-                              style: TextButton.styleFrom(
-                                foregroundColor: _isDark
-                                    ? DefensysTokens.textSecondaryDark
-                                    : const Color(0xFF64748B),
-                                textStyle: const TextStyle(
-                                  fontFamily: DefensysTokens.fontFamilyInter,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: 13,
+                        child: DefensysShadcnScope(
+                          maroonActions: true,
+                          child: StageSetupActions(
+                            children: [
+                              ShadButton.ghost(
+                                enabled: !_saving,
+                                onPressed: _handleBack,
+                                foregroundColor: _textSecondaryColor,
+                                child: Text(
+                                  _isLocked ? 'Back to Setup' : 'Cancel',
                                 ),
                               ),
-                              child: Text(
-                                _isLocked ? 'Back to Setup' : 'Cancel',
+                              if (!_isLocked) ...[
+                                const SizedBox(width: 4),
+                                ShadTooltip(
+                                  builder: (_) => const Text(
+                                    'Saved on this device until you save the stage.',
+                                  ),
+                                  child: ShadButton.outline(
+                                    key: const ValueKey('stage-save-progress'),
+                                    enabled: !_saving && !_savingDraft,
+                                    onPressed: _saveDraft,
+                                    child: Text(
+                                      _savingDraft
+                                          ? 'Saving…'
+                                          : 'Save progress',
+                                    ),
+                                  ),
+                                ),
+                              ],
+                              const Spacer(),
+                              StageSetupIssueAction(
+                                review: review,
+                                flaggedSteps: flaggedSteps,
+                                enabled: !_saving && !_savingDraft,
+                                readOnly: _isLocked,
+                                onReview: _reviewSetupIssue,
                               ),
-                            ),
-                            if (!_isLocked) ...[
                               const SizedBox(width: 8),
-                              OutlinedButton.icon(
-                                onPressed: (_saving || _savingDraft)
-                                    ? null
-                                    : _saveDraft,
-                                icon: const Icon(Icons.save_outlined, size: 16),
-                                label: Text(
-                                  _savingDraft ? 'Saving draft…' : 'Save draft',
-                                ),
-                              ),
-                            ],
-                            const Spacer(),
-                            if (_activeTab > 0) ...[
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  setState(() => _activeTab -= 1);
-                                },
-                                icon: const Icon(
-                                  Icons.arrow_back_rounded,
-                                  size: 15,
-                                ),
-                                label: const Text('Back'),
-                                style: OutlinedButton.styleFrom(
-                                  foregroundColor: _isDark
-                                      ? DefensysTokens.mistTextPrimary
-                                      : const Color(0xFF334155),
-                                  side: BorderSide(color: _borderColor),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
-                                    vertical: 10,
+                              if (_activeTab > 0) ...[
+                                ShadButton.outline(
+                                  key: const ValueKey('stage-setup-back'),
+                                  onPressed: () =>
+                                      setState(() => _activeTab -= 1),
+                                  leading: const Icon(
+                                    LucideIcons.arrowLeft,
+                                    size: 16,
                                   ),
-                                  textStyle: const TextStyle(
-                                    fontFamily: DefensysTokens.fontFamilyInter,
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
+                                  child: const Text('Back'),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            if (_activeTab < 2) ...[
-                              DefensysShadcnScope(
-                                child: ShadButton.outline(
+                                const SizedBox(width: 8),
+                              ],
+                              if (_activeTab < 2) ...[
+                                ShadButton.outline(
+                                  key: const ValueKey('stage-setup-next'),
                                   enabled: !_saving && !_savingDraft,
-                                  onPressed: (_saving || _savingDraft)
-                                      ? null
-                                      : () {
-                                          final currentIssues = _setupValidation
-                                              .details
-                                              .where(
-                                                (issue) =>
-                                                    issue.step == _activeTab,
-                                              );
-                                          if (currentIssues.isNotEmpty) {
-                                            _reviewSetupIssue(
-                                              currentIssues.first,
-                                            );
-                                            return;
-                                          }
-                                          setState(() => _activeTab += 1);
-                                        },
+                                  onPressed: () {
+                                    final currentIssues = _setupValidation
+                                        .details
+                                        .where(
+                                          (issue) => issue.step == _activeTab,
+                                        );
+                                    if (currentIssues.isNotEmpty) {
+                                      _reviewSetupIssue(currentIssues.first);
+                                      return;
+                                    }
+                                    setState(() => _activeTab += 1);
+                                  },
                                   trailing: const Icon(
-                                    Icons.arrow_forward_rounded,
-                                    size: 15,
+                                    LucideIcons.arrowRight,
+                                    size: 16,
                                   ),
-                                  child: Text(
-                                    _activeTab == 0
-                                        ? 'Next: Grading & Rubrics'
-                                        : 'Next: Deliverables',
+                                  child: const Text('Next'),
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              if (_activeTab == 2)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 12),
+                                  child: StagePublicationSettings(
+                                    published: _isActive,
+                                    currentlyPublished: _wasPublished,
+                                    enabled:
+                                        !_saving &&
+                                        !_savingDraft &&
+                                        !_structureLocked,
+                                    lockReason: _structureLocked
+                                        ? _lockReason ??
+                                              'Publication is locked because this stage has defense activity.'
+                                        : null,
+                                    onChanged: (value) {
+                                      setState(() => _isActive = value);
+                                      _markDirty();
+                                    },
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 10),
-                            ],
-                            if (!_isLocked)
-                              DefensysShadcnScope(
-                                child: ShadButton(
+                              if (!_isLocked)
+                                ShadButton(
+                                  key: const ValueKey('stage-setup-save'),
                                   enabled: !_saving && !_savingDraft,
                                   onPressed: _save,
-                                  backgroundColor: DefensysTokens.maroonOf(
-                                    context,
-                                  ),
-                                  foregroundColor: Colors.white,
                                   leading: _saving
                                       ? const SizedBox(
                                           width: 16,
@@ -1819,12 +1812,7 @@ class _DefenseStageEditorScreenState
                                             color: Colors.white,
                                           ),
                                         )
-                                      : Icon(
-                                          _isActive
-                                              ? LucideIcons.save
-                                              : LucideIcons.filePen,
-                                          size: 16,
-                                        ),
+                                      : null,
                                   child: Text(
                                     _saving
                                         ? 'Saving…'
@@ -1836,40 +1824,28 @@ class _DefenseStageEditorScreenState
                                               ? 'Publish stage'
                                               : 'Save changes'),
                                   ),
-                                ),
-                              )
-                            else if (_isLocked)
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 8,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _inputFillColor,
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(color: _borderColor),
-                                ),
-                                child: Row(
+                                )
+                              else
+                                Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Icon(
-                                      Icons.lock_outline,
-                                      size: 16,
+                                      LucideIcons.lock,
+                                      size: 14,
                                       color: _textSecondaryColor,
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      'Read-Only Mode',
-                                      style: TextStyle(
+                                      'Read-only',
+                                      style: DefensysTokens.tableCell.copyWith(
                                         color: _textSecondaryColor,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                   ],
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ],
@@ -1884,7 +1860,7 @@ class _DefenseStageEditorScreenState
   }
 
   InputDecoration _inputDecoration({
-    required String labelText,
+    String? labelText,
     String? hintText,
     String? helperText,
     String? errorText,

@@ -121,9 +121,9 @@ class StageDeliverableCounts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pre = deliverables
-        .where((item) => item['deliverable_type'] == 'pre')
-        .length + (weeklyRequired ? 1 : 0);
+    final pre =
+        deliverables.where((item) => item['deliverable_type'] == 'pre').length +
+        (weeklyRequired ? 1 : 0);
     final post = deliverables
         .where((item) => item['deliverable_type'] == 'post')
         .length;
@@ -301,7 +301,8 @@ class _DeliverableSummaryRow extends StatelessWidget {
       _format,
       item['required'] == true ? 'Required' : 'Optional',
       if (item['template_action'] != 'remove' &&
-          (item['template'] != null || item['template_action'] == 'replace')) 'Template attached',
+          (item['template'] != null || item['template_action'] == 'replace'))
+        'Template attached',
     ];
     if (!isPost && item['is_defense_material'] == true) {
       parts.add('Panelist material');

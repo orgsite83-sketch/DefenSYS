@@ -702,22 +702,18 @@ void main() {
     'locked rubric displays all four saved percentages as 100 total',
     (tester) async {
       await pumpWeightEditor(tester, [25, 25, 25, 25], readOnly: true);
-      expect(find.text('100% of 100%'), findsOneWidget);
+      // Locked rubrics render as a read-only summary instead of inputs.
+      expect(find.text('100% total weight'), findsOneWidget);
+      expect(find.text('25%'), findsNWidgets(4));
       expect(find.byKey(const ValueKey('criterion-actions-0')), findsNothing);
-      final weightFields = tester.widgetList<ShadInput>(
+      expect(
         find.byWidgetPredicate(
           (widget) =>
               widget is ShadInput &&
               widget.key.toString().contains('criterion-weight-'),
         ),
+        findsNothing,
       );
-      expect(weightFields.map((widget) => widget.controller!.text).toList(), [
-        '25',
-        '25',
-        '25',
-        '25',
-      ]);
-      expect(weightFields.every((widget) => widget.enabled == false), isTrue);
     },
   );
 
@@ -816,95 +812,101 @@ void main() {
     },
   );
 
-  testWidgets('Creating a template stays in the workspace and guards sidebar navigation', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(1400, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
+  testWidgets(
+    'Creating a template stays in the workspace and guards sidebar navigation',
+    (tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
 
-    final container = ProviderContainer(
-      overrides: [
-        authProvider.overrideWith(() => FakeAuthNotifier()),
-        rubricEngineProvider.overrideWith(() => FakeRubricNotifier()),
-        academicPeriodProvider.overrideWith(() => FakeAcademicPeriodNotifier()),
-        dashboardProvider(
-          'admin',
-        ).overrideWith(() => FakeAdminDashboardNotifier()),
-        dashboardProvider(
-          'faculty',
-        ).overrideWith(() => FakeFacultyDashboardNotifier()),
-        notificationsProvider.overrideWith2(
-          (workspace) => FakeNotificationsNotifier(workspace),
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith(() => FakeAuthNotifier()),
+          rubricEngineProvider.overrideWith(() => FakeRubricNotifier()),
+          academicPeriodProvider.overrideWith(
+            () => FakeAcademicPeriodNotifier(),
+          ),
+          dashboardProvider(
+            'admin',
+          ).overrideWith(() => FakeAdminDashboardNotifier()),
+          dashboardProvider(
+            'faculty',
+          ).overrideWith(() => FakeFacultyDashboardNotifier()),
+          notificationsProvider.overrideWith2(
+            (workspace) => FakeNotificationsNotifier(workspace),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final router = container.read(appRouterProvider);
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: const [
+              AppLocalizations.delegate,
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            supportedLocales: AppLocalizations.supportedLocales,
+          ),
         ),
-      ],
-    );
-    addTearDown(container.dispose);
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    final router = container.read(appRouterProvider);
+      router.go('/admin/rubrics');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp.router(
-          routerConfig: router,
-          localizationsDelegates: const [
-            AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          supportedLocales: AppLocalizations.supportedLocales,
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+      expect(find.byType(RubricEngineScreen), findsOneWidget);
+      // Templates live under their own tab on the Rubrics page.
+      await tester.tap(find.text('Templates & history'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final createBtn = find.text('Create reusable template').first;
+      expect(createBtn, findsOneWidget);
 
-    router.go('/admin/rubrics');
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(createBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
 
-    expect(find.byType(RubricEngineScreen), findsOneWidget);
-    // Templates live under their own tab on the Rubrics page.
-    await tester.tap(find.text('Templates & history'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    final createBtn = find.text('Create reusable template').first;
-    expect(createBtn, findsOneWidget);
+      expect(find.byType(RubricFullPageEditor), findsOneWidget);
+      final editorState = tester.state(find.byType(RubricFullPageEditor));
+      await tester.tap(find.text('Academic Periods').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rubrics').first);
+      await tester.pumpAndSettle();
+      expect(
+        tester.state(find.byType(RubricFullPageEditor)),
+        same(editorState),
+      );
 
-    await tester.tap(createBtn);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump(const Duration(milliseconds: 100));
-
-    expect(find.byType(RubricFullPageEditor), findsOneWidget);
-    final editorState = tester.state(find.byType(RubricFullPageEditor));
-    await tester.tap(find.text('Academic Periods').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rubrics').first);
-    await tester.pumpAndSettle();
-    expect(tester.state(find.byType(RubricFullPageEditor)), same(editorState));
-
-    await tester.enterText(
-      find
-          .descendant(
-            of: find.byKey(const ValueKey('rubric-name')),
-            matching: find.byType(EditableText),
-          )
-          .first,
-      'Discarded rubric name',
-    );
-    await tester.pumpAndSettle();
-    expect(container.read(unsavedChangesProvider), isTrue);
-    await tester.tap(find.text('Academic Periods').first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Discard').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rubrics').first);
-    await tester.pumpAndSettle();
-    expect(find.byType(RubricFullPageEditor), findsNothing);
-    expect(find.byType(RubricEngineScreen), findsOneWidget);
-    expect(container.read(unsavedChangesProvider), isFalse);
-  });
+      await tester.enterText(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('rubric-name')),
+              matching: find.byType(EditableText),
+            )
+            .first,
+        'Discarded rubric name',
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(unsavedChangesProvider), isTrue);
+      await tester.tap(find.text('Academic Periods').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rubrics').first);
+      await tester.pumpAndSettle();
+      expect(find.byType(RubricFullPageEditor), findsNothing);
+      expect(find.byType(RubricEngineScreen), findsOneWidget);
+      expect(container.read(unsavedChangesProvider), isFalse);
+    },
+  );
 }

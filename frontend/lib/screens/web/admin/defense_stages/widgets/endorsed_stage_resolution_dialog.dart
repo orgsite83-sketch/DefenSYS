@@ -25,7 +25,9 @@ Future<String?> showEndorsedStageResolutionDialog({
           return AlertDialog(
             backgroundColor: Colors.white,
             surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             titlePadding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
             contentPadding: const EdgeInsets.symmetric(horizontal: 20),
             actionsPadding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
@@ -73,7 +75,11 @@ Future<String?> showEndorsedStageResolutionDialog({
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(Icons.info_outline, size: 17, color: Color(0xFFB45309)),
+                        const Icon(
+                          Icons.info_outline,
+                          size: 17,
+                          color: Color(0xFFB45309),
+                        ),
                         const SizedBox(width: 9),
                         Expanded(
                           child: Text(
@@ -112,7 +118,9 @@ Future<String?> showEndorsedStageResolutionDialog({
                             : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: selectedAction == 'keep' ? DefensysTokens.maroon : const Color(0xFFE2E8F0),
+                          color: selectedAction == 'keep'
+                              ? DefensysTokens.maroon
+                              : const Color(0xFFE2E8F0),
                           width: selectedAction == 'keep' ? 1.5 : 1.0,
                         ),
                       ),
@@ -120,7 +128,11 @@ Future<String?> showEndorsedStageResolutionDialog({
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.only(top: 2, left: 2, right: 6),
+                            padding: const EdgeInsets.only(
+                              top: 2,
+                              left: 2,
+                              right: 6,
+                            ),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 150),
                               width: 17,
@@ -128,7 +140,9 @@ Future<String?> showEndorsedStageResolutionDialog({
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: selectedAction == 'keep' ? DefensysTokens.maroon : const Color(0xFF94A3B8),
+                                  color: selectedAction == 'keep'
+                                      ? DefensysTokens.maroon
+                                      : const Color(0xFF94A3B8),
                                   width: selectedAction == 'keep' ? 5.0 : 1.5,
                                 ),
                                 color: Colors.white,
@@ -156,7 +170,10 @@ Future<String?> showEndorsedStageResolutionDialog({
                                     ),
                                     const SizedBox(width: 6),
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1.5,
+                                      ),
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFDCFCE7),
                                         borderRadius: BorderRadius.circular(4),
@@ -202,7 +219,9 @@ Future<String?> showEndorsedStageResolutionDialog({
                             : const Color(0xFFF8FAFC),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: selectedAction == 'reset' ? DefensysTokens.maroon : const Color(0xFFE2E8F0),
+                          color: selectedAction == 'reset'
+                              ? DefensysTokens.maroon
+                              : const Color(0xFFE2E8F0),
                           width: selectedAction == 'reset' ? 1.5 : 1.0,
                         ),
                       ),
@@ -210,7 +229,11 @@ Future<String?> showEndorsedStageResolutionDialog({
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Padding(
-                            padding: const EdgeInsets.only(top: 2, left: 2, right: 6),
+                            padding: const EdgeInsets.only(
+                              top: 2,
+                              left: 2,
+                              right: 6,
+                            ),
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 150),
                               width: 17,
@@ -218,7 +241,9 @@ Future<String?> showEndorsedStageResolutionDialog({
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 border: Border.all(
-                                  color: selectedAction == 'reset' ? DefensysTokens.maroon : const Color(0xFF94A3B8),
+                                  color: selectedAction == 'reset'
+                                      ? DefensysTokens.maroon
+                                      : const Color(0xFF94A3B8),
                                   width: selectedAction == 'reset' ? 5.0 : 1.5,
                                 ),
                                 color: Colors.white,
@@ -266,8 +291,13 @@ Future<String?> showEndorsedStageResolutionDialog({
                 style: ElevatedButton.styleFrom(
                   backgroundColor: DefensysTokens.maroon,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                 ),
                 onPressed: () => Navigator.pop(dialogContext, selectedAction),
                 child: const Text('Confirm & Update Sequence'),

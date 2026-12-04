@@ -53,6 +53,7 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
   int _revision = 0;
   String _search = '';
   Map<String, dynamic>? _libraryRubric;
+  Map<String, dynamic>? _libraryCopySource;
   bool _libraryReadOnly = false;
   String? _editorSessionKey;
   Map<String, dynamic>? _sessionRubric;
@@ -146,11 +147,21 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
     };
   }
 
-  String _status(Map<String, dynamic> slot) {
+  /// A stage lock (recorded grades or completion) locks every rubric in it.
+  String _status(Map<String, dynamic> slot, {bool stageLocked = false}) {
     if (slot['required'] != true) return 'Not required';
     if (_id(slot['rubric_id']) == null) return 'Rubric needed';
-    return slot['status'] == 'draft' ? 'Draft' : 'Assigned';
+    if (stageLocked) return 'Locked';
+    return slot['status'] == 'draft' ? 'Draft' : 'Published';
   }
+
+  static IconData _statusIcon(String status) => switch (status) {
+    'Published' => LucideIcons.circleCheck,
+    'Draft' => LucideIcons.circleDashed,
+    'Locked' => LucideIcons.lock,
+    'Not required' => LucideIcons.circleMinus,
+    _ => LucideIcons.circle,
+  };
 
   Future<bool> _change(VoidCallback change) async {
     if (_switching || ref.read(rubricEngineProvider).isSaving) return false;
@@ -236,8 +247,22 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
       _library = false;
       _libraryEditor = true;
       _libraryRubric = rubric;
+      _libraryCopySource = null;
       _libraryReadOnly = readOnly || rubric?['is_locked'] == true;
       if (initialEvaluationType != null) _evaluation = initialEvaluationType;
+    });
+  }
+
+  /// Opens a new, unassigned draft template prefilled from a locked rubric.
+  void _duplicateRubric(Map<String, dynamic> source) {
+    _change(() {
+      _library = false;
+      _libraryEditor = true;
+      _libraryRubric = null;
+      _libraryCopySource = source;
+      _libraryReadOnly = false;
+      final role = source['evaluation_type']?.toString();
+      if (_labels.containsKey(role)) _evaluation = role!;
     });
   }
 
@@ -396,6 +421,213 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
     );
   }
 
+  Widget _fieldLabel(String text) => Text(
+    text,
+    style: DefensysTokens.caption.copyWith(
+      fontWeight: FontWeight.w600,
+      color: DefensysTokens.textSecondaryOf(context),
+    ),
+  );
+
+  /// Compact stage/event picker: chips for a few destinations, a searchable
+  /// select for many or on narrow screens.
+  Widget _destinationPicker(
+    List<Map<String, dynamic>> destinations,
+    Map<String, dynamic> selected,
+    List<String> roles, {
+    required bool disabled,
+    required bool narrow,
+  }) {
+    if (destinations.length > 5 || narrow) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final width = narrow
+              ? constraints.maxWidth
+              : constraints.maxWidth.clamp(0.0, 320.0);
+          return ShadSelect<int>.withSearch(
+            key: ValueKey('workspace-destination-$_destinationId'),
+            initialValue: _destinationId,
+            enabled: !disabled,
+            minWidth: width,
+            maxWidth: width,
+            searchPlaceholder: const Text('Find stage or event'),
+            onSearchChanged: (query) => setState(() => _search = query),
+            selectedOptionBuilder: (_, value) => Text(
+              _destinationLabel(selected),
+              overflow: TextOverflow.ellipsis,
+            ),
+            options: destinations
+                .where(
+                  (item) => _destinationLabel(
+                    item,
+                  ).toLowerCase().contains(_search.toLowerCase()),
+                )
+                .map(
+                  (item) => ShadOption(
+                    value: _id(item['id'])!,
+                    child: Text(
+                      '${_destinationLabel(item)} · ${_destinationStatus(item, roles)}',
+                    ),
+                  ),
+                ),
+            onChanged: (value) {
+              if (value != null && value != _destinationId) {
+                _selectDestination(value, destinations);
+              }
+            },
+          );
+        },
+      );
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final item in destinations)
+          Semantics(
+            selected: _id(item['id']) == _destinationId,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 260),
+              child: ShadButton.outline(
+                key: ValueKey('rubric-destination-${item['id']}'),
+                height: 52,
+                enabled: !disabled,
+                decoration: ShadDecoration(
+                  border: ShadBorder.all(
+                    color: _id(item['id']) == _destinationId
+                        ? DefensysTokens.maroonOf(context)
+                        : DefensysTokens.borderOf(context),
+                    width: _id(item['id']) == _destinationId ? 1.5 : 1,
+                  ),
+                ),
+                backgroundColor: _id(item['id']) == _destinationId
+                    ? DefensysTokens.surfaceHigherOf(context)
+                    : null,
+                onPressed: () {
+                  if (_id(item['id']) != _destinationId) {
+                    _selectDestination(_id(item['id'])!, destinations);
+                  }
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _destinationLabel(item),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DefensysTokens.tableCell.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: DefensysTokens.textPrimaryOf(context),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _destinationStatus(item, roles),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: DefensysTokens.caption.copyWith(
+                        color: DefensysTokens.textSecondaryOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Panel / Adviser / Peer as one segmented group, each showing its status.
+  Widget _rolePicker(
+    Map<String, dynamic> selected,
+    List<String> roles, {
+    required bool disabled,
+    required bool narrow,
+  }) {
+    final stageLocked = selected['is_locked'] == true;
+    Widget segment(String role) {
+      final slot = _slot(selected, role);
+      final status = _status(slot, stageLocked: stageLocked);
+      final active = role == _evaluation;
+      final foreground = active
+          ? Colors.white
+          : DefensysTokens.textPrimaryOf(context);
+      final muted = active
+          ? Colors.white.withValues(alpha: 0.85)
+          : DefensysTokens.textSecondaryOf(context);
+      final enabled = !disabled && slot['required'] == true;
+      final label = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _labels[role]!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: DefensysTokens.tableCell.copyWith(
+              fontWeight: FontWeight.w600,
+              color: foreground,
+            ),
+          ),
+          Text(
+            status,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: DefensysTokens.caption.copyWith(color: muted),
+          ),
+        ],
+      );
+      return Semantics(
+        selected: active,
+        label: '${_labels[role]} rubric, $status',
+        excludeSemantics: true,
+        child: ShadButton.raw(
+          key: ValueKey('rubric-evaluation-$role'),
+          variant: active ? ShadButtonVariant.primary : ShadButtonVariant.ghost,
+          height: 48,
+          padding: EdgeInsets.symmetric(horizontal: narrow ? 8 : 14),
+          enabled: enabled,
+          backgroundColor: active ? DefensysTokens.maroonOf(context) : null,
+          hoverBackgroundColor: active
+              ? DefensysTokens.maroonOf(context)
+              : DefensysTokens.surfaceOf(context),
+          foregroundColor: foreground,
+          leading: narrow
+              ? null
+              : Icon(_statusIcon(status), size: 16, color: muted),
+          onPressed: () {
+            if (!active) _change(() => _evaluation = role);
+          },
+          expands: narrow,
+          child: label,
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: DefensysTokens.surfaceHigherOf(context),
+        borderRadius: BorderRadius.circular(DefensysTokens.radiusMd + 2),
+        border: Border.all(color: DefensysTokens.borderOf(context)),
+      ),
+      child: Row(
+        mainAxisSize: narrow ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          for (var i = 0; i < roles.length; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            if (narrow)
+              Expanded(child: segment(roles[i]))
+            else
+              segment(roles[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _destinationNavigation(
     RubricEngineState state,
     Map<String, dynamic> selected,
@@ -405,190 +637,56 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
         ? ['panel', 'peer']
         : ['panel', 'adviser', 'peer'];
     final disabled = state.isSaving;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          _scope == 'pit' ? 'PIT event' : 'Defense stage',
-          style: DefensysTokens.tableCell.copyWith(
-            fontWeight: FontWeight.w600,
-            color: DefensysTokens.textPrimaryOf(context),
-          ),
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            if (destinations.length > 5 || constraints.maxWidth < 560) {
-              return ShadSelect<int>.withSearch(
-                key: ValueKey('workspace-destination-$_destinationId'),
-                initialValue: _destinationId,
-                enabled: !disabled,
-                minWidth: constraints.maxWidth,
-                maxWidth: constraints.maxWidth,
-                searchPlaceholder: const Text('Find stage or event'),
-                onSearchChanged: (query) => setState(() => _search = query),
-                selectedOptionBuilder: (_, value) => Text(
-                  _destinationLabel(selected),
-                  overflow: TextOverflow.ellipsis,
-                ),
-                options: destinations
-                    .where(
-                      (item) => _destinationLabel(
-                        item,
-                      ).toLowerCase().contains(_search.toLowerCase()),
-                    )
-                    .map(
-                      (item) => ShadOption(
-                        value: _id(item['id'])!,
-                        child: Text(_destinationLabel(item)),
-                      ),
-                    ),
-                onChanged: (value) {
-                  if (value != null && value != _destinationId) {
-                    _selectDestination(value, destinations);
-                  }
-                },
-              );
-            }
-            final columns = (constraints.maxWidth / 220).floor().clamp(
-              1,
-              destinations.length,
-            );
-            final width = (constraints.maxWidth - (columns - 1) * 8) / columns;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final item in destinations)
-                  SizedBox(
-                    width: width,
-                    child: ShadButton.outline(
-                      key: ValueKey('rubric-destination-${item['id']}'),
-                      height: 66,
-                      enabled: !disabled,
-                      decoration: ShadDecoration(
-                        border: ShadBorder.all(
-                          color: _id(item['id']) == _destinationId
-                              ? DefensysTokens.maroonOf(context)
-                              : DefensysTokens.borderOf(context),
-                        ),
-                      ),
-                      backgroundColor: _id(item['id']) == _destinationId
-                          ? DefensysTokens.surfaceHigherOf(context)
-                          : null,
-                      onPressed: () {
-                        if (_id(item['id']) != _destinationId) {
-                          _selectDestination(_id(item['id'])!, destinations);
-                        }
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            _destinationLabel(item),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: DefensysTokens.body.copyWith(
-                              color: DefensysTokens.textPrimaryOf(context),
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            _destinationStatus(item, roles),
-                            style: DefensysTokens.caption.copyWith(
-                              color: DefensysTokens.textSecondaryOf(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Evaluation type',
-          style: DefensysTokens.tableCell.copyWith(
-            fontWeight: FontWeight.w600,
-            color: DefensysTokens.textPrimaryOf(context),
-          ),
-        ),
-        if (_scope == 'capstone' &&
-            (selected['concept_config'] as Map?)?['enabled'] == true) ...[
-          const SizedBox(height: 4),
-          Text(
-            'Concept selection requires only a panel evaluation rubric.',
-            style: DefensysTokens.caption.copyWith(
-              color: DefensysTokens.textSecondaryOf(context),
+    final conceptOnly =
+        _scope == 'capstone' &&
+        (selected['concept_config'] as Map?)?['enabled'] == true;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < 560;
+        final stage = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _fieldLabel(_scope == 'pit' ? 'PIT event' : 'Defense stage'),
+            const SizedBox(height: 6),
+            _destinationPicker(
+              destinations,
+              selected,
+              roles,
+              disabled: disabled,
+              narrow: narrow,
             ),
-          ),
-        ],
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth < 560
-                ? constraints.maxWidth
-                : (constraints.maxWidth - 8 * (roles.length - 1)) /
-                      roles.length;
-            return Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final role in roles)
-                  SizedBox(
-                    width: width,
-                    child: Semantics(
-                      selected: role == _evaluation,
-                      child: ShadButton.outline(
-                        key: ValueKey('rubric-evaluation-$role'),
-                        height: 58,
-                        enabled:
-                            !disabled &&
-                            _slot(selected, role)['required'] == true,
-                        decoration: ShadDecoration(
-                          border: ShadBorder.all(
-                            color: role == _evaluation
-                                ? DefensysTokens.maroonOf(context)
-                                : DefensysTokens.borderOf(context),
-                          ),
-                        ),
-                        backgroundColor: role == _evaluation
-                            ? DefensysTokens.surfaceHigherOf(context)
-                            : null,
-                        onPressed: () {
-                          if (role != _evaluation) {
-                            _change(() => _evaluation = role);
-                          }
-                        },
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              _labels[role]!,
-                              style: DefensysTokens.body.copyWith(
-                                color: DefensysTokens.textPrimaryOf(context),
-                              ),
-                            ),
-                            Text(
-                              _status(_slot(selected, role)),
-                              style: DefensysTokens.caption.copyWith(
-                                color: DefensysTokens.textSecondaryOf(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
+          ],
+        );
+        final role = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _fieldLabel('Evaluation type'),
+            const SizedBox(height: 6),
+            _rolePicker(selected, roles, disabled: disabled, narrow: narrow),
+            if (conceptOnly) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Concept selection uses only a panel rubric.',
+                style: DefensysTokens.caption.copyWith(
+                  color: DefensysTokens.textSecondaryOf(context),
+                ),
+              ),
+            ],
+          ],
+        );
+        if (narrow) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [stage, const SizedBox(height: 14), role],
+          );
+        }
+        return Wrap(
+          spacing: 32,
+          runSpacing: 16,
+          crossAxisAlignment: WrapCrossAlignment.start,
+          children: [stage, role],
+        );
+      },
     );
   }
 
@@ -705,9 +803,11 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
             return RubricFullPageEditor(
               key: ValueKey('library-editor-$_revision'),
               rubric: _libraryRubric,
+              copyFrom: _libraryCopySource,
               initialScope: _scope,
               initialEvaluationType: _evaluation,
               readOnly: _libraryReadOnly,
+              onDuplicate: _duplicateRubric,
               workspaceHeader: _header(state),
               onBack: _showLibrary,
               onSaved: _showLibrary,
@@ -821,6 +921,7 @@ class _RubricEngineScreenState extends ConsumerState<RubricEngineScreen> {
                 rubric?['is_locked'] == true || selected['is_locked'] == true,
             workspaceHeader: _header(state),
             workspaceStageHeader: _destinationNavigation(state, selected),
+            onDuplicate: _duplicateRubric,
             onBack: _reloadEditor,
             onSaved: _reloadEditor,
           );

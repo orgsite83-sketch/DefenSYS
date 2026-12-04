@@ -1,0 +1,262 @@
+{
+  "_about": "Distant-supervision labels for the project-category model. Approved by the project owner 2026-12-04. Directive: directives/document_extraction_and_ml_reliability_plan.md (layer 4).",
+  "version": "category-mapping-2",
+  "_v2": "2026-12-04: arXiv title rules for IS/Web/Mobile/Desktop/Game and academic stop words, so formal research writing is present in every category and stops acting as a category signal (v1 sent IS manuscripts to Cybersecurity on phrases like 'study aims', 'respondents').",
+  "categories": [
+    "IoT",
+    "Machine Learning",
+    "Cybersecurity",
+    "Data Science",
+    "Web Development",
+    "Mobile Development",
+    "Cloud Computing",
+    "Game Development",
+    "Desktop Applications",
+    "Database Systems",
+    "Network Systems",
+    "Information Systems"
+  ],
+  "precedence": [
+    [
+      "IoT",
+      "Machine Learning",
+      "Cybersecurity",
+      "Game Development",
+      "Data Science",
+      "Cloud Computing",
+      "Database Systems",
+      "Network Systems"
+    ],
+    [
+      "Information Systems"
+    ],
+    [
+      "Web Development",
+      "Mobile Development",
+      "Desktop Applications"
+    ]
+  ],
+  "_precedence_rule": "The highest tier with a match decides. Two categories in the same tier = conflict; the example is dropped from training (counted in the report).",
+  "github_topics": {
+    "Machine Learning": [
+      "machine-learning",
+      "deep-learning",
+      "computer-vision",
+      "nlp",
+      "image-classification",
+      "tensorflow",
+      "pytorch"
+    ],
+    "Cybersecurity": [
+      "cybersecurity",
+      "penetration-testing",
+      "intrusion-detection",
+      "malware-analysis",
+      "vulnerability-scanner",
+      "cryptography"
+    ],
+    "IoT": [
+      "iot",
+      "internet-of-things",
+      "arduino",
+      "esp32",
+      "esp8266",
+      "raspberry-pi",
+      "mqtt",
+      "smart-home"
+    ],
+    "Network Systems": [
+      "network-monitoring",
+      "packet-sniffer",
+      "snmp",
+      "sdn",
+      "mininet",
+      "cisco-packet-tracer"
+    ],
+    "Cloud Computing": [
+      "cloud-computing",
+      "serverless",
+      "kubernetes",
+      "aws-lambda",
+      "cloud-native",
+      "terraform"
+    ],
+    "Database Systems": [
+      "database-engine",
+      "query-optimizer",
+      "storage-engine",
+      "sql-parser",
+      "key-value-store"
+    ],
+    "Data Science": [
+      "data-analysis",
+      "data-visualization",
+      "exploratory-data-analysis",
+      "business-intelligence",
+      "power-bi",
+      "tableau"
+    ],
+    "Game Development": [
+      "game",
+      "game-development",
+      "unity-game",
+      "unity3d-games",
+      "godot-game",
+      "pygame",
+      "2d-game"
+    ],
+    "Information Systems": [
+      "management-system",
+      "inventory-management-system",
+      "library-management-system",
+      "hospital-management-system",
+      "school-management-system",
+      "attendance-system",
+      "point-of-sale",
+      "booking-system",
+      "reservation-system",
+      "payroll-system",
+      "enrollment-system",
+      "document-tracking-system",
+      "information-system"
+    ],
+    "Web Development": [
+      "website",
+      "web-application",
+      "webapp",
+      "web-app",
+      "ecommerce-website",
+      "landing-page"
+    ],
+    "Mobile Development": [
+      "android-app",
+      "android-application",
+      "mobile-app",
+      "flutter-app",
+      "ios-app",
+      "react-native-app"
+    ],
+    "Desktop Applications": [
+      "desktop-app",
+      "desktop-application",
+      "javafx",
+      "windows-forms",
+      "winforms",
+      "wpf",
+      "tkinter",
+      "pyqt5"
+    ]
+  },
+  "github_exclude_topics": [
+    "tutorial",
+    "tutorials",
+    "course",
+    "courses",
+    "awesome",
+    "awesome-list",
+    "template",
+    "templates",
+    "boilerplate",
+    "starter",
+    "starter-kit",
+    "cheatsheet",
+    "roadmap",
+    "interview",
+    "interview-questions",
+    "bootcamp",
+    "exercises",
+    "learning",
+    "examples",
+    "list",
+    "resources",
+    "books",
+    "papers"
+  ],
+  "github_exclude_name_pattern": "(?i)awesome|tutorial|course|boilerplate|starter|template|cheat-?sheet|roadmap|interview|bootcamp|exercise|learn-|-learning$|-examples?$|-notes$",
+  "arxiv": {
+    "_rule": "Primary (first listed) arXiv category decides, except IoT, which uses the title.",
+    "categories": {
+      "Machine Learning": [
+        "cs.LG",
+        "cs.AI",
+        "stat.ML",
+        "cs.CV",
+        "cs.CL",
+        "cs.NE"
+      ],
+      "Cybersecurity": [
+        "cs.CR"
+      ],
+      "Network Systems": [
+        "cs.NI"
+      ],
+      "Cloud Computing": [
+        "cs.DC"
+      ],
+      "Database Systems": [
+        "cs.DB"
+      ],
+      "Data Science": [
+        "stat.AP"
+      ]
+    },
+    "cloud_abstract_pattern": "(?i)\\bcloud\\b|serverless|kubernetes|\\bcontainer",
+    "iot_title_pattern": "(?i)internet of things|\\biot\\b",
+    "_title_rules": "Computing papers whose primary category is not mapped above; exactly one rule must match the title.",
+    "title_rules": {
+      "Information Systems": "(?i)information system|management system|records? management|inventory|e-government|hospital information|enterprise resource planning|\\berp\\b",
+      "Web Development": "(?i)web application|web-based|website|web portal|web platform",
+      "Mobile Development": "(?i)mobile app|android app|smartphone app|mobile application|ios app",
+      "Desktop Applications": "(?i)desktop application|desktop app|desktop software",
+      "Game Development": "(?i)video game|serious game|game design|game development|game-based|gamif"
+    }
+  },
+  "academic_stop_words": [
+    "study",
+    "studies",
+    "aims",
+    "aim",
+    "objective",
+    "objectives",
+    "respondents",
+    "respondent",
+    "researchers",
+    "researcher",
+    "research",
+    "paper",
+    "chapter",
+    "section",
+    "figure",
+    "fig",
+    "table",
+    "results",
+    "result",
+    "findings",
+    "participants",
+    "survey",
+    "sample",
+    "population",
+    "significance",
+    "propose",
+    "proposes",
+    "approach",
+    "method",
+    "methods",
+    "methodology",
+    "crucial",
+    "role",
+    "plays",
+    "existing",
+    "compared",
+    "conducted",
+    "collected",
+    "literature",
+    "related"
+  ],
+  "limits": {
+    "per_category_per_source": 4000,
+    "min_text_characters": 300,
+    "max_text_characters": 6000,
+    "holdout_fraction": 0.1
+  }
+}

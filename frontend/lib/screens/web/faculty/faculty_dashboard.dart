@@ -61,6 +61,7 @@ import 'pit_events_management_screen.dart';
 import 'pit_instructor_dashboard_content.dart';
 import 'e_signature_upload_dialog.dart';
 import 'documenter_dashboard_content.dart';
+import 'faculty_workspace_tasks.dart';
 import 'minutes_form_screen.dart';
 import 'capstone_instructor_info_section.dart';
 import '../admin/widgets/defensys_admin_shell.dart'
@@ -835,7 +836,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
         'Faculty';
 
     final groups = _sidebarGroupsForWorkspace(
-      workspaceOption.type,
+      workspaceOption,
       roles,
       isWide: isWide,
     );
@@ -1005,6 +1006,8 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                       isActive: e.isActive,
                       onTap: e.onTap,
                       isCollapsed: isCollapsed,
+                      badgeCount: e.badgeCount,
+                      taskScope: e.taskScope,
                     ),
                 ],
               ],
@@ -1320,13 +1323,41 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
     );
   }
 
+  /// Open PIT Lead overview tasks per sidebar section, mirroring the admin
+  /// sidebar badges (one per action item routed to that section).
+  Map<String, int> _pitLeadSidebarCounts() {
+    final overview = ref
+        .read(dashboardProvider('faculty'))
+        .data?['pit_lead_overview'];
+    final items = overview is Map ? overview['action_items'] : null;
+    final counts = <String, int>{};
+    if (items is! List) return counts;
+    for (final item in items.whereType<Map>()) {
+      final section = switch (item['target_section']) {
+        'pit_events' || 'defenseStages' => 'pit_events',
+        'pit_instructors' || 'cohort' || 'userManagement' => 'cohort',
+        'student_teams' || 'studentTeams' => 'student_teams',
+        'defense_scheduler' || 'defenseBoardReadiness' => 'defense_board',
+        'grade_center' || 'gradeCenter' => 'grade_center',
+        _ => null,
+      };
+      if (section != null) counts[section] = (counts[section] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   List<_FacultyNavGroup> _sidebarGroupsForWorkspace(
-    FacultyWorkspace workspace,
+    WorkspaceOption option,
     Map<String, dynamic> roles, {
     required bool isWide,
   }) {
     List<_FacultyNavGroup> groups;
-    switch (workspace) {
+    FacultyTaskScope taskScope(FacultyTaskWorkspace workspace) => (
+      workspace: workspace,
+      yearLevel: option.yearLevel ?? '',
+      section: option.section ?? '',
+    );
+    switch (option.type) {
       case FacultyWorkspace.faculty:
         groups = [
           _FacultyNavGroup(
@@ -1351,6 +1382,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
         break;
 
       case FacultyWorkspace.pitLead:
+        final taskCounts = _pitLeadSidebarCounts();
         groups = [
           _FacultyNavGroup(
             title: '',
@@ -1375,6 +1407,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 icon: Icons.event_note_rounded,
                 label: 'PIT Events',
                 isActive: _activeSection == 'pit_events',
+                badgeCount: taskCounts['pit_events'] ?? 0,
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection('pit_events'),
@@ -1401,6 +1434,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                     _activeSection == 'cohort' ||
                     _activeSection == 'pit_student_import' ||
                     _activeSection == 'pit_instructors',
+                badgeCount: taskCounts['cohort'] ?? 0,
                 onTap: () =>
                     _afterSidebarAction(isWide, () => _goToSection('cohort')),
               ),
@@ -1409,6 +1443,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 icon: Icons.groups_rounded,
                 label: 'PIT Teams',
                 isActive: _activeSection == 'student_teams',
+                badgeCount: taskCounts['student_teams'] ?? 0,
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection('student_teams'),
@@ -1426,6 +1461,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 isActive:
                     _activeSection == 'defense_board' ||
                     _activeSection == 'defense_scheduler',
+                badgeCount: taskCounts['defense_board'] ?? 0,
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection('defense_board'),
@@ -1436,6 +1472,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 icon: Icons.grade_rounded,
                 label: 'Evaluation & Grades',
                 isActive: _activeSection == 'grade_center',
+                badgeCount: taskCounts['grade_center'] ?? 0,
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection('grade_center'),
@@ -1507,6 +1544,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 section: 'deliverables',
                 icon: Icons.folder_open_rounded,
                 label: 'Capstone Teams',
+                taskScope: taskScope(FacultyTaskWorkspace.adviser),
                 isActive: const {
                   'deliverables',
                   'weekly_reports',
@@ -1549,6 +1587,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 icon: Icons.folder_open_rounded,
                 label: 'PIT Teams',
                 isActive: _activeSection == 'deliverables',
+                taskScope: taskScope(FacultyTaskWorkspace.pitInstructor),
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection('deliverables'),
@@ -1569,6 +1608,7 @@ class _FacultyDashboardState extends ConsumerState<FacultyDashboard> {
                 icon: Icons.assignment_rounded,
                 label: 'Assignments',
                 isActive: _activeSection == 'dashboard',
+                taskScope: taskScope(FacultyTaskWorkspace.documenter),
                 onTap: () => _afterSidebarAction(
                   isWide,
                   () => _goToSection(
@@ -2082,6 +2122,10 @@ class _FacultyNavEntry {
   final String label;
   final bool isActive;
   final VoidCallback onTap;
+  final int badgeCount;
+
+  /// Counts tasks for adviser, instructor and documenter entries.
+  final FacultyTaskScope? taskScope;
 
   const _FacultyNavEntry({
     required this.section,
@@ -2089,6 +2133,8 @@ class _FacultyNavEntry {
     required this.label,
     required this.isActive,
     required this.onTap,
+    this.badgeCount = 0,
+    this.taskScope,
   });
 }
 
@@ -2141,6 +2187,8 @@ class _FacultyNavItem extends StatefulWidget {
   final bool isActive;
   final VoidCallback onTap;
   final bool isCollapsed;
+  final int badgeCount;
+  final FacultyTaskScope? taskScope;
 
   const _FacultyNavItem({
     required this.icon,
@@ -2148,6 +2196,8 @@ class _FacultyNavItem extends StatefulWidget {
     required this.isActive,
     required this.onTap,
     this.isCollapsed = false,
+    this.badgeCount = 0,
+    this.taskScope,
   });
 
   @override
@@ -2231,7 +2281,21 @@ class _FacultyNavItemState extends State<_FacultyNavItem> {
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Center(
-                  child: Icon(widget.icon, size: 18, color: iconColor),
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(widget.icon, size: 18, color: iconColor),
+                      Positioned(
+                        left: 12,
+                        top: -9,
+                        child: _FacultyTaskBadge(
+                          count: widget.badgeCount,
+                          scope: widget.taskScope,
+                          color: iconColor,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2269,22 +2333,98 @@ class _FacultyNavItemState extends State<_FacultyNavItem> {
                 Expanded(
                   child: Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: Text(
-                      widget.label,
-                      style: TextStyle(
-                        fontFamily: DefensysTokens.fontFamily,
-                        color: textColor,
-                        fontSize: 13,
-                        fontWeight: isHighlighted
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.label,
+                            style: TextStyle(
+                              fontFamily: DefensysTokens.fontFamily,
+                              color: textColor,
+                              fontSize: 13,
+                              fontWeight: isHighlighted
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        _FacultyTaskBadge(
+                          count: widget.badgeCount,
+                          scope: widget.taskScope,
+                          color: textColor,
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Uses [scope]'s live task count when given, otherwise the fixed [count].
+/// Only this badge rebuilds when the underlying workspace data changes.
+class _FacultyTaskBadge extends ConsumerWidget {
+  const _FacultyTaskBadge({
+    required this.count,
+    required this.scope,
+    required this.color,
+  });
+
+  final int count;
+  final FacultyTaskScope? scope;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final taskScope = scope;
+    final value = taskScope == null
+        ? count
+        : ref.watch(facultyTaskCountProvider(taskScope)).count;
+    if (value <= 0) return const SizedBox.shrink();
+    return _FacultyNavBadge(count: value, color: color);
+  }
+}
+
+/// Matches the admin sidebar task badge (`_OverviewTaskBadge`).
+class _FacultyNavBadge extends StatelessWidget {
+  const _FacultyNavBadge({required this.count, required this.color});
+
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = '$count ${count == 1 ? 'task needs' : 'tasks need'} attention';
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        child: Container(
+          constraints: const BoxConstraints(minWidth: 22),
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: .08),
+            borderRadius: BorderRadius.circular(DefensysTokens.radiusSm),
+          ),
+          child: Text(
+            '$count',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              inherit: false,
+              color: color,
+              fontFamily: DefensysTokens.fontFamilyInter,
+              fontSize: 11,
+              height: 1,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0,
             ),
           ),
         ),

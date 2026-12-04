@@ -876,11 +876,9 @@ void main() {
     'read-only assignment cannot change and Capstone keeps stage selector',
     (tester) async {
       await _pump(tester, eventId: 11, readOnly: true);
-      final picker = tester.widget<ShadSelect<int>>(
-        find.byKey(const ValueKey('pit-event-1-11')),
-      );
-      expect(picker.enabled, isFalse);
-      expect(find.text('Prototype Showcase'), findsOneWidget);
+      // Locked rubrics render as a summary, so no assignment picker exists.
+      expect(find.byKey(const ValueKey('pit-event-1-11')), findsNothing);
+      expect(find.text('Assigned to Prototype Showcase'), findsOneWidget);
       await _pump(tester, scope: 'capstone');
       expect(find.text('PIT event'), findsNothing);
       expect(find.text('Defense stage'), findsOneWidget);

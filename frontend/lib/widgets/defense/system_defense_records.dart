@@ -9,8 +9,16 @@ import 'package:defensys/widgets/shadcn/defensys_shadcn_scope.dart';
 
 /// Official minutes have their own signing workflow and no upload/review actions.
 class SystemDefenseRecords extends ConsumerStatefulWidget {
-  const SystemDefenseRecords({super.key, required this.items});
+  const SystemDefenseRecords({
+    super.key,
+    required this.items,
+    this.historyOnly = false,
+  });
   final List<Map<String, dynamic>> items;
+
+  /// Shows only earlier signed minutes and retained versions. The current
+  /// minutes are presented by the defense record itself.
+  final bool historyOnly;
   @override
   ConsumerState<SystemDefenseRecords> createState() =>
       _SystemDefenseRecordsState();
@@ -45,9 +53,71 @@ class _SystemDefenseRecordsState extends ConsumerState<SystemDefenseRecords> {
     }
   }
 
+  List<Widget> _historyActions(
+    BuildContext context,
+    Map<String, dynamic> item,
+  ) => [
+    for (final record in (item['records'] as List? ?? []).whereType<Map>()) ...[
+      if (record['completed'] == true &&
+          record['schedule_id'] != item['schedule_id'])
+        _historyAction(
+          context,
+          onPressed: _opening
+              ? null
+              : () => _open(Map<String, dynamic>.from(record)),
+          label: 'View signed minutes · ${record['date']}',
+        ),
+      for (final revision
+          in (record['retained_versions'] as List? ?? []).whereType<Map>())
+        _historyAction(
+          context,
+          onPressed: _opening
+              ? null
+              : () => _open(
+                  Map<String, dynamic>.from(record),
+                  revisionId: (revision['id'] as num).toInt(),
+                ),
+          label: 'View retained signed version',
+        ),
+    ],
+  ];
+
+  Widget _history(BuildContext context) {
+    final actions = [
+      for (final item in widget.items) ..._historyActions(context, item),
+    ];
+    if (actions.isEmpty) return const SizedBox.shrink();
+    return DefensysShadcnScope(
+      child: Container(
+        key: const ValueKey('defense-minutes-history'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        decoration: BoxDecoration(
+          color: DefensysTokens.surfaceOf(context),
+          borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
+          border: Border.all(color: DefensysTokens.borderOf(context)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Earlier minutes',
+              style: DefensysTokens.body.copyWith(
+                color: DefensysTokens.textPrimaryOf(context),
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            ...actions,
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.items.isEmpty) return const SizedBox.shrink();
+    if (widget.historyOnly) return _history(context);
     final completed = widget.items
         .where((item) => item['completed'] == true)
         .length;
@@ -203,32 +273,7 @@ class _SystemDefenseRecordsState extends ConsumerState<SystemDefenseRecords> {
                         ),
                       ),
                     ],
-                    for (final record
-                        in (item['records'] as List? ?? [])
-                            .whereType<Map>()) ...[
-                      if (record['completed'] == true &&
-                          record['schedule_id'] != item['schedule_id'])
-                        _historyAction(
-                          context,
-                          onPressed: _opening
-                              ? null
-                              : () => _open(Map<String, dynamic>.from(record)),
-                          label: 'View signed minutes · ${record['date']}',
-                        ),
-                      for (final revision
-                          in (record['retained_versions'] as List? ?? [])
-                              .whereType<Map>())
-                        _historyAction(
-                          context,
-                          onPressed: _opening
-                              ? null
-                              : () => _open(
-                                  Map<String, dynamic>.from(record),
-                                  revisionId: (revision['id'] as num).toInt(),
-                                ),
-                          label: 'View retained signed version',
-                        ),
-                    ],
+                    ..._historyActions(context, item),
                   ],
                 ),
               ),

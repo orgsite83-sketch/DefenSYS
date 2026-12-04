@@ -29,8 +29,15 @@ def term_status_for_team(team, active=None):
     if active is None:
         return TERM_HISTORICAL
     if team.semester_id == active.id:
-        if team.is_capstone and team.term_participations.filter(semester=active, closed_at__isnull=False).exists():
-            return TERM_HISTORICAL
+        if team.is_capstone:
+            # List views prefetch participations (lifecycle_prefetches); use them.
+            prefetched = getattr(team, '_overview_term_participations', None)
+            if prefetched is not None:
+                closed = any(row.semester_id == active.id and row.closed_at is not None for row in prefetched)
+            else:
+                closed = team.term_participations.filter(semester=active, closed_at__isnull=False).exists()
+            if closed:
+                return TERM_HISTORICAL
         return TERM_ACTIVE
     return TERM_HISTORICAL
 

@@ -55,6 +55,61 @@ class ManuscriptSectionTests(SimpleTestCase):
             'References\nImplementation\nA Flutter Android application uses TensorFlow.')
         self.assertNotIn('Flutter', ' '.join(c['text'] for c in chunks))
 
+    # Front-matter cases below mirror real 2025-2026 manuscripts (2026-12-03).
+
+    def test_front_matter_pages_close_a_bodiless_abstract(self):
+        sections = manuscript_sections('Title\fAPPROVAL SHEET\fABSTRACT\fDEDICATION\fAKNOWLEDGEMENT\f'
+                                       'CHAPTER I\nBackground of the Study\nClinics keep paper records.')
+        self.assertEqual([(s['section'], s['text']) for s in sections],
+                         [('Background Of The Study', 'Clinics keep paper records.')])
+
+    def test_contents_page_without_dot_leaders_is_excluded(self):
+        sections = manuscript_sections('CONTENTS\n1.1 Background of the Study 2\n1.3 Project Objectives 29\n'
+                                       '3.3.5 Scope and Limitations of the System 33\nABSTRACT iii\f'
+                                       'CHAPTER I\n1.3 Project Objectives\nTrack clinic visits.')
+        self.assertEqual([(s['section'], s['page'], s['text']) for s in sections],
+                         [('Project Objectives', 2, 'Track clinic visits.')])
+
+    def test_chapter_one_sharing_a_page_with_list_of_tables_is_read(self):
+        sections = manuscript_sections('LIST OF TABLES\nTable 1 System Features ............ 12\n'
+                                       'Table 2 Existing Studies ............ 14\nCHAPTER I\nINTRODUCTION\n'
+                                       'Background of the Study\nOffices route documents by hand.')
+        self.assertEqual([s['section'] for s in sections], ['Background Of The Study'])
+
+    def test_objective_ending_in_a_number_is_not_a_contents_entry(self):
+        sections = manuscript_sections('CHAPTER I\nGeneral Objective: Reduce queue time to 15\n'
+                                       'Specific Objectives\nRecord visits 24\nNotify patients 7')
+        self.assertEqual([s['section'] for s in sections], ['General Objectives', 'Specific Objectives'])
+
+    def test_document_without_headings_skips_only_front_matter_pages(self):
+        sections = manuscript_sections('A greenhouse monitor reads soil moisture.\f'
+                                       'ACKNOWLEDGEMENT\nWe thank our adviser.\f'
+                                       'Sensors send readings to a dashboard.')
+        self.assertEqual([s['text'] for s in sections],
+                         ['A greenhouse monitor reads soil moisture.', 'Sensors send readings to a dashboard.'])
+
+    def test_concept_template_headings(self):
+        sections = manuscript_sections('WasteLess\nBackground of the Study\nStores waste food.\n'
+                                       'Comparisons of Related System\nExpirio uses costly sensors.\n'
+                                       'Proposed Solution\nWasteLess alerts owners before items expire.\n'
+                                       'SystemArchitectureforWasteLess\fTechnologies Used in WasteLess\nFlutter and Firestore.')
+        self.assertEqual([(s['section'], s['text']) for s in sections], [
+            ('Background Of The Study', 'Stores waste food.'),
+            ('Proposed System Features', 'WasteLess alerts owners before items expire.'),
+            ('Technology Stack', 'Flutter and Firestore.')])
+
+    def test_pitch_deck_slide_titles(self):
+        sections = manuscript_sections('Clinic Tracker\f01 / The Challenge\nVisits are logged on paper.\f'
+                                       '03 / Core features\nRecord visits and send reminders.\fTech Stack\nFlutter')
+        self.assertEqual([s['section'] for s in sections],
+                         ['Statement Of The Problem', 'Proposed System Features', 'Technology Stack'])
+
+    def test_named_heading_needs_a_short_unpunctuated_line(self):
+        sections = manuscript_sections('Objectives\nTrack visits.\n'
+                                       'System architecture for the clinic was reviewed by the panel in detail.\n')
+        self.assertEqual([s['text'] for s in sections],
+                         ['Track visits. System architecture for the clinic was reviewed by the panel in detail.'])
+
     def test_old_processing_cache_is_recomputed_without_retraining_artifact(self):
         model = ProjectFocusClassifier()
         model.train_from_examples()

@@ -264,10 +264,10 @@ void main() {
             await tester.tap(find.text('Resume draft'));
             await tester.pumpAndSettle();
           }
-          expect(find.text('Review issues'), findsOneWidget);
+          expect(find.byKey(const ValueKey('stage-setup-review-issues')), findsOneWidget);
           expect(find.textContaining('left to publish'), findsNothing);
           expect(find.text('Enter a name for this deliverable.'), findsNothing);
-          await tester.tap(find.text('Review issues'));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-review-issues')));
           await tester.pumpAndSettle();
           expect(find.text('Enter a name for this deliverable.'), findsOneWidget);
           final focused = find.byWidgetPredicate((w) => w is EditableText && w.focusNode.hasFocus);
@@ -276,11 +276,11 @@ void main() {
           await tester.enterText(focused, 'Colloquium manuscript');
           await tester.pumpAndSettle();
           expect(find.textContaining('Ready to publish'), findsNothing);
-          expect(find.text('Review issues'), findsNothing);
+          expect(find.byKey(const ValueKey('stage-setup-review-issues')), findsNothing);
           expect(find.byKey(const ValueKey('stage-deliverable-defense-material')), findsOneWidget);
           expect(find.text('Fewer options'), findsNothing);
           expect(find.text('Enter a name for this deliverable.'), findsNothing);
-          expect(tester.widget<Text>(find.byKey(const ValueKey('stage-setup-step-status-2'))).data, 'Complete');
+          expect(tester.widget<Text>(find.byKey(const ValueKey('stage-setup-step-status-2'))).data, 'Ready');
           final publication = find.byKey(const ValueKey('stage-publication-switch'));
           await tester.tap(publication);
           await tester.pumpAndSettle();
@@ -304,13 +304,13 @@ void main() {
     await _pumpCreation(tester, stages);
     await tester.tap(find.text('Add stage'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Next: Grading & Rubrics'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-next')));
     await tester.pumpAndSettle();
     final name = find.byWidgetPredicate((w) => w is EditableText && w.focusNode.hasFocus);
     expect(name, findsOneWidget);
     expect(tester.widget<EditableText>(name).controller.text, isEmpty);
     expect(find.text('Enter a stage name.'), findsOneWidget);
-    await tester.tap(find.text('Save draft'));
+    await tester.tap(find.text('Save progress'));
     await tester.pumpAndSettle();
     expect(await StageSetupDraftStore(userId: '1', semesterId: 3).load(), isNotNull);
     expect(stages.saves, isEmpty);
@@ -350,7 +350,7 @@ void main() {
           await tester.tap(find.text('Resume draft'));
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.text('Review issues'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-review-issues')));
         await tester.pumpAndSettle();
         if (archive) {
           expect(find.byType(RepositoryArchiveNamingPanel), findsOneWidget);
@@ -397,7 +397,7 @@ void main() {
         widget is EditableText && widget.controller.text == '20');
     await tester.enterText(panelWeight, '55');
     await tester.enterText(peerWeight, '15');
-    await tester.tap(find.text('Next: Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-next')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -514,10 +514,10 @@ void main() {
           }
 
           expect(find.text('Select later'), findsNWidgets(concept ? 1 : 3));
-          expect(tester.widget<Text>(find.byKey(const ValueKey('stage-setup-step-status-1'))).data, 'Needs setup');
+          expect(tester.widget<Text>(find.byKey(const ValueKey('stage-setup-step-status-1'))).data, 'In progress');
           expect(find.textContaining('Ready to publish'), findsNothing);
-          await tester.ensureVisible(find.text('Next: Deliverables'));
-          await tester.tap(find.text('Next: Deliverables'));
+          await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-next')));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-next')));
           await tester.pumpAndSettle();
           expect(find.byKey(ValueKey(
             editing ? 'stage-editor-step-2' : 'stage-dialog-step-2',
@@ -620,7 +620,7 @@ void main() {
               ));
               expect(scrollView, findsOneWidget);
               final viewport = tester.getRect(scrollView);
-              final heading = tester.getRect(find.text('Stage requirements'));
+              final heading = tester.getRect(find.text('Requirements'));
               expect(heading.top, greaterThanOrEqualTo(viewport.top));
               expect(heading.bottom, lessThan(viewport.bottom));
               expect(find.byKey(const ValueKey('stage-minutes-switch')).hitTestable(), findsOneWidget);
@@ -637,8 +637,8 @@ void main() {
             await tester.ensureVisible(find.byKey(const ValueKey('configure-weekly-reports')));
             await tester.tap(find.byKey(const ValueKey('configure-weekly-reports')));
             await tester.pumpAndSettle();
-            await tester.ensureVisible(find.text('3. Deliverables'));
-            await tester.tap(find.text('3. Deliverables'));
+            await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-2')));
+            await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
             await tester.pumpAndSettle();
             expect(find.textContaining('Weeks 1-3'), findsOneWidget);
 
@@ -657,8 +657,8 @@ void main() {
               find.byKey(const ValueKey('stage-layout-preview')),
               '$previewName-jump');
 
-            await tester.ensureVisible(find.text('3. Deliverables'));
-            await tester.tap(find.text('3. Deliverables'));
+            await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-2')));
+            await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
             await tester.pumpAndSettle();
             expect(tester.widget<TextField>(minutesName).controller?.text,
               'Official Signed Minutes');
@@ -690,19 +690,17 @@ void main() {
         // The padding around the radio label is also a selection target.
         await tester.tapAt(tester.getRect(concept).bottomRight - const Offset(10, 10));
         await tester.pumpAndSettle();
-        expect(find.text('Panel evaluation: 100%'), findsOneWidget);
+        expect(find.text('Concepts required per hearing'), findsOneWidget);
         final standard = find.byKey(const ValueKey('stage-workflow-standard'));
         await tester.ensureVisible(standard);
         await tester.tapAt(tester.getRect(standard).bottomRight - const Offset(10, 10));
         await tester.pumpAndSettle();
-        expect(find.text('Panel evaluation: 100%'), findsNothing);
-        final publication = find.byKey(const ValueKey('stage-publication-switch'));
-        await tester.ensureVisible(publication);
-        await tester.pumpAndSettle();
-        expect(find.text('Publish on save'), findsOneWidget);
+        expect(find.text('Concepts required per hearing'), findsNothing);
+        // Publishing is decided beside the final save action, not up front.
+        expect(find.byKey(const ValueKey('stage-publication-switch')), findsNothing);
         expect(find.text('Review stage setup'), findsNothing);
-        expect(tester.getTopLeft(publication).dy,
-          lessThan(tester.getTopLeft(concept).dy));
+        expect(find.byKey(const ValueKey('stage-setup-review-issues')), findsNothing);
+        expect(tester.widget<Text>(find.byKey(const ValueKey('stage-saved-publication-status'))).data, 'Draft');
         await capturePreview(tester, find.byKey(const ValueKey('stage-layout-preview')),
           'stage-publication-${size.width.toInt()}-${dark ? 'dark' : 'light'}');
         expect(tester.takeException(), isNull);
@@ -722,10 +720,10 @@ void main() {
       await tester.tap(find.text('Resume draft'));
       await tester.pumpAndSettle();
       expect(find.text('Publish stage'), findsNothing);
-      await tester.tap(find.text('2. Grading & Rubrics'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
       await tester.pumpAndSettle();
       expect(find.text('Publish stage'), findsNothing);
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
       await tester.pumpAndSettle();
       await chooseStagePublication(tester, true);
       expect(stagePublishEnabled(tester), isTrue);
@@ -757,11 +755,11 @@ void main() {
       body: DefenseStageEditorScreen(stageId: 9, onBack: () {})))));
     await tester.pumpAndSettle();
     expect(find.text('Publish stage'), findsNothing);
-    await tester.tap(find.text('2. Grading & Rubrics'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
     await tester.pumpAndSettle();
     expect(find.text('Publish stage'), findsNothing);
-    await tester.ensureVisible(find.text('3. Deliverables'));
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-2')));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await chooseStagePublication(tester, true);
     await tester.ensureVisible(find.text('Publish stage'));
@@ -787,9 +785,6 @@ void main() {
         body: DefenseStageEditorScreen(stageId: 9, initialTab: 2, onBack: () {})))));
       await tester.pumpAndSettle();
       if (locked) {
-        await tester.ensureVisible(find.text('1. Stage Details'));
-        await tester.tap(find.text('1. Stage Details'));
-        await tester.pumpAndSettle();
         final toggle = tester.widget<ShadSwitch>(find.byKey(const ValueKey('stage-publication-switch')));
         expect(toggle.enabled, isFalse);
         expect(toggle.value, isTrue);
@@ -824,7 +819,7 @@ void main() {
     expect(find.byKey(const ValueKey('panel-fixed-weight')), findsOneWidget);
     expect(find.byKey(const ValueKey('adviser-weight')), findsNothing);
     expect(find.byKey(const ValueKey('peer-weight')), findsNothing);
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -1077,9 +1072,7 @@ void main() {
         }
         await tester.tap(find.text(requiredMinutes ? 'Resume draft' : 'Add stage'));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Additional stage information'));
-        await tester.tap(find.text('Additional stage information'));
-        await tester.pumpAndSettle();
+        // Pipeline position is visible beside the name, not in the accordion.
         expect(find.text('Position 1 of 1'), findsOneWidget);
         await tester.enterText(
           find.byType(TextField).first,
@@ -1098,7 +1091,7 @@ void main() {
             'stage-setup-minutes-selector',
           );
         }
-        await tester.tap(find.text('2. Grading & Rubrics'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
         await tester.pumpAndSettle();
         await chooseStageRubrics(tester);
         await tester.ensureVisible(
@@ -1108,7 +1101,7 @@ void main() {
           find.byKey(const ValueKey('minimum-qualifying-score')),
           '75',
         );
-        await tester.tap(find.text('3. Deliverables'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
         await tester.pumpAndSettle();
         expect(find.text('Presentation / Demo Only'), findsNothing);
         expect(
@@ -1144,8 +1137,8 @@ void main() {
           );
           await tester.tap(find.text('Change in Stage Details'));
           await tester.pumpAndSettle();
-          expect(find.text('Session documentation'), findsOneWidget);
-          await tester.tap(find.text('3. Deliverables'));
+          expect(find.text('Signed minutes'), findsOneWidget);
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
           await tester.pumpAndSettle();
         }
         if (requiredMinutes) {

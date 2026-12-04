@@ -92,7 +92,10 @@ class TeamMemberSerializer(serializers.ModelSerializer):
     def get_capstone_participation(self, obj):
         if not obj.team.is_capstone:
             return None
-        from .participation import member_participation
+        from .participation import member_participation, _participation_payload
+        batched = self.context.get('_member_participations')
+        if batched is not None and obj.team_id in batched['team_ids']:
+            return batched['rows'].get((obj.team_id, obj.student_id)) or _participation_payload(None)
         return member_participation(obj.team, obj.student_id)
 
     def get_name(self, obj):
@@ -231,31 +234,43 @@ class StudentTeamSerializer(serializers.ModelSerializer):
             cache[key] = list(SectionInstructorAssignmentSerializer(assignments, many=True).data)
         return cache[key]
 
+    def _section_display(self, obj):
+        """team_display plus the SectionAssignment fallback, read once per team.
+
+        Both system_name and project_manager_name need it; the fallback row is
+        shared by every team in the same section and term.
+        """
+        if '_section_display' in obj.__dict__:
+            return obj.__dict__['_section_display']
+        from repository.section_concepts.services import team_display
+        shared = team_display(obj)
+        if not shared:
+            assignments = self.context.setdefault('_section_assignments', {})
+            key = (obj.section, obj.semester_id)
+            if key not in assignments:
+                assignments[key] = SectionAssignment.objects.filter(
+                    section=obj.section, semester_id=obj.semester_id,
+                ).select_related('project_manager').first()
+            assignment = assignments[key]
+            shared = None if assignment is None else {
+                'system_name': assignment.system_name,
+                'project_manager_name': display_name(assignment.project_manager)
+                    if assignment.project_manager else None,
+            }
+        obj.__dict__['_section_display'] = shared
+        return shared
+
     def get_system_name(self, obj):
         if not obj.section:
             return None
-        from repository.section_concepts.services import team_display
-        shared = team_display(obj)
-        if shared:
-            return shared['system_name']
-        assignment = SectionAssignment.objects.filter(
-            section=obj.section,
-            semester=obj.semester
-        ).first()
-        return assignment.system_name if assignment else None
+        shared = self._section_display(obj)
+        return shared['system_name'] if shared else None
 
     def get_project_manager_name(self, obj):
         if not obj.section:
             return None
-        from repository.section_concepts.services import team_display
-        shared = team_display(obj)
-        if shared:
-            return shared['project_manager_name']
-        assignment = SectionAssignment.objects.filter(
-            section=obj.section,
-            semester=obj.semester
-        ).first()
-        return display_name(assignment.project_manager) if assignment and assignment.project_manager else None
+        shared = self._section_display(obj)
+        return shared['project_manager_name'] if shared else None
 
     def get_member_ids(self, obj):
         return [membership.student_id for membership in obj.memberships.all()]
@@ -369,14 +384,21 @@ class StudentTeamSerializer(serializers.ModelSerializer):
             'scheduled_date': scheduled.scheduled_date.isoformat() if scheduled else '',
         }
 
+    def _active_semester(self):
+        # One lookup per serialization instead of two per team.
+        if '_active_semester' not in self.context:
+            from .term_scope import get_active_semester
+            self.context['_active_semester'] = get_active_semester()
+        return self.context['_active_semester']
+
     def get_term_status(self, obj):
-        return term_status_for_team(obj)
+        return term_status_for_team(obj, active=self._active_semester())
 
     def get_is_editable(self, obj):
         user = self.context.get('user')
         if user is None:
             return False
-        return team_is_editable(user, obj)
+        return team_is_editable(user, obj, active=self._active_semester())
 
 
 class Capstone2ConfirmationSerializer(serializers.Serializer):

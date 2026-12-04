@@ -21,10 +21,25 @@ class _Admin extends AuthNotifier {
 }
 
 class _Api implements OutcomeDisseminationApi {
-  final batches = <String>[];
+  final batches = <String>[], tokens = <String>[];
   int previewCalls = 0, holdCalls = 0;
-  bool timeoutOnce = false;
+  bool timeoutOnce = false, twoTeams = false;
+  int manyTeams = 0;
   List<int>? selected;
+
+  Map<String, dynamic> _entry(int id, String team, List<int> recipients) => {
+    'grade_id': id,
+    'fingerprint': 'fp-$id',
+    'recipient_ids': recipients,
+    'metadata': {'version': 'v1', 'schedule_id': id},
+    'snapshot': {
+      'team_id': id,
+      'team_name': team,
+      'attempt': 1,
+      'schedule_id': id,
+      'verdict': 'approved',
+    },
+  };
 
   @override
   AuthenticatedHttpClient get client =>
@@ -36,6 +51,85 @@ class _Api implements OutcomeDisseminationApi {
   ) async {
     previewCalls++;
     selected = gradeIds;
+    if (manyTeams > 0) {
+      const names = [
+        'Atlas',
+        'Borealis',
+        'Circuit Minds',
+        'CodeCrafters',
+        'Quadvision',
+        'SysIgnite',
+        'BulleTech',
+        'P3R1',
+        'Site Avengers',
+      ];
+      const verdicts = [
+        'approved',
+        'approved_with_revisions',
+        'for_redefense',
+        'approved',
+      ];
+      final entries = [
+        for (var i = 0; i < manyTeams; i++)
+          {
+            ..._entry(60 + i, names[i % names.length], [
+              i * 4,
+              i * 4 + 1,
+              i * 4 + 2,
+              i * 4 + 3,
+            ]),
+            'snapshot': {
+              'team_id': 60 + i,
+              'team_name': names[i % names.length],
+              'attempt': 1,
+              'schedule_id': 60 + i,
+              'verdict': verdicts[i % verdicts.length],
+              'approved_title':
+                  'UNITY PILLAR: A BIOMETRIC-BASED DAILY TIME RECORD (DTR) AND ATTENDANCE MONITORING SYSTEM',
+              'verdict_remarks': i == 0
+                  ? 'Clarify the module boundaries before the final hearing.'
+                  : '',
+            },
+          },
+      ];
+      return {
+        'review_token': 'many-token',
+        'team_count': manyTeams,
+        'student_count': manyTeams * 4,
+        'excluded_count': 2,
+        'selection_mode': 'matching_ready',
+        'context': {'assessment_label': 'Final Defense'},
+        'entries': entries,
+        'excluded': [
+          {
+            'team_name': 'Hexa Core',
+            'label': 'Awaiting evaluation',
+            'reason': 'Every required panel evaluation must be submitted.',
+          },
+          {
+            'team_name': 'Nova',
+            'label': 'On hold',
+            'reason': 'Awaiting administrative review',
+          },
+        ],
+      };
+    }
+    if (twoTeams) {
+      final entries = [
+        _entry(51, 'Team Atlas', [1, 2]),
+        _entry(52, 'Team Borealis', [3, 4, 5]),
+      ].where((e) => gradeIds == null || gradeIds.contains(e['grade_id']));
+      return {
+        'review_token': gradeIds == null ? 'all-token' : 'subset-token',
+        'team_count': entries.length,
+        'student_count': 5,
+        'excluded_count': 0,
+        'selection_mode': gradeIds == null ? 'matching_ready' : 'selected',
+        'context': {'assessment_label': 'Proposal defense'},
+        'entries': entries.toList(),
+        'excluded': [],
+      };
+    }
     return {
       'review_token': 'fixed-reviewed-team-attempt',
       'team_count': 1,
@@ -65,6 +159,7 @@ class _Api implements OutcomeDisseminationApi {
   @override
   Future<Map<String, dynamic>> confirm(String token, String batchId) async {
     batches.add(batchId);
+    tokens.add(token);
     if (timeoutOnce && batches.length == 1) {
       throw TimeoutException('Connection timed out; retry confirmation.');
     }
@@ -176,7 +271,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Disseminate 1 outcome?'), findsOneWidget);
       expect(
-        find.textContaining('Later completions remain private'),
+        find.textContaining('stay private until a later release'),
         findsOneWidget,
       );
       expect(api.batches, isEmpty);
@@ -192,8 +287,70 @@ void main() {
     },
   );
 
+  testWidgets('review lets the admin release only the ticked teams', (
+    tester,
+  ) async {
+    final api = _Api()..twoTeams = true;
+    await pumpDefensysWidget(
+      tester,
+      Builder(
+        builder: (context) => ElevatedButton(
+          onPressed: () =>
+              showOutcomeDisseminationDialog(context, filters: filters),
+          child: const Text('Open review'),
+        ),
+      ),
+      overrides: [outcomeDisseminationApiProvider.overrideWithValue(api)],
+    );
+    await tester.tap(find.text('Open review'));
+    await tester.pumpAndSettle();
+    expect(find.text('Disseminate 2 outcomes?'), findsOneWidget);
+    expect(find.text('2 of 2'), findsOneWidget);
+    expect(find.text('5'), findsOneWidget);
+
+    await tester.tap(
+      find.bySemanticsLabel('Include Team Borealis'),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Disseminate 1 outcome?'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tap(find.text('Disseminate 1 outcome'));
+    await tester.pumpAndSettle();
+    expect(api.selected, [51]);
+    expect(api.tokens, ['subset-token']);
+    expect(find.text('Disseminate 1 outcome?'), findsNothing);
+  });
+
+  testWidgets('unticking every team disables release', (tester) async {
+    final api = _Api()..twoTeams = true;
+    await pumpDefensysWidget(
+      tester,
+      Builder(
+        builder: (context) => ElevatedButton(
+          onPressed: () =>
+              showOutcomeDisseminationDialog(context, filters: filters),
+          child: const Text('Open review'),
+        ),
+      ),
+      overrides: [outcomeDisseminationApiProvider.overrideWithValue(api)],
+    );
+    await tester.tap(find.text('Open review'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.bySemanticsLabel('Select all ready teams'),
+      warnIfMissed: false,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disseminate 0 outcomes'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(api.tokens, isEmpty);
+  });
+
   testWidgets(
-    'existing masterlist views retain grades and team selection scopes dissemination',
+    'existing masterlist views retain grades and a team row scopes dissemination',
     (tester) async {
       final api = _Api();
       await pumpDefensysWidget(
@@ -222,14 +379,14 @@ void main() {
       await tester.tap(find.text('Team Grades'));
       await tester.pumpAndSettle();
       expect(find.text('Team final'), findsOneWidget);
-      final checkbox = find.byType(ShadCheckbox).last;
-      await tester.tap(checkbox);
+      expect(find.byType(ShadCheckbox), findsNothing);
+      final release = find.text('Ready for release').last;
+      await tester.ensureVisible(release);
       await tester.pumpAndSettle();
-      expect(find.text('Disseminate selected (1)'), findsOneWidget);
-      await tester.tap(find.text('Disseminate selected (1)'));
+      await tester.tap(release);
       await tester.pumpAndSettle();
       expect(api.selected, [51]);
-      expect(find.text('Selected teams only.'), findsOneWidget);
+      expect(find.textContaining('Selected team'), findsOneWidget);
     },
   );
 
@@ -268,6 +425,43 @@ void main() {
 
   for (final width in [320.0, 390.0, 1100.0]) {
     for (final dark in [false, true]) {
+      testWidgets('multi-team review fits $width pixels dark=$dark', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await loadPreviewFonts();
+        await pumpDefensysWidget(
+          tester,
+          const OutcomeDisseminationDialog(filters: filters),
+          theme: dark ? AppTheme.mistDarkTheme : AppTheme.theme,
+          overrides: [
+            outcomeDisseminationApiProvider.overrideWithValue(
+              _Api()..manyTeams = 8,
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.bySemanticsLabel('Include Borealis'),
+          warnIfMissed: false,
+        );
+        await tester.tap(find.byTooltip('Show details').first);
+        await tester.tap(find.textContaining('not included'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('7 of 8'), findsOneWidget);
+        expect(find.text('Disseminate 7 outcomes'), findsOneWidget);
+        await capturePreview(
+          tester,
+          find.byType(OutcomeDisseminationDialog),
+          'outcome-dissemination/many-${width.toInt()}-$dark',
+          viewport: true,
+        );
+      });
+
       testWidgets('release review fits $width pixels dark=$dark', (
         tester,
       ) async {

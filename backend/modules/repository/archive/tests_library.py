@@ -26,6 +26,52 @@ class DocumentOverviewTests(SimpleTestCase):
         self.assertEqual(overview['overview_label'], 'Abstract')
         self.assertTrue(overview['overview_text'].startswith('Existing author abstract.'))
 
+    COVER = ('3D VIRTUAL REALITY-BASED DISASTER TRAINING\nA Capstone Project and Research Study Proposal\n'
+             'Presented to the Department of Information Technology\nIn Partial Fulfillment of the Requirements\n'
+             'for the degree in Bachelor of Science in Information Technology\nMay 2026\n')
+
+    def test_cover_page_is_never_used_as_an_overview(self):
+        # No authored section: show nothing rather than the cover/approval page.
+        overview = document_overview(self.COVER + '\fAPPROVAL SHEET\nThis capstone project prepared by the team is accepted.\n')
+        self.assertEqual(overview, {'overview_label': '', 'overview_text': '', 'overview_page': None})
+
+    def test_background_after_cover_toc_and_approval_pages(self):
+        text = (self.COVER + '\fTable of Contents\nTitle Page .......... i\nApproval Sheet .......... ii\n'
+                'Background of the Study .......... 1\n\fCHAPTER I\nINTRODUCTION\n'
+                'Background of the Study\nDisaster drills in schools are infrequent and costly to organise.\n'
+                '\fVirtual reality lets students rehearse evacuation safely.\n'
+                'Statement of the Problem\nTraining sessions are rarely repeated.\n')
+        overview = document_overview(text)
+        self.assertEqual(overview['overview_label'], 'Background of the Study')
+        self.assertEqual(overview['overview_page'], 3)
+        self.assertEqual(overview['overview_text'], 'Disaster drills in schools are infrequent and costly to organise. '
+                                                    'Virtual reality lets students rehearse evacuation safely.')
+
+    def test_introduction_is_used_when_no_abstract_or_background_exists(self):
+        overview = document_overview(self.COVER + '\fIntroduction\n' + 'Farmers record harvests on paper. ' * 3 +
+                                     '\nObjectives\nTrack harvests.\n')
+        self.assertEqual(overview['overview_label'], 'Introduction')
+        self.assertTrue(overview['overview_text'].startswith('Farmers record harvests on paper.'))
+
+    def test_concept_paper_without_background_uses_its_proposed_solution(self):
+        overview = document_overview('WasteLess: Expiration Tracking\nComparisons of Related System\n'
+                                     'Expirio tracks large retailers with costly sensors.\nProposed Solution\n'
+                                     'WasteLess tracks expiration dates and alerts small grocery owners before items expire.\n'
+                                     'Technologies Used in WasteLess\nFlutter and Firestore.')
+        self.assertEqual(overview['overview_label'], 'Proposed System')
+        self.assertTrue(overview['overview_text'].startswith('WasteLess tracks expiration dates'))
+        self.assertNotIn('Expirio', overview['overview_text'])  # competitors are not the project
+
+    def test_document_without_headings_quotes_its_first_real_paragraph(self):
+        approval = ('APPROVAL SHEET\nThis project entitled Barangay Health Tracker is hereby recommended for approval '
+                    'by the panel of evaluators. It was submitted by the team in partial fulfillment of the course.')
+        body = ('Barangay health workers record patient visits in paper logbooks that are often lost or incomplete. '
+                'This project lets workers register visits on a phone and lets the midwife review monthly summaries.')
+        overview = document_overview('BARANGAY HEALTH TRACKER\nIT 214 Final Project\nTeam Alpha\f' + approval + '\f' + body)
+        self.assertEqual(overview['overview_label'], 'Excerpt')
+        self.assertEqual(overview['overview_page'], 3)
+        self.assertTrue(overview['overview_text'].startswith('Barangay health workers record patient visits'))
+
     def test_poster_pdf_is_a_poster_and_video_is_not_a_manuscript(self):
         self.assertEqual(document_kind({'file_name': 'poster.pdf', 'deliverable_label': 'Research Poster'}), 'poster')
         self.assertEqual(document_kind({'file_name': 'Final_Manuscript_Promo.mp4'}), 'video')

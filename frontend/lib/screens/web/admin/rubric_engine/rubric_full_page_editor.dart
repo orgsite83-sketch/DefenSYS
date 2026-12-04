@@ -18,6 +18,7 @@ import 'rubric_details_fields.dart';
 import 'rubric_criterion_fields.dart';
 import 'rubric_publish_review.dart';
 import 'rubric_editor_field.dart';
+import 'rubric_read_only_summary.dart';
 
 const _kDefaultScales = [
   '5-Point Scale',
@@ -89,9 +90,17 @@ class RubricFullPageEditor extends ConsumerStatefulWidget {
     this.initialDefenseStageId,
     this.initialPitEventId,
     this.onSaved,
+    this.copyFrom,
+    this.onDuplicate,
   });
 
   final Map<String, dynamic>? rubric;
+
+  /// Prefills a new rubric with this rubric's criteria and scoring.
+  final Map<String, dynamic>? copyFrom;
+
+  /// Offered on read-only rubrics so users can edit a copy instead.
+  final ValueChanged<Map<String, dynamic>>? onDuplicate;
   final String? initialScope;
   final String? initialEvaluationType;
   final bool readOnly;
@@ -386,6 +395,17 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
         ref
             .read(unsavedChangesSaveDraftProvider.notifier)
             .setCallback(() => _save('draft', showConfirmation: false));
+        final source = widget.copyFrom;
+        if (source != null && widget.rubric == null) {
+          _cloneFromRubric(source);
+          final sourceName = source['name']?.toString().trim() ?? '';
+          if (sourceName.isNotEmpty) {
+            setState(() {
+              _name.text = '$sourceName (copy)';
+              _isCustomName = true;
+            });
+          }
+        }
         if (!_isCustomName && _name.text.trim().isEmpty) {
           final dashboard = ref.read(dashboardProvider('faculty')).data;
           final pitYear = dashboard?['pit_lead_year']?.toString() ?? '2nd Year';
@@ -871,6 +891,8 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
     required String pitYear,
   }) {
     if (!canSwitchScope) {
+      // The workspace header subtitle already names the program.
+      if (widget.workspaceHeader != null) return const SizedBox.shrink();
       return ShadBadge.secondary(
         child: Text(_scope == 'pit' ? 'PIT Program' : 'Capstone Program'),
       );
@@ -2192,63 +2214,77 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
     );
   }
 
-  Widget _lockedBanner() {
-    final lockReason = widget.rubric?['lock_reason']?.toString();
-    final assignedContext = widget.rubric?['assigned_context_name']?.toString();
-    final isStageCompleted = widget.rubric?['is_stage_completed'] == true;
-    final hasEvaluations = widget.rubric?['has_evaluations'] == true;
-    final hasSchedule = widget.rubric?['has_schedule'] == true;
-
-    String bannerText =
-        'This rubric is locked. Criteria and settings cannot be altered.';
-    if (lockReason != null && lockReason.isNotEmpty) {
-      bannerText = lockReason;
-    } else if (hasEvaluations) {
-      bannerText =
-          'This rubric is locked because evaluations/grades have already been submitted using these criteria.';
-    } else if (hasSchedule &&
-        assignedContext != null &&
-        assignedContext.isNotEmpty) {
-      bannerText =
-          'This rubric is locked because active defense sessions are currently scheduled for "$assignedContext".';
-    } else if (isStageCompleted &&
-        assignedContext != null &&
-        assignedContext.isNotEmpty) {
-      bannerText =
-          'This rubric is assigned to Defense Stage "$assignedContext" (Completed). Criteria and deletion are locked.';
+  /// One-line reason the rubric is locked; the full server text stays in a tooltip.
+  String _shortLockReason() {
+    final rubric = widget.rubric;
+    final named = rubric?['assigned_context_name']?.toString() ?? '';
+    final where = named.isEmpty ? 'this stage' : named;
+    if (rubric?['has_evaluations'] == true) {
+      return 'Evaluations are recorded for $where.';
     }
+    if (rubric?['is_stage_completed'] == true) {
+      return named.isEmpty ? 'This stage is complete.' : '$named is complete.';
+    }
+    if (rubric?['has_schedule'] == true) {
+      return 'Defenses are scheduled for $where.';
+    }
+    if (rubric?['is_locked'] != true) {
+      return 'This stage has recorded grades.';
+    }
+    return 'Criteria and settings can’t be changed.';
+  }
 
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      decoration: BoxDecoration(
-        color: _isDark ? const Color(0xFF2E2214) : DefensysUi.warningBg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: _isDark ? const Color(0xFF78350F) : DefensysUi.warningBorder,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.lock_outline,
-            size: 18,
-            color: _isDark ? const Color(0xFFFBBF24) : DefensysUi.warningText,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              bannerText,
-              style: TextStyle(
-                fontFamily: DefensysUi.fontFamily,
-                color: _isDark
-                    ? const Color(0xFFFDE68A)
-                    : DefensysUi.warningText,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
+  Widget _lockedBanner() {
+    final text = DefensysTokens.warningTextOf(context);
+    final fullReason = widget.rubric?['lock_reason']?.toString() ?? '';
+    final source = widget.rubric;
+    final notice = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(LucideIcons.lock, size: 16, color: text),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                const TextSpan(
+                  text: 'Locked: ',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                TextSpan(text: _shortLockReason()),
+              ],
             ),
+            style: DefensysTokens.tableCell.copyWith(color: text),
           ),
+        ),
+      ],
+    );
+    return Container(
+      key: const ValueKey('rubric-lock-notice'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: DefensysTokens.warningBgOf(context),
+        borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
+        border: Border.all(color: DefensysTokens.warningBorderOf(context)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          fullReason.isEmpty
+              ? notice
+              : ShadTooltip(builder: (_) => Text(fullReason), child: notice),
+          if (widget.onDuplicate != null && source != null)
+            ShadButton.outline(
+              key: const ValueKey('rubric-duplicate-to-edit'),
+              size: ShadButtonSize.sm,
+              leading: const Icon(LucideIcons.copy, size: 15),
+              onPressed: () => widget.onDuplicate!(source),
+              child: const Text('Duplicate to edit'),
+            ),
         ],
       ),
     );
@@ -2270,6 +2306,10 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
         !isPitLeadOnly &&
         !isCapstoneOnlyManager &&
         state.scopes.length > 1;
+    final showSummary = widget.readOnly && widget.rubric != null;
+    final showDiscard = widget.workspaceHeader == null || !widget.readOnly;
+    final showActionBar =
+        showDiscard || widget.onDelete != null || !widget.readOnly;
 
     final activeSem = state.activeSemester;
     final activeSemId = _asInt(activeSem?['id']);
@@ -2323,7 +2363,7 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
           spacing: 8,
           runSpacing: 8,
           children: [
-            if (widget.workspaceHeader == null || !widget.readOnly)
+            if (showDiscard)
               ShadButton.ghost(
                 enabled: !saving,
                 onPressed: saving ? null : _handleBack,
@@ -2421,188 +2461,215 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
                             Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                if (widget.readOnly ||
-                                    widget.rubric?['is_locked'] == true) ...[
-                                  const SizedBox(height: 24),
+                                if (showSummary) ...[
+                                  SizedBox(
+                                    height: widget.workspaceStageHeader == null
+                                        ? 24
+                                        : 16,
+                                  ),
                                   _lockedBanner(),
-                                ] else if (widget.workspaceHeader == null &&
-                                    (widget.rubric?['is_soft_locked'] == true ||
-                                        widget.rubric?['is_assigned'] ==
-                                            true)) ...[
-                                  const SizedBox(height: 24),
-                                  _softLockedBanner(),
-                                ],
-                                const SizedBox(height: 28),
-                                _sectionCard(
-                                  icon: LucideIcons.fileText,
-                                  title: 'Rubric details',
-                                  trailing: Wrap(
-                                    spacing: 12,
-                                    runSpacing: 12,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      _buildScopeHeaderWidget(
-                                        canSwitchScope: canSwitchScope,
-                                        state: state,
-                                        pitYear: pitYear,
-                                      ),
-                                      if (widget.workspaceHeader != null &&
-                                          detailsExport != null)
-                                        detailsExport,
-                                      _buildCloneDropdown(state),
-                                    ],
+                                  const SizedBox(height: 16),
+                                  RubricReadOnlySummary(
+                                    rubric: widget.rubric!,
+                                    showAssignment:
+                                        widget.workspaceStageHeader == null,
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      if (_copiedFromName != null) ...[
-                                        Text(
-                                          'Copied from $_copiedFromName',
-                                          style: DefensysTokens.caption
-                                              .copyWith(
-                                                color: _textSecondaryColor,
-                                              ),
+                                ] else ...[
+                                  if (widget.readOnly ||
+                                      widget.rubric?['is_locked'] == true) ...[
+                                    const SizedBox(height: 24),
+                                    _lockedBanner(),
+                                  ] else if (widget.workspaceHeader == null &&
+                                      (widget.rubric?['is_soft_locked'] ==
+                                              true ||
+                                          widget.rubric?['is_assigned'] ==
+                                              true)) ...[
+                                    const SizedBox(height: 24),
+                                    _softLockedBanner(),
+                                  ],
+                                  const SizedBox(height: 28),
+                                  _sectionCard(
+                                    icon: LucideIcons.fileText,
+                                    title: 'Rubric details',
+                                    trailing: Wrap(
+                                      spacing: 12,
+                                      runSpacing: 12,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        _buildScopeHeaderWidget(
+                                          canSwitchScope: canSwitchScope,
+                                          state: state,
+                                          pitYear: pitYear,
                                         ),
-                                        const SizedBox(height: 12),
+                                        // The stage workspace header already exports
+                                        // the selected stage and evaluation type.
+                                        if (widget.workspaceHeader != null &&
+                                            widget.workspaceStageHeader ==
+                                                null &&
+                                            detailsExport != null)
+                                          detailsExport,
+                                        _buildCloneDropdown(state),
                                       ],
-                                      _detailsFields(state, pitYear, canEdit),
-                                    ],
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        if (_copiedFromName != null) ...[
+                                          Text(
+                                            'Copied from $_copiedFromName',
+                                            style: DefensysTokens.caption
+                                                .copyWith(
+                                                  color: _textSecondaryColor,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 12),
+                                        ],
+                                        _detailsFields(state, pitYear, canEdit),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 24),
-                                _sectionCard(
-                                  icon: LucideIcons.listChecks,
-                                  title:
-                                      _rubricScale == 'Points-Based (Sections)'
-                                      ? 'Weighted sections (${_sections.length})'
-                                      : 'Evaluation criteria (${_criteria.length})',
-                                  child:
-                                      _rubricScale == 'Points-Based (Sections)'
-                                      ? _buildSectionedCriteriaEditor(canEdit)
-                                      : Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            _buildWeightAssistantBar(
-                                              enabled: canEdit,
-                                            ),
-                                            RubricCriterionHeader(
-                                              showTarget: _targetType == 'both',
-                                            ),
-                                            ..._criteria.asMap().entries.map((
-                                              entry,
-                                            ) {
-                                              final i = entry.key;
-                                              final draft = entry.value;
-                                              return _criterionCard(
-                                                draft,
-                                                i,
+                                  const SizedBox(height: 24),
+                                  _sectionCard(
+                                    icon: LucideIcons.listChecks,
+                                    title:
+                                        _rubricScale ==
+                                            'Points-Based (Sections)'
+                                        ? 'Weighted sections (${_sections.length})'
+                                        : 'Evaluation criteria (${_criteria.length})',
+                                    child:
+                                        _rubricScale ==
+                                            'Points-Based (Sections)'
+                                        ? _buildSectionedCriteriaEditor(canEdit)
+                                        : Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.stretch,
+                                            children: [
+                                              _buildWeightAssistantBar(
                                                 enabled: canEdit,
-                                                onRemove:
-                                                    !canEdit ||
-                                                        _criteria.length == 1
-                                                    ? null
-                                                    : () {
-                                                        setState(() {
-                                                          draft.dispose();
-                                                          _criteria.removeAt(i);
-                                                          _reassignDisplayOrders();
-                                                        });
+                                              ),
+                                              RubricCriterionHeader(
+                                                showTarget:
+                                                    _targetType == 'both',
+                                              ),
+                                              ..._criteria.asMap().entries.map((
+                                                entry,
+                                              ) {
+                                                final i = entry.key;
+                                                final draft = entry.value;
+                                                return _criterionCard(
+                                                  draft,
+                                                  i,
+                                                  enabled: canEdit,
+                                                  onRemove:
+                                                      !canEdit ||
+                                                          _criteria.length == 1
+                                                      ? null
+                                                      : () {
+                                                          setState(() {
+                                                            draft.dispose();
+                                                            _criteria.removeAt(
+                                                              i,
+                                                            );
+                                                            _reassignDisplayOrders();
+                                                          });
+                                                          _attachCriteriaListeners();
+                                                          _markDirty();
+                                                        },
+                                                  onChanged: () {
+                                                    setState(() {});
+                                                    _markDirty();
+                                                  },
+                                                );
+                                              }),
+                                              Wrap(
+                                                alignment:
+                                                    WrapAlignment.spaceBetween,
+                                                crossAxisAlignment:
+                                                    WrapCrossAlignment.center,
+                                                spacing: 16,
+                                                runSpacing: 12,
+                                                children: [
+                                                  if (canEdit)
+                                                    ShadButton.outline(
+                                                      onPressed: () {
+                                                        var defaultTarget =
+                                                            _targetType ==
+                                                                'individual'
+                                                            ? 'individual'
+                                                            : 'team';
+                                                        if (_targetType ==
+                                                                'both' &&
+                                                            _criteria.any(
+                                                              (c) =>
+                                                                  c.targetType ==
+                                                                  'team',
+                                                            ) &&
+                                                            !_criteria.any(
+                                                              (c) =>
+                                                                  c.targetType ==
+                                                                  'individual',
+                                                            )) {
+                                                          defaultTarget =
+                                                              'individual';
+                                                        }
+                                                        setState(
+                                                          () => _criteria.add(
+                                                            RubricCriterionDraft(
+                                                              scales: _scales,
+                                                              name: '',
+                                                              scale:
+                                                                  _rubricScale,
+                                                              maxScore:
+                                                                  _rubricMaxScore,
+                                                              weight: 10,
+                                                              displayOrder:
+                                                                  _criteria
+                                                                      .length,
+                                                              targetType:
+                                                                  defaultTarget,
+                                                            ),
+                                                          ),
+                                                        );
                                                         _attachCriteriaListeners();
                                                         _markDirty();
-                                                      },
-                                                onChanged: () {
-                                                  setState(() {});
-                                                  _markDirty();
-                                                },
-                                              );
-                                            }),
-                                            Wrap(
-                                              alignment:
-                                                  WrapAlignment.spaceBetween,
-                                              crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
-                                              spacing: 16,
-                                              runSpacing: 12,
-                                              children: [
-                                                if (canEdit)
-                                                  ShadButton.outline(
-                                                    onPressed: () {
-                                                      var defaultTarget =
-                                                          _targetType ==
-                                                              'individual'
-                                                          ? 'individual'
-                                                          : 'team';
-                                                      if (_targetType ==
-                                                              'both' &&
-                                                          _criteria.any(
-                                                            (c) =>
-                                                                c.targetType ==
-                                                                'team',
-                                                          ) &&
-                                                          !_criteria.any(
-                                                            (c) =>
-                                                                c.targetType ==
-                                                                'individual',
-                                                          )) {
-                                                        defaultTarget =
-                                                            'individual';
-                                                      }
-                                                      setState(
-                                                        () => _criteria.add(
-                                                          RubricCriterionDraft(
-                                                            scales: _scales,
-                                                            name: '',
-                                                            scale: _rubricScale,
-                                                            maxScore:
-                                                                _rubricMaxScore,
-                                                            weight: 10,
-                                                            displayOrder:
+                                                        WidgetsBinding.instance
+                                                            .addPostFrameCallback((
+                                                              _,
+                                                            ) {
+                                                              if (mounted) {
                                                                 _criteria
-                                                                    .length,
-                                                            targetType:
-                                                                defaultTarget,
-                                                          ),
-                                                        ),
-                                                      );
-                                                      _attachCriteriaListeners();
-                                                      _markDirty();
-                                                      WidgetsBinding.instance
-                                                          .addPostFrameCallback((
-                                                            _,
-                                                          ) {
-                                                            if (mounted) {
-                                                              _criteria
-                                                                  .last
-                                                                  .editorKey
-                                                                  .currentState
-                                                                  ?.focusName();
-                                                            }
-                                                          });
-                                                    },
-                                                    leading: const Icon(
-                                                      LucideIcons.plus,
-                                                      size: 16,
-                                                    ),
-                                                    child: const Text(
-                                                      'Add criterion',
-                                                    ),
-                                                  ),
-                                                Text(
-                                                  '${_criteria.length} ${_criteria.length == 1 ? 'criterion' : 'criteria'} · ${formatRubricPercentage(_totalCriteriaWeight)}% total weight',
-                                                  style: DefensysTokens.caption
-                                                      .copyWith(
-                                                        color:
-                                                            _textSecondaryColor,
+                                                                    .last
+                                                                    .editorKey
+                                                                    .currentState
+                                                                    ?.focusName();
+                                                              }
+                                                            });
+                                                      },
+                                                      leading: const Icon(
+                                                        LucideIcons.plus,
+                                                        size: 16,
                                                       ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
-                                ),
+                                                      child: const Text(
+                                                        'Add criterion',
+                                                      ),
+                                                    ),
+                                                  Text(
+                                                    '${_criteria.length} ${_criteria.length == 1 ? 'criterion' : 'criteria'} · ${formatRubricPercentage(_totalCriteriaWeight)}% total weight',
+                                                    style: DefensysTokens
+                                                        .caption
+                                                        .copyWith(
+                                                          color:
+                                                              _textSecondaryColor,
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                  ),
+                                ],
                               ],
                             ),
                           ),
@@ -2611,24 +2678,25 @@ class _RubricFullPageEditorState extends ConsumerState<RubricFullPageEditor> {
                     ),
                   ),
                 ),
-                Container(
-                  key: const ValueKey('rubric-editor-actions'),
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: _surfaceColor,
-                    border: Border(top: BorderSide(color: _borderColor)),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: viewport.maxWidth < 600 ? 16 : 24,
-                        vertical: 12,
+                if (showActionBar)
+                  Container(
+                    key: const ValueKey('rubric-editor-actions'),
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: _surfaceColor,
+                      border: Border(top: BorderSide(color: _borderColor)),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: viewport.maxWidth < 600 ? 16 : 24,
+                          vertical: 12,
+                        ),
+                        child: actionBar,
                       ),
-                      child: actionBar,
                     ),
                   ),
-                ),
               ],
             ),
           ),

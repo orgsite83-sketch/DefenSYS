@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../models/documenter_assignment.dart';
 import '../../theme/defensys_tokens.dart';
+import '../defense/defense_minutes_panel.dart';
+import '../repository/stage_next_step.dart';
 
 /// A compact session on phones and a scannable assignment row on desktop.
 class DocumenterAssignmentTile extends StatelessWidget {
@@ -184,7 +186,7 @@ class DocumenterAssignmentTile extends StatelessWidget {
         : assignment.hasComments
         ? Icons.edit_note_rounded
         : Icons.note_add_outlined;
-    return Row(
+    final line = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Container(
@@ -207,6 +209,26 @@ class DocumenterAssignmentTile extends StatelessWidget {
             ),
           ),
         ),
+      ],
+    );
+    // Which signature the minutes are waiting on; hidden for sessions without
+    // minutes and for cancelled or archived ones.
+    if (!assignment.usesMinutes || assignment.locked) return line;
+    return Column(
+      key: ValueKey('documenter-minutes-tracker-${assignment.id}'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        StageStepTracker(
+          dense: true,
+          steps: minutesSigningSteps(
+            assignment.minutesStatus,
+            short: true,
+            yourTurn: !assignment.signed,
+          ),
+        ),
+        const SizedBox(height: 10),
+        line,
       ],
     );
   }

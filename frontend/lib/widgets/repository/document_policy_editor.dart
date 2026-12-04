@@ -227,6 +227,406 @@ class ConceptSettings extends StatelessWidget {
     return DefensysShadcnScope(
       child: Container(
         width: double.infinity,
+        decoration: showWorkflowChoices
+            ? null
+            : BoxDecoration(
+                color: DefensysTokens.backgroundOf(context),
+                border: Border.all(color: borderColor),
+                borderRadius: BorderRadius.circular(DefensysTokens.radiusLg),
+              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (showWorkflowChoices)
+              Padding(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Stage type',
+                      style: TextStyle(
+                        fontFamily: DefensysTokens.fontFamilyInter,
+                        fontSize: 13,
+                        color: DefensysTokens.textPrimaryOf(context),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth < 600
+                            ? constraints.maxWidth
+                            : (constraints.maxWidth - 12) / 2;
+                        return ShadRadioGroup<bool>(
+                          initialValue: value['enabled'] == true,
+                          enabled: enabled,
+                          axis: Axis.horizontal,
+                          spacing: 12,
+                          runSpacing: 12,
+                          onChanged: (selected) {
+                            if (selected != null &&
+                                selected != (value['enabled'] == true)) {
+                              onChanged({
+                                'required_count': 3,
+                                ...value,
+                                'enabled': selected,
+                              });
+                            }
+                          },
+                          items: [
+                            for (final concept in [false, true])
+                              SizedBox(
+                                width: width,
+                                child: InkWell(
+                                  canRequestFocus: false,
+                                  borderRadius: BorderRadius.circular(
+                                    DefensysTokens.radiusMd,
+                                  ),
+                                  onTap: enabled
+                                      ? () => onChanged({
+                                          'required_count': 3,
+                                          ...value,
+                                          'enabled': concept,
+                                        })
+                                      : null,
+                                  child: Container(
+                                    key: ValueKey(
+                                      'stage-workflow-${concept ? 'concept' : 'standard'}',
+                                    ),
+                                    padding: EdgeInsets.all(
+                                      (value['enabled'] == true) == concept
+                                          ? 15
+                                          : 16,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          (value['enabled'] == true) == concept
+                                          ? DefensysTokens.maroonOf(
+                                              context,
+                                            ).withValues(
+                                              alpha:
+                                                  DefensysTokens.isDark(context)
+                                                  ? 0.12
+                                                  : 0.04,
+                                            )
+                                          : DefensysTokens.surfaceOf(context),
+                                      borderRadius: BorderRadius.circular(
+                                        DefensysTokens.radiusMd,
+                                      ),
+                                      border: Border.all(
+                                        color:
+                                            (value['enabled'] == true) ==
+                                                concept
+                                            ? DefensysTokens.maroonTextOf(
+                                                context,
+                                              )
+                                            : borderColor,
+                                        width:
+                                            (value['enabled'] == true) ==
+                                                concept
+                                            ? 2
+                                            : 1,
+                                      ),
+                                    ),
+                                    child: ShadRadio<bool>(
+                                      value: concept,
+                                      color: DefensysTokens.maroon,
+                                      label: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            concept
+                                                ? 'Concept selection'
+                                                : 'Standard defense',
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  color:
+                                                      DefensysTokens.textPrimaryOf(
+                                                        context,
+                                                      ),
+                                                  fontFamily: DefensysTokens
+                                                      .fontFamilyInter,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            concept
+                                                ? 'Teams present concepts; the panel picks one.'
+                                                : "Evaluate the team's existing project.",
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(
+                                                  color: secondaryColor,
+                                                ),
+                                          ),
+                                          if (concept) ...[
+                                            const SizedBox(height: 8),
+                                            ShadBadge.secondary(
+                                              child: Text(
+                                                'Panel-only grading (100%)',
+                                                style: TextStyle(
+                                                  fontFamily: DefensysTokens
+                                                      .fontFamilyInter,
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color:
+                                                      DefensysTokens.textPrimaryOf(
+                                                        context,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ShadCheckbox(
+                        value: value['enabled'] == true,
+                        enabled: enabled,
+                        label: Text(
+                          'Concept selection',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: DefensysTokens.textPrimaryOf(context),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        sublabel: Text(
+                          isPit
+                              ? 'Review proposed or assigned concepts. Grading requires only panel evaluation (100%).'
+                              : 'When enabled, grading requires only the panel (100%). Adviser and peer evaluations are not required.',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: secondaryColor,
+                            fontFamily: DefensysTokens.fontFamilyInter,
+                          ),
+                        ),
+                        onChanged: (v) => onChanged({
+                          'required_count': 3,
+                          ...value,
+                          'enabled': v,
+                        }),
+                      ),
+                    ),
+                    if (value['enabled'] == true) ...[
+                      const SizedBox(width: 8),
+                      ShadBadge.secondary(
+                        child: Text(
+                          isPit ? 'PIT Track' : 'Panel-only grading',
+                          style: const TextStyle(
+                            fontFamily: DefensysTokens.fontFamilyInter,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            if (value['enabled'] == true)
+              _ConceptPolicyFrame(
+                framed: showWorkflowChoices,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final columns = constraints.maxWidth >= 1080
+                            ? 3
+                            : constraints.maxWidth >= 680
+                            ? 2
+                            : 1;
+                        final fieldWidth =
+                            (constraints.maxWidth - (columns - 1) * 16) /
+                            columns;
+                        return Wrap(
+                          spacing: 16,
+                          runSpacing: 18,
+                          children: [
+                            SizedBox(
+                              width: fieldWidth,
+                              child: policyField(
+                                'Concepts required per hearing',
+                                Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    WorkflowChoice(
+                                      value: customCount
+                                          ? 'custom'
+                                          : '$requiredCount',
+                                      enabled: enabled,
+                                      options: {
+                                        '1': '1 concept',
+                                        '2': '2 concepts',
+                                        '3': '3 concepts',
+                                        'custom': customCount
+                                            ? '$requiredCount concepts (custom)'
+                                            : 'Custom count…',
+                                      },
+                                      onChanged: (choice) => onChanged({
+                                        ...value,
+                                        'required_count': choice == 'custom'
+                                            ? (customCount ? requiredCount : 4)
+                                            : int.parse(choice),
+                                      }),
+                                    ),
+                                    if (customCount) ...[
+                                      const SizedBox(height: 8),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: DefensysTokens.surfaceOf(
+                                            context,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            DefensysTokens.radiusMd,
+                                          ),
+                                          border: Border.all(
+                                            color: borderColor,
+                                          ),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                'Custom count · 4–10',
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
+                                                      color: secondaryColor,
+                                                    ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'Fewer concepts',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed:
+                                                  enabled && requiredCount > 4
+                                                  ? () => onChanged({
+                                                      ...value,
+                                                      'required_count':
+                                                          requiredCount - 1,
+                                                    })
+                                                  : null,
+                                              icon: const Icon(
+                                                Icons.remove_rounded,
+                                                size: 18,
+                                              ),
+                                            ),
+                                            SizedBox(
+                                              width: 28,
+                                              child: Text(
+                                                '$requiredCount',
+                                                textAlign: TextAlign.center,
+                                                style: theme
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontFeatures: const [
+                                                        FontFeature.tabularFigures(),
+                                                      ],
+                                                    ),
+                                              ),
+                                            ),
+                                            IconButton(
+                                              tooltip: 'More concepts',
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              onPressed:
+                                                  enabled && requiredCount < 10
+                                                  ? () => onChanged({
+                                                      ...value,
+                                                      'required_count':
+                                                          requiredCount + 1,
+                                                    })
+                                                  : null,
+                                              icon: const Icon(
+                                                Icons.add_rounded,
+                                                size: 18,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                    child: ShadAlert(
+                      icon: const Icon(LucideIcons.info, size: 16),
+                      description: Text(
+                        isPit
+                            ? 'Automatically adds required concept papers. Every team submits the configured count; a supplied project/module fills the first concept. Instructor review and panel approval remain required.'
+                            : 'Automatically adds required concept papers. Every team submits the configured count; a supplied project/module fills the first concept. Existing title review, document review, and endorsement remain required.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: secondaryColor,
+                          height: 1.45,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Concept options sit in their own panel below the stage type cards, or
+/// under a divider inside the PIT card.
+class _ConceptPolicyFrame extends StatelessWidget {
+  const _ConceptPolicyFrame({required this.framed, required this.children});
+  final bool framed;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = DefensysTokens.borderOf(context);
+    if (!framed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Divider(height: 1, color: borderColor),
+          ...children,
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Container(
         decoration: BoxDecoration(
           color: DefensysTokens.backgroundOf(context),
           border: Border.all(color: borderColor),
@@ -234,296 +634,7 @@ class ConceptSettings extends StatelessWidget {
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (showWorkflowChoices)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('How will this stage work?',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontFamily: DefensysTokens.fontFamilyInter,
-                        color: DefensysTokens.textPrimaryOf(context),
-                        fontWeight: FontWeight.w700,
-                      )),
-                    const SizedBox(height: 4),
-                    Text('Choose whether teams present concepts for selection.',
-                      style: theme.textTheme.bodySmall?.copyWith(color: secondaryColor)),
-                    const SizedBox(height: 14),
-                    LayoutBuilder(builder: (context, constraints) {
-                      final width = constraints.maxWidth < 600
-                          ? constraints.maxWidth : (constraints.maxWidth - 12) / 2;
-                      return ShadRadioGroup<bool>(
-                        initialValue: value['enabled'] == true,
-                        enabled: enabled,
-                        axis: Axis.horizontal,
-                        spacing: 12,
-                        runSpacing: 12,
-                        onChanged: (selected) {
-                          if (selected != null && selected != (value['enabled'] == true)) {
-                            onChanged({'required_count': 3, ...value, 'enabled': selected});
-                          }
-                        },
-                        items: [
-                          for (final concept in [true, false])
-                            SizedBox(
-                              width: width,
-                              child: InkWell(
-                                canRequestFocus: false,
-                                borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
-                                onTap: enabled ? () => onChanged({
-                                  'required_count': 3, ...value, 'enabled': concept,
-                                }) : null,
-                                child: Container(
-                                  key: ValueKey('stage-workflow-${concept ? 'concept' : 'standard'}'),
-                                  padding: const EdgeInsets.all(16),
-                                  decoration: BoxDecoration(
-                                    color: DefensysTokens.surfaceOf(context),
-                                    borderRadius: BorderRadius.circular(DefensysTokens.radiusMd),
-                                    border: Border.all(
-                                      color: (value['enabled'] == true) == concept
-                                          ? DefensysTokens.maroonTextOf(context) : borderColor,
-                                      width: 2,
-                                    ),
-                                  ),
-                                  child: ShadRadio<bool>(
-                                    value: concept,
-                                    color: DefensysTokens.maroon,
-                                    label: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Wrap(spacing: 8, runSpacing: 4, children: [
-                                          Text(concept ? 'Concept selection' : 'Standard defense',
-                                            style: theme.textTheme.bodyMedium?.copyWith(
-                                              color: DefensysTokens.textPrimaryOf(context),
-                                              fontFamily: DefensysTokens.fontFamilyInter,
-                                              fontWeight: FontWeight.w700,
-                                            )),
-                                          if ((value['enabled'] == true) == concept)
-                                            Text('Selected', style: theme.textTheme.bodySmall?.copyWith(
-                                              color: DefensysTokens.maroonTextOf(context),
-                                              fontWeight: FontWeight.w600,
-                                            )),
-                                        ]),
-                                        const SizedBox(height: 6),
-                                        Text(concept
-                                            ? 'Teams present concepts for panel selection.'
-                                            : "Evaluate the team's existing project.",
-                                          style: theme.textTheme.bodySmall?.copyWith(color: secondaryColor)),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      );
-                    }),
-                    if (value['enabled'] == true) ...[
-                      const SizedBox(height: 14),
-                      Text('Panel evaluation: 100%', style: theme.textTheme.bodyMedium?.copyWith(
-                        color: DefensysTokens.textPrimaryOf(context), fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      Text('Adviser and peer evaluations are not required.',
-                        style: theme.textTheme.bodySmall?.copyWith(color: secondaryColor)),
-                    ],
-                  ],
-                ),
-              )
-            else
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: ShadCheckbox(
-                      value: value['enabled'] == true,
-                      enabled: enabled,
-                      label: Text(
-                        'Concept selection',
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          color: DefensysTokens.textPrimaryOf(context),
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      sublabel: Text(
-                        isPit
-                            ? 'Review proposed or assigned concepts. Grading requires only panel evaluation (100%).'
-                            : 'When enabled, grading requires only the panel (100%). Adviser and peer evaluations are not required.',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: secondaryColor,
-                          fontFamily: DefensysTokens.fontFamilyInter,
-                        ),
-                      ),
-                      onChanged: (v) => onChanged({
-                        'required_count': 3,
-                        ...value,
-                        'enabled': v,
-                      }),
-                    ),
-                  ),
-                  if (value['enabled'] == true) ...[
-                    const SizedBox(width: 8),
-                    ShadBadge.secondary(
-                      child: Text(
-                        isPit ? 'PIT Track' : 'Panel-only grading',
-                        style: const TextStyle(
-                          fontFamily: DefensysTokens.fontFamilyInter,
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (value['enabled'] == true) ...[
-              Divider(height: 1, color: borderColor),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final columns = constraints.maxWidth >= 1080
-                        ? 3
-                        : constraints.maxWidth >= 680
-                        ? 2
-                        : 1;
-                    final fieldWidth =
-                        (constraints.maxWidth - (columns - 1) * 16) / columns;
-                    return Wrap(
-                      spacing: 16,
-                      runSpacing: 18,
-                      children: [
-                        SizedBox(
-                          width: fieldWidth,
-                          child: policyField(
-                            'Concepts required per hearing',
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                WorkflowChoice(
-                                  value: customCount
-                                      ? 'custom'
-                                      : '$requiredCount',
-                                  enabled: enabled,
-                                  options: {
-                                    '1': '1 concept',
-                                    '2': '2 concepts',
-                                    '3': '3 concepts',
-                                    'custom': customCount
-                                        ? '$requiredCount concepts (custom)'
-                                        : 'Custom count…',
-                                  },
-                                  onChanged: (choice) => onChanged({
-                                    ...value,
-                                    'required_count': choice == 'custom'
-                                        ? (customCount ? requiredCount : 4)
-                                        : int.parse(choice),
-                                  }),
-                                ),
-                                if (customCount) ...[
-                                  const SizedBox(height: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: DefensysTokens.surfaceOf(context),
-                                      borderRadius: BorderRadius.circular(
-                                        DefensysTokens.radiusMd,
-                                      ),
-                                      border: Border.all(color: borderColor),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            'Custom count · 4–10',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: secondaryColor,
-                                                ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'Fewer concepts',
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed:
-                                              enabled && requiredCount > 4
-                                              ? () => onChanged({
-                                                  ...value,
-                                                  'required_count':
-                                                      requiredCount - 1,
-                                                })
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.remove_rounded,
-                                            size: 18,
-                                          ),
-                                        ),
-                                        SizedBox(
-                                          width: 28,
-                                          child: Text(
-                                            '$requiredCount',
-                                            textAlign: TextAlign.center,
-                                            style: theme.textTheme.bodyMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w600,
-                                                  fontFeatures: const [
-                                                    FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          tooltip: 'More concepts',
-                                          visualDensity: VisualDensity.compact,
-                                          onPressed:
-                                              enabled && requiredCount < 10
-                                              ? () => onChanged({
-                                                  ...value,
-                                                  'required_count':
-                                                      requiredCount + 1,
-                                                })
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.add_rounded,
-                                            size: 18,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                child: ShadAlert(
-                  icon: const Icon(LucideIcons.info, size: 16),
-                  description: Text(
-                    isPit
-                        ? 'Automatically adds required concept papers. Every team submits the configured count; a supplied project/module fills the first concept. Instructor review and panel approval remain required.'
-                        : 'Automatically adds required concept papers. Every team submits the configured count; a supplied project/module fills the first concept. Existing title review, document review, and endorsement remain required.',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: secondaryColor,
-                      height: 1.45,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ],
+          children: children,
         ),
       ),
     );

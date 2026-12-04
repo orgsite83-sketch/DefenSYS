@@ -514,9 +514,11 @@ class _BookDetailsSheetState extends ConsumerState<_BookDetailsSheet> {
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            entry.isDocument
+                            !entry.isDocument
+                                ? 'Description'
+                                : entry.overviewLabel.isNotEmpty
                                 ? entry.overviewLabel
-                                : 'Description',
+                                : 'Document',
                             style: const TextStyle(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w800,

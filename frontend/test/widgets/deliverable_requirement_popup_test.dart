@@ -171,6 +171,12 @@ Future<void> _pump(
   );
 }
 
+/// Text inside the open requirement popup (the page behind may repeat it).
+Finder _inPopup(String text) => find.descendant(
+  of: find.byType(DeliverableRequirementDialog),
+  matching: find.text(text),
+);
+
 Future<void> _open(WidgetTester tester, String id) async {
   final card = find.byKey(ValueKey('student-requirement-$id'));
   await tester.ensureVisible(card);
@@ -334,7 +340,7 @@ void main() {
     final notifier = _Deliverables();
     await _pump(tester, notifier);
     await _open(tester, 'FORM');
-    expect(find.text('Upload Adviser Acceptance Form'), findsOneWidget);
+    expect(_inPopup('Upload Adviser Acceptance Form'), findsOneWidget);
     notifier.rows[0] = {
       ...notifier.rows[0],
       'uploaded': true,
@@ -348,7 +354,7 @@ void main() {
     notifier.refresh();
     await tester.pumpAndSettle();
     expect(find.text('Signed_acceptance.pdf'), findsOneWidget);
-    expect(find.text('Upload Adviser Acceptance Form'), findsNothing);
+    expect(_inPopup('Upload Adviser Acceptance Form'), findsNothing);
     await tester.tap(find.text('Done'));
     await tester.pumpAndSettle();
     expect(
@@ -406,7 +412,7 @@ void main() {
       expect(picker.type, FileType.any);
       expect(picker.extensions, isNull);
       expect(find.text('Submit Deliverable'), findsNothing);
-      expect(find.text('Upload Adviser Acceptance Form'), findsOneWidget);
+      expect(_inPopup('Upload Adviser Acceptance Form'), findsOneWidget);
       expect(find.text('Done'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

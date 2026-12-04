@@ -119,7 +119,9 @@ def filter_board_queryset(request, queryset):
         schedule_id = serializers.IntegerField(min_value=1).run_validation(request.query_params['schedule_id'])
         queryset = queryset.filter(pk=schedule_id)
     if workspace == 'adviser':
-        queryset = queryset.filter(scope='capstone', team__adviser=request.user, semester__is_active=True)
+        # A continuing team's completed defenses stay part of its record after
+        # the term rolls over; consumers narrow to the team or stage they show.
+        queryset = queryset.filter(scope='capstone', team__adviser=request.user)
     elif workspace == 'instructor':
         from student_teams.models import StudentTeam
         assigned = StudentTeam.objects.filter(section_instructor_section_filters(request.user))

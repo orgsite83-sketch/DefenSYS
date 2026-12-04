@@ -31,7 +31,8 @@ from .manuscript_sections import manuscript_sections, SECTION_VERSION
 logger = logging.getLogger(__name__)
 MIN_SCORE = 60.0
 MIN_MARGIN = 12.0
-FEATURE_VERSION = f'{SECTION_VERSION}-focus-1'
+# focus-2 (2026-12-04): general Information Systems evidence terms; stored predictions recompute.
+FEATURE_VERSION = f'{SECTION_VERSION}-focus-2'
 GENERIC_WORDS = {'project', 'system', 'application', 'software', 'development',
                  'implementation', 'design', 'testing', 'documentation',
                  'requirements', 'proposed', 'prototype', 'provide', 'using'}
@@ -58,8 +59,24 @@ def input_hash(text):
     return hashlib.sha256((text or '').encode('utf-8')).hexdigest()
 
 
-def matches(text, term):
+def matches(text, term, folded=None):
+    """Whole-phrase match. Hot loops pass `folded` (text.casefold(), computed
+    once per passage) so absent terms are rejected by a substring check
+    instead of a full regex scan; the regex still decides every match."""
+    if folded is not None and not _may_match(folded, term):
+        return False
     return bool(_term_pattern(term).search(text))
+
+
+@lru_cache(maxsize=1024)
+def _term_parts(term):
+    return tuple(part.casefold() for part in re.split(r'[\s\-‐-―]+', term) if part)
+
+
+def _may_match(folded, term):
+    # Necessary condition for _term_pattern: each word of the phrase occurs
+    # case-insensitively somewhere in the text. Never a sufficient one.
+    return all(part in folded for part in _term_parts(term))
 
 
 @lru_cache(maxsize=512)
@@ -98,11 +115,12 @@ def _signals(chunks, taxonomy):
         else:
             passages.append(dict(chunk))
     ranked_chunks = sorted(passages, key=lambda c: -c['weight'])
+    folded = [c['text'].casefold() for c in ranked_chunks]
     for label, terms in taxonomy.items():
         evidence = []
         for term in terms:
-            hit = next((c for c in ranked_chunks
-                        if matches(c['text'], term)), None)
+            hit = next((c for c, f in zip(ranked_chunks, folded)
+                        if matches(c['text'], term, f)), None)
             if hit:
                 # Return a passage around the match, rather than the start of a
                 # long section that might not contain the supporting phrase.

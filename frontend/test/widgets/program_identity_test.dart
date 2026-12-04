@@ -1,7 +1,6 @@
 import 'package:defensys/screens/app/student/team_tab.dart';
 import 'package:defensys/screens/web/admin/curriculum_analytics/widgets/curriculum_cohort_progression_card.dart';
 import 'package:defensys/theme/app_theme.dart';
-import 'package:defensys/theme/defensys_tokens.dart';
 import 'package:defensys/theme/program_colors.dart';
 import 'package:defensys/widgets/program_badge.dart';
 import 'package:flutter/material.dart';
@@ -64,10 +63,7 @@ void main() {
               colors.text,
             );
             expect(label.data, capstone ? 'Capstone Project' : '1st Year PIT');
-            expect(
-              tester.widget<Text>(find.text('Reviews Pending')).style?.color,
-              DefensysTokens.dangerText,
-            );
+            expect(find.text('No teammates listed yet.'), findsOneWidget);
             expect(find.text('Team FreshStartEvents'), findsOneWidget);
             expect(tester.takeException(), isNull);
             await capturePreview(

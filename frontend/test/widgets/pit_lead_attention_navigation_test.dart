@@ -234,6 +234,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      // Sidebar badges count open attention items per section.
+      expect(find.byTooltip('2 tasks need attention'), findsOneWidget);
+      expect(find.byTooltip('1 task needs attention'), findsOneWidget);
       await tester.ensureVisible(find.text('Form teams'));
       await tester.tap(find.text('Form teams'));
       await tester.pumpAndSettle();

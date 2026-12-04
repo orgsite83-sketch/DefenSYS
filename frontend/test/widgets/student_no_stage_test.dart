@@ -61,7 +61,7 @@ void main() {
 
     expect(find.text('Awaiting stage setup'), findsOneWidget);
     expect(find.text('Concept Proposal'), findsNothing);
-    expect(find.text('View Details'), findsNothing);
+    expect(find.text('View schedule & panel'), findsNothing);
     expect(find.textContaining('Awaiting schedule assignment'), findsNothing);
   });
 

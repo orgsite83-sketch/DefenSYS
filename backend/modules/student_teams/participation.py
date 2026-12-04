@@ -215,6 +215,26 @@ def student_history(student_id):
 
 def member_participation(team, student_id):
     row = Participation.objects.filter(student_id=student_id, placements__team=team).order_by('-number').first()
+    return _participation_payload(row)
+
+
+def member_participations(team_ids):
+    """member_participation for every placed student of many teams, in one query.
+
+    Returns {'team_ids': covered team ids, 'rows': {(team_id, student_id): payload}};
+    a covered pair absent from rows has no placement.
+    """
+    from django.db.models import F
+    team_ids = set(team_ids)
+    latest = {}
+    rows = Participation.objects.filter(placements__team_id__in=team_ids).annotate(
+        placement_team_id=F('placements__team_id')).order_by('-number') if team_ids else []
+    for row in rows:
+        latest.setdefault((row.placement_team_id, row.student_id), row)
+    return {'team_ids': team_ids, 'rows': {key: _participation_payload(row) for key, row in latest.items()}}
+
+
+def _participation_payload(row):
     return {'number': row.number if row and row.history_complete else None, 'state': row.state if row else 'needs_review',
             'origin': row.origin if row else None,
             'intake_semester_id': row.intake_semester_id if row else None}

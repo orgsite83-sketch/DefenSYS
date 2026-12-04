@@ -175,8 +175,8 @@ void main() {
           }
 
           Future<void> showRequirements() async {
-            await tester.ensureVisible(find.text('3. Deliverables'));
-            await tester.tap(find.text('3. Deliverables'));
+            await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-2')));
+            await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
             await tester.pumpAndSettle();
           }
 
@@ -201,8 +201,8 @@ void main() {
           );
 
           // Disabling removes automatic requirements; re-enabling adds one pair.
-          await tester.ensureVisible(find.text('1. Stage Details'));
-          await tester.tap(find.text('1. Stage Details'));
+          await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-0')));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
           await tester.pumpAndSettle();
           await selectWorkflow(concepts: false);
           await showRequirements();
@@ -210,13 +210,13 @@ void main() {
           expect(find.text('Post-defense: 0'), findsOneWidget);
           expect(find.text('Concept Papers'), findsNothing);
           expect(find.text('Approved Concept Paper'), findsNothing);
-          await tester.ensureVisible(find.text('1. Stage Details'));
-          await tester.tap(find.text('1. Stage Details'));
+          await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-0')));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
           await tester.pumpAndSettle();
           await selectWorkflow(concepts: true);
 
           if (!editing) {
-            await tester.tap(find.text('2. Grading & Rubrics'));
+            await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
             await tester.pumpAndSettle();
             await tester.ensureVisible(
               find.byKey(const ValueKey('minimum-qualifying-score')),

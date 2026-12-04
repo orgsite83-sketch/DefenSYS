@@ -11,6 +11,7 @@ import '../../../services/app/data_refresh_provider.dart';
 import '../../../services/defense/team_defense_provider.dart';
 import '../../../models/team_defense_record.dart';
 import '../../../widgets/defense/team_defense_records.dart';
+import '../../../widgets/defense/system_defense_records.dart';
 import '../../../theme/defensys_tokens.dart';
 import 'peer_eval_tab.dart';
 import 'student_deliverables_tab.dart';
@@ -407,581 +408,718 @@ class _StudentEventsTabState extends ConsumerState<StudentEventsTab>
       body: RefreshIndicator(
         color: DefensysTokens.maroonOf(context),
         onRefresh: _refreshAll,
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. CAPSTONE DEFENSE STAGES (HORIZONTAL PROGRESS STEPPER AT THE TOP)
-              if (delivState.isLoading && stageOptions.isEmpty)
-                Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Center(
-                    child: CircularProgressIndicator(
-                      color: DefensysTokens.maroonOf(context),
-                    ),
-                  ),
-                )
-              else if (stageOptions.isNotEmpty) ...[
-                // Outstanding Post-Defense Action Required Banner
-                Builder(
-                  builder: (context) {
-                    final stageWithPending =
-                        StudentTaskBadgeHelper.firstStageWithPendingPostDeliverables(
-                          stagesList,
-                        );
-                    if (stageWithPending == null) {
-                      return const SizedBox.shrink();
-                    }
-                    return _buildPendingPostActionBanner(
-                      pendingStageInfo: stageWithPending,
-                      selectedStageName: selectedStage,
-                      onStageSelected: (stage) {
-                        setState(() {
-                          _selectedStageForView = stage;
-                          _calculateRemainingTime();
-                        });
-                        ref
-                            .read(capstoneDeliverablesProvider.notifier)
-                            .fetchDeliverables(
-                              scope: isCapstone ? 'capstone' : 'pit',
-                              yearLevel: isCapstone ? null : _studentYearLevel,
-                              selectedStage: stage,
-                            );
-                      },
-                    );
-                  },
-                ),
-                if (isCapstone)
-                  _buildCapstoneStagesStepper(
-                    stageOptions: stageOptions,
-                    activeStageName: activeStageName,
-                    selectedStageName: selectedStage,
-                    stagesList: stagesList,
-                    grades: grades,
-                    isCapstone: isCapstone,
-                    onStageSelected: (stage) {
-                      setState(() {
-                        _selectedStageForView = stage;
-                        _calculateRemainingTime();
-                      });
-                      ref
-                          .read(capstoneDeliverablesProvider.notifier)
-                          .fetchDeliverables(
-                            scope: 'capstone',
-                            selectedStage: stage,
-                          );
-                    },
-                  )
-                else
-                  _buildPitEventHeader(
-                    selectedStageName: selectedStage,
-                    stageOptions: stageOptions,
-                    scheduleData: studentStageRecord(
-                      stage: selectedStage,
-                      stages: stagesList,
-                      field: 'schedule',
-                      fallback: scheduleData,
-                    ),
-                    team: team,
-                    grades: grades,
-                    onStageSelected: (stage) {
-                      setState(() {
-                        _selectedStageForView = stage;
-                        _calculateRemainingTime();
-                      });
-                      ref
-                          .read(capstoneDeliverablesProvider.notifier)
-                          .fetchDeliverables(
-                            scope: 'pit',
-                            yearLevel: _studentYearLevel,
-                            selectedStage: stage,
-                          );
-                    },
-                  ),
-                const SizedBox(height: 12),
-                if (!isCapstone && eventEntries.length > 1)
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final entry in eventEntries)
-                        ChoiceChip(
-                          label: Text('${entry['team']['name']}'),
-                          selected: entry['team_id'] == team?['id'],
-                          onSelected: (_) => ref
-                              .read(studentTeamSelectionProvider.notifier)
-                              .select(entry['team_id'] as int),
-                        ),
-                    ],
-                  ),
-
-                // Contextual Notice Banner (Archive for past stages, Upcoming info for future stages - Capstone only)
-                if (isCapstone &&
-                    !isSelectedStageActive &&
-                    activeStageName.isNotEmpty) ...[
-                  Builder(
-                    builder: (context) {
-                      final isPastStage =
-                          selectedStageIndex != -1 &&
-                          activeStageIndex != -1 &&
-                          selectedStageIndex < activeStageIndex;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 12),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isPastStage
-                              ? const Color(0xFFFFFBEB)
-                              : DefensysTokens.surfaceHigherOf(context),
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: isPastStage
-                                ? const Color(0xFFFDE68A)
-                                : DefensysTokens.borderOf(context),
+        child: LayoutBuilder(
+          builder: (context, viewport) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            // Gutters follow the available width; wide screens get a centred
+            // reading column instead of edge-to-edge cards.
+            padding: EdgeInsets.symmetric(
+              horizontal: viewport.maxWidth < 360
+                  ? 12
+                  : viewport.maxWidth >= 600
+                  ? 24
+                  : 16,
+              vertical: viewport.maxWidth >= 600 ? 24 : 16,
+            ),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 1. CAPSTONE DEFENSE STAGES (HORIZONTAL PROGRESS STEPPER AT THE TOP)
+                    if (delivState.isLoading && stageOptions.isEmpty)
+                      Padding(
+                        padding: EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: DefensysTokens.maroonOf(context),
                           ),
                         ),
-                        child: Row(
+                      )
+                    else if (stageOptions.isNotEmpty) ...[
+                      // Outstanding Post-Defense Action Required Banner
+                      Builder(
+                        builder: (context) {
+                          final stageWithPending =
+                              StudentTaskBadgeHelper.firstStageWithPendingPostDeliverables(
+                                stagesList,
+                              );
+                          if (stageWithPending == null) {
+                            return const SizedBox.shrink();
+                          }
+                          return _buildPendingPostActionBanner(
+                            pendingStageInfo: stageWithPending,
+                            selectedStageName: selectedStage,
+                            onStageSelected: (stage) {
+                              setState(() {
+                                _selectedStageForView = stage;
+                                _calculateRemainingTime();
+                              });
+                              ref
+                                  .read(capstoneDeliverablesProvider.notifier)
+                                  .fetchDeliverables(
+                                    scope: isCapstone ? 'capstone' : 'pit',
+                                    yearLevel: isCapstone
+                                        ? null
+                                        : _studentYearLevel,
+                                    selectedStage: stage,
+                                  );
+                            },
+                          );
+                        },
+                      ),
+                      if (isCapstone)
+                        _buildCapstoneStagesStepper(
+                          stageOptions: stageOptions,
+                          activeStageName: activeStageName,
+                          selectedStageName: selectedStage,
+                          stagesList: stagesList,
+                          grades: grades,
+                          isCapstone: isCapstone,
+                          onStageSelected: (stage) {
+                            setState(() {
+                              _selectedStageForView = stage;
+                              _calculateRemainingTime();
+                            });
+                            ref
+                                .read(capstoneDeliverablesProvider.notifier)
+                                .fetchDeliverables(
+                                  scope: 'capstone',
+                                  selectedStage: stage,
+                                );
+                          },
+                        )
+                      else
+                        _buildPitEventHeader(
+                          selectedStageName: selectedStage,
+                          stageOptions: stageOptions,
+                          scheduleData: studentStageRecord(
+                            stage: selectedStage,
+                            stages: stagesList,
+                            field: 'schedule',
+                            fallback: scheduleData,
+                          ),
+                          team: team,
+                          grades: grades,
+                          onStageSelected: (stage) {
+                            setState(() {
+                              _selectedStageForView = stage;
+                              _calculateRemainingTime();
+                            });
+                            ref
+                                .read(capstoneDeliverablesProvider.notifier)
+                                .fetchDeliverables(
+                                  scope: 'pit',
+                                  yearLevel: _studentYearLevel,
+                                  selectedStage: stage,
+                                );
+                          },
+                        ),
+                      const SizedBox(height: 12),
+                      if (!isCapstone && eventEntries.length > 1)
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
                           children: [
-                            Icon(
-                              isPastStage
-                                  ? Icons.history_rounded
-                                  : Icons.lock_clock_rounded,
-                              size: 16,
-                              color: isPastStage
-                                  ? const Color(0xFFB45309)
-                                  : DefensysTokens.textSecondaryOf(context),
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                isPastStage
-                                    ? (StudentTaskBadgeHelper.hasPendingPostDeliverables(
-                                            stagesList.firstWhere(
-                                              (s) =>
-                                                  s['stage_label']
-                                                      ?.toString()
-                                                      .trim()
-                                                      .toLowerCase() ==
-                                                  selectedStage
-                                                      .trim()
-                                                      .toLowerCase(),
-                                              orElse: () => <String, dynamic>{},
-                                            ),
-                                          )
-                                          ? 'Viewing "$selectedStage": Post-defense deliverables are pending upload below'
-                                          : 'Viewing past milestone archive for "$selectedStage"')
-                                    : 'Upcoming Stage: "$selectedStage" (Deliverables open after $activeStageName)',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w500,
-                                  color: isPastStage
-                                      ? const Color(0xFF92400E)
-                                      : DefensysTokens.textPrimaryOf(context),
-                                ),
-                                overflow: TextOverflow.ellipsis,
+                            for (final entry in eventEntries)
+                              ChoiceChip(
+                                label: Text('${entry['team']['name']}'),
+                                selected: entry['team_id'] == team?['id'],
+                                onSelected: (_) => ref
+                                    .read(studentTeamSelectionProvider.notifier)
+                                    .select(entry['team_id'] as int),
                               ),
-                            ),
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () {
-                                setState(() {
-                                  _selectedStageForView = activeStageName;
-                                  _calculateRemainingTime();
-                                });
-                                ref
-                                    .read(capstoneDeliverablesProvider.notifier)
-                                    .fetchDeliverables(
-                                      scope: isCapstone ? 'capstone' : 'pit',
-                                      yearLevel: isCapstone
-                                          ? null
-                                          : _studentYearLevel,
-                                      selectedStage: activeStageName,
-                                    );
-                              },
-                              borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3.5,
-                                ),
-                                decoration: BoxDecoration(
+                          ],
+                        ),
+
+                      // Contextual Notice Banner (Archive for past stages, Upcoming info for future stages - Capstone only)
+                      if (isCapstone &&
+                          !isSelectedStageActive &&
+                          activeStageName.isNotEmpty) ...[
+                        Builder(
+                          builder: (context) {
+                            final isPastStage =
+                                selectedStageIndex != -1 &&
+                                activeStageIndex != -1 &&
+                                selectedStageIndex < activeStageIndex;
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 12),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isPastStage
+                                    ? const Color(0xFFFFFBEB)
+                                    : DefensysTokens.surfaceHigherOf(context),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
                                   color: isPastStage
-                                      ? const Color(0xFFFEF3C7)
-                                      : DefensysTokens.surfaceOf(context),
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: isPastStage
-                                        ? const Color(
-                                            0xFFF59E0B,
-                                          ).withValues(alpha: 0.4)
-                                        : const Color(
-                                            0xFF94A3B8,
-                                          ).withValues(alpha: 0.4),
-                                  ),
+                                      ? const Color(0xFFFDE68A)
+                                      : DefensysTokens.borderOf(context),
                                 ),
-                                child: Text(
-                                  'Current ($activeStageName) →',
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.bold,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    isPastStage
+                                        ? Icons.history_rounded
+                                        : Icons.lock_clock_rounded,
+                                    size: 16,
                                     color: isPastStage
                                         ? const Color(0xFFB45309)
-                                        : DefensysTokens.maroonTextOf(context),
+                                        : DefensysTokens.textSecondaryOf(
+                                            context,
+                                          ),
                                   ),
-                                ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      isPastStage
+                                          ? (StudentTaskBadgeHelper.hasPendingPostDeliverables(
+                                                  stagesList.firstWhere(
+                                                    (s) =>
+                                                        s['stage_label']
+                                                            ?.toString()
+                                                            .trim()
+                                                            .toLowerCase() ==
+                                                        selectedStage
+                                                            .trim()
+                                                            .toLowerCase(),
+                                                    orElse: () =>
+                                                        <String, dynamic>{},
+                                                  ),
+                                                )
+                                                ? 'Viewing "$selectedStage": Post-defense deliverables are pending upload below'
+                                                : 'Viewing past milestone archive for "$selectedStage"')
+                                          : 'Upcoming Stage: "$selectedStage" (Deliverables open after $activeStageName)',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w500,
+                                        color: isPastStage
+                                            ? const Color(0xFF92400E)
+                                            : DefensysTokens.textPrimaryOf(
+                                                context,
+                                              ),
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: () {
+                                      setState(() {
+                                        _selectedStageForView = activeStageName;
+                                        _calculateRemainingTime();
+                                      });
+                                      ref
+                                          .read(
+                                            capstoneDeliverablesProvider
+                                                .notifier,
+                                          )
+                                          .fetchDeliverables(
+                                            scope: isCapstone
+                                                ? 'capstone'
+                                                : 'pit',
+                                            yearLevel: isCapstone
+                                                ? null
+                                                : _studentYearLevel,
+                                            selectedStage: activeStageName,
+                                          );
+                                    },
+                                    borderRadius: BorderRadius.circular(6),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: isPastStage
+                                            ? const Color(0xFFFEF3C7)
+                                            : DefensysTokens.surfaceOf(context),
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: isPastStage
+                                              ? const Color(
+                                                  0xFFF59E0B,
+                                                ).withValues(alpha: 0.4)
+                                              : const Color(
+                                                  0xFF94A3B8,
+                                                ).withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Current ($activeStageName) →',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: isPastStage
+                                              ? const Color(0xFFB45309)
+                                              : DefensysTokens.maroonTextOf(
+                                                  context,
+                                                ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ],
+
+                    if (!delivState.isLoading && stageOptions.isEmpty)
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: DefensysTokens.surfaceOf(context),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: DefensysTokens.borderOf(context),
+                          ),
+                        ),
+                        child: Column(
+                          children: [
+                            const Icon(
+                              Icons.account_tree_outlined,
+                              size: 28,
+                              color: DefensysTokens.steelGrey,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              isCapstone
+                                  ? 'Awaiting stage setup'
+                                  : 'No PIT events configured yet',
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              isCapstone
+                                  ? 'Your defense timeline will appear after an administrator adds a stage.'
+                                  : 'Your PIT events will appear after an administrator configures them.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: DefensysTokens.textSecondaryOf(context),
                               ),
                             ),
                           ],
                         ),
-                      );
-                    },
-                  ),
-                ],
-              ],
-
-              if (!delivState.isLoading && stageOptions.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: DefensysTokens.surfaceOf(context),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: DefensysTokens.borderOf(context)),
-                  ),
-                  child: Column(
-                    children: [
-                      const Icon(
-                        Icons.account_tree_outlined,
-                        size: 28,
-                        color: DefensysTokens.steelGrey,
                       ),
-                      const SizedBox(height: 12),
-                      Text(
-                        isCapstone
-                            ? 'Awaiting stage setup'
-                            : 'No PIT events configured yet',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        isCapstone
-                            ? 'Your defense timeline will appear after an administrator adds a stage.'
-                            : 'Your PIT events will appear after an administrator configures them.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: DefensysTokens.textSecondaryOf(context),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
 
-              // 2. SUB-TABS: SCHEDULE, DELIVERABLES, PEER EVAL (DRIVEN DYNAMICALLY BY SELECTED STAGE)
-              Builder(
-                builder: (context) {
-                  if (stageOptions.isEmpty) return const SizedBox.shrink();
-                  final hasPendingDeliverables =
-                      delivState.hasPendingDeliverables;
-                  final hasPendingPeer =
-                      StudentTaskBadgeHelper.hasPendingPeerEval(
-                        {...?widget.studentData, 'stages': stagesList},
-                        stageLabel: selectedStage,
-                        teamId: team?['id']?.toString(),
-                      );
-
-                  return Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: DefensysTokens.surfaceHigherOf(context),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: TabBar(
-                      controller: _subTabController,
-                      onTap: (index) {
-                        if (_activeSubIndex != index) {
-                          setState(() {
-                            _activeSubIndex = index;
-                          });
+                    // 2. SUB-TABS: SCHEDULE, DELIVERABLES, PEER EVAL (DRIVEN DYNAMICALLY BY SELECTED STAGE)
+                    Builder(
+                      builder: (context) {
+                        if (stageOptions.isEmpty) {
+                          return const SizedBox.shrink();
                         }
-                      },
-                      isScrollable: false,
-                      indicatorSize: TabBarIndicatorSize.tab,
-                      labelPadding: EdgeInsets.zero,
-                      indicator: BoxDecoration(
-                        color: DefensysTokens.maroonOf(context),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      labelColor: Colors.white,
-                      unselectedLabelColor: DefensysTokens.textSecondaryOf(
-                        context,
-                      ),
-                      labelStyle: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 11.5,
-                      ),
-                      unselectedLabelStyle: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 11.5,
-                      ),
-                      padding: const EdgeInsets.all(3),
-                      dividerColor: Colors.transparent,
-                      tabs: [
-                        Tab(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(Icons.calendar_today_rounded, size: 13),
-                                SizedBox(width: 4),
-                                Text(isCapstone ? 'Defense' : 'Schedule'),
-                              ],
-                            ),
+                        final hasPendingDeliverables =
+                            delivState.hasPendingDeliverables;
+                        final hasPendingPeer =
+                            StudentTaskBadgeHelper.hasPendingPeerEval(
+                              {...?widget.studentData, 'stages': stagesList},
+                              stageLabel: selectedStage,
+                              teamId: team?['id']?.toString(),
+                            );
+
+                        return Container(
+                          width: double.infinity,
+                          decoration: BoxDecoration(
+                            color: DefensysTokens.surfaceHigherOf(context),
+                            borderRadius: BorderRadius.circular(12),
                           ),
-                        ),
-                        Tab(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(Icons.folder_outlined, size: 13),
-                                const SizedBox(width: 4),
-                                const Text('Deliverables'),
-                                if (hasPendingDeliverables) ...[
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: Colors.redAccent,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 1,
-                                      ),
-                                    ),
+                          child: TabBar(
+                            controller: _subTabController,
+                            onTap: (index) {
+                              if (_activeSubIndex != index) {
+                                setState(() {
+                                  _activeSubIndex = index;
+                                });
+                              }
+                            },
+                            isScrollable: false,
+                            indicatorSize: TabBarIndicatorSize.tab,
+                            labelPadding: EdgeInsets.zero,
+                            // Raised segment on a neutral track; maroon stays on the label.
+                            indicator: BoxDecoration(
+                              color: DefensysTokens.surfaceOf(context),
+                              borderRadius: BorderRadius.circular(9),
+                              border: Border.all(
+                                color: DefensysTokens.borderOf(context),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: DefensysTokens.isDark(context)
+                                        ? 0.3
+                                        : 0.06,
                                   ),
-                                ],
-                              ],
-                            ),
-                          ),
-                        ),
-                        Tab(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(
-                                  Icons.star_outline_rounded,
-                                  size: 13,
+                                  blurRadius: 3,
+                                  offset: const Offset(0, 1),
                                 ),
-                                const SizedBox(width: 4),
-                                const Text('Peer Eval'),
-                                if (hasPendingPeer) ...[
-                                  const SizedBox(width: 4),
-                                  Container(
-                                    key: const ValueKey(
-                                      'peer-evaluation-pending-indicator',
-                                    ),
-                                    width: 6,
-                                    height: 6,
-                                    decoration: BoxDecoration(
-                                      color: Colors.redAccent,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Colors.white,
-                                        width: 1,
-                                      ),
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
+                            labelColor: DefensysTokens.maroonTextOf(context),
+                            unselectedLabelColor:
+                                DefensysTokens.textSecondaryOf(context),
+                            labelStyle: const TextStyle(
+                              fontFamily: DefensysTokens.fontFamilyInter,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 13,
+                            ),
+                            unselectedLabelStyle: const TextStyle(
+                              fontFamily: DefensysTokens.fontFamilyInter,
+                              fontWeight: FontWeight.w500,
+                              fontSize: 13,
+                            ),
+                            overlayColor: WidgetStateProperty.all(
+                              Colors.transparent,
+                            ),
+                            splashBorderRadius: BorderRadius.circular(9),
+                            padding: const EdgeInsets.all(4),
+                            dividerColor: Colors.transparent,
+                            tabs: [
+                              Tab(
+                                height: 40,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        Icons.calendar_today_rounded,
+                                        size: 15,
+                                      ),
+                                      SizedBox(width: 6),
+                                      Text(isCapstone ? 'Defense' : 'Schedule'),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Tab(
+                                height: 40,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.folder_outlined,
+                                        size: 15,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Text('Deliverables'),
+                                      if (hasPendingDeliverables) ...[
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            color: Colors.redAccent,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.white,
+                                              width: 1,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Tab(
+                                height: 40,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      const Icon(
+                                        Icons.star_outline_rounded,
+                                        size: 16,
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Text('Peer Eval'),
+                                      if (hasPendingPeer) ...[
+                                        const SizedBox(width: 4),
+                                        Container(
+                                          key: const ValueKey(
+                                            'peer-evaluation-pending-indicator',
+                                          ),
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            color: Colors.redAccent,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: Colors.white,
+                                              width: 1,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ],
+                        );
+                      },
                     ),
-                  );
-                },
-              ),
 
-              if (stageOptions.isNotEmpty) const SizedBox(height: 16),
+                    if (stageOptions.isNotEmpty) const SizedBox(height: 16),
 
-              // 3. ACTIVE SUB-TAB VIEW (STAGE STATUS / DELIVERABLES / PEER EVAL)
-              Builder(
-                builder: (context) {
-                  if (stageOptions.isEmpty) return const SizedBox.shrink();
-                  switch (_activeSubIndex) {
-                    case 0:
-                      if (isCapstone) {
-                        final stageGrades = stagesList
-                            .map((s) => s['grade'])
-                            .whereType<Map>()
-                            .map((g) => Map<String, dynamic>.from(g))
-                            .toList();
-                        final stageInfo = stagesList.firstWhere(
-                          (stage) => stage['stage_label'] == selectedStage,
-                          orElse: () => <String, dynamic>{},
-                        );
-                        return TeamDefenseRecordsView(
-                          teamId:
-                              defenseRecordId(teamData?['id'] ?? team?['id']) ??
-                              -1,
-                          selectedStage: selectedStage,
-                          projectVersion: defenseRecordId(
-                            teamData?['project_version'] ??
-                                team?['project_version'],
-                          ),
-                          semesterId: defenseRecordId(
-                            stageInfo['semester_id'] ??
-                                teamData?['semester_id'] ??
-                                team?['semester_id'],
-                          ),
-                          adviserName: adviserName,
-                          grades: stageGrades,
-                          hearingHistory:
-                              (((stageInfo['concept_workflow']
-                                                  as Map?)?['history'] ??
-                                              stageInfo['hearing_history'])
-                                          as List? ??
-                                      [])
-                                  .whereType<Map>()
-                                  .map((row) => Map<String, dynamic>.from(row))
-                                  .toList(),
-                        );
-                      }
-                      final pitHistory = stagesList
-                          .where((row) => row['stage_label'] == selectedStage)
-                          .firstOrNull;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildScheduleTab(
-                            selectedStageName: selectedStage,
-                            activeStageName: activeStageName,
-                            stageOptions: stageOptions,
-                            stagesList: stagesList,
-                            schedule: scheduleData,
-                            grades: grades,
-                            team: team,
-                            adviserName: adviserName,
-                            isCapstone: isCapstone,
-                          ),
-                          if (((pitHistory?['concept_workflow'] as Map?)?['history'] ?? pitHistory?['hearing_history'] ?? const []).isNotEmpty)
-                            DefenseHistoryMenu(label: 'View hearing history',
-                              onPressed: () => showDefenseHistoryDialog(context,
-                                title: '$selectedStage \u00b7 Hearing history',
-                                child: ConceptHistory(workflow: {'history':
-                                  (pitHistory?['concept_workflow'] as Map?)?['history'] ?? pitHistory?['hearing_history'] ?? []}))),
-                        ],
-                      );
-                    case 1:
-                      return StudentDeliverablesTab(
-                        isCapstone: isCapstone,
-                        studentData: widget.studentData,
-                        isEmbedded: true,
-                        hideHeader: true,
-                      );
-                    case 2:
-                      final stageInfo = stagesList.firstWhere(
-                        (s) =>
-                            s['stage_label']?.toString().trim().toLowerCase() ==
-                            selectedStage.trim().toLowerCase(),
-                        orElse: () => <String, dynamic>{},
-                      );
-                      final stageSubs =
-                          (stageInfo['my_peer_submissions'] as List?)
-                              ?.cast<Map<String, dynamic>>() ??
-                          [];
-                      final fallbackSubs =
-                          ((homeTeamMatches
-                                      ? (widget
-                                            .studentData?['myPeerSubmissions'])
-                                      : null)
-                                  as List?)
-                              ?.cast<Map<String, dynamic>>() ??
-                          [];
-                      final rawSubmissions = stageSubs.isNotEmpty
-                          ? stageSubs
-                          : fallbackSubs;
-                      final stageMySubmissions = rawSubmissions.where((sub) {
-                        final subStage = sub['stage']?.toString();
-                        if (subStage == null || subStage.isEmpty) {
-                          return isSelectedStageActive;
+                    // 3. ACTIVE SUB-TAB VIEW (STAGE STATUS / DELIVERABLES / PEER EVAL)
+                    Builder(
+                      builder: (context) {
+                        if (stageOptions.isEmpty) {
+                          return const SizedBox.shrink();
                         }
-                        return subStage.trim().toLowerCase() ==
-                            selectedStage.trim().toLowerCase();
-                      }).toList();
-                      final effectiveSubmissions =
-                          (stageMySubmissions.isEmpty && isSelectedStageActive)
-                          ? rawSubmissions
-                          : stageMySubmissions;
-
-                      final stagePeerCriteria =
-                          (stageInfo['peer_criteria'] as List? ??
-                                  (isSelectedStageActive
-                                      ? (widget.studentData?['peerCriteria']
+                        switch (_activeSubIndex) {
+                          case 0:
+                            if (isCapstone) {
+                              final stageGrades = stagesList
+                                  .map((s) => s['grade'])
+                                  .whereType<Map>()
+                                  .map((g) => Map<String, dynamic>.from(g))
+                                  .toList();
+                              final stageInfo = stagesList.firstWhere(
+                                (stage) =>
+                                    stage['stage_label'] == selectedStage,
+                                orElse: () => <String, dynamic>{},
+                              );
+                              final records = TeamDefenseRecordsView(
+                                teamId:
+                                    defenseRecordId(
+                                      teamData?['id'] ?? team?['id'],
+                                    ) ??
+                                    -1,
+                                selectedStage: selectedStage,
+                                projectVersion: defenseRecordId(
+                                  teamData?['project_version'] ??
+                                      team?['project_version'],
+                                ),
+                                semesterId: defenseRecordId(
+                                  stageInfo['semester_id'] ??
+                                      teamData?['semester_id'] ??
+                                      team?['semester_id'],
+                                ),
+                                adviserName: adviserName,
+                                grades: stageGrades,
+                                hearingHistory:
+                                    (((stageInfo['concept_workflow']
+                                                        as Map?)?['history'] ??
+                                                    stageInfo['hearing_history'])
                                                 as List? ??
                                             [])
-                                      : []))
-                              .cast<Map<String, dynamic>>();
-                      final stagePeerEvalAllowed =
-                          stageInfo.containsKey('peer_eval_allowed')
-                          ? stageInfo['peer_eval_allowed'] == true
-                          : (isSelectedStageActive && peerEvalAllowed);
-                      final stageHideHistory =
-                          !isSelectedStageActive &&
-                          stageMySubmissions.isEmpty &&
-                          stageInfo['peer_eval_allowed'] != true &&
-                          stageInfo['grade']?['status'] != 'awaiting_peers';
-
-                      return PeerEvalTab(
-                        isCapstone: isCapstone,
-                        peerEvalAllowed: stagePeerEvalAllowed,
-                        peerEvalUnavailableReason:
-                            stageInfo['peer_eval_unavailable_reason']
-                                ?.toString() ??
-                            (isSelectedStageActive
-                                ? (widget.studentData?['peerEvalUnavailableReason'])
+                                        .whereType<Map>()
+                                        .map(
+                                          (row) =>
+                                              Map<String, dynamic>.from(row),
+                                        )
+                                        .toList(),
+                              );
+                              // Earlier signed minutes for this stage (the
+                              // current minutes sit inside the record above).
+                              final selected = teamData?['selected_stage'];
+                              final minutesHistory =
+                                  selected is Map &&
+                                      selected['stage_label']
+                                              ?.toString()
+                                              .trim()
+                                              .toLowerCase() ==
+                                          selectedStage.trim().toLowerCase()
+                                  ? ((selected['deliverables'] as List?) ?? [])
+                                        .whereType<Map>()
+                                        .where(
+                                          (item) => item['type'] == 'system',
+                                        )
+                                        .map(
+                                          (item) =>
+                                              Map<String, dynamic>.from(item),
+                                        )
+                                        .toList()
+                                  : <Map<String, dynamic>>[];
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  records,
+                                  if (minutesHistory.isNotEmpty) ...[
+                                    const SizedBox(height: 12),
+                                    SystemDefenseRecords(
+                                      items: minutesHistory,
+                                      historyOnly: true,
+                                    ),
+                                  ],
+                                ],
+                              );
+                            }
+                            final pitHistory = stagesList
+                                .where(
+                                  (row) => row['stage_label'] == selectedStage,
+                                )
+                                .firstOrNull;
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildScheduleTab(
+                                  selectedStageName: selectedStage,
+                                  activeStageName: activeStageName,
+                                  stageOptions: stageOptions,
+                                  stagesList: stagesList,
+                                  schedule: scheduleData,
+                                  grades: grades,
+                                  team: team,
+                                  adviserName: adviserName,
+                                  isCapstone: isCapstone,
+                                ),
+                                if (((pitHistory?['concept_workflow']
+                                            as Map?)?['history'] ??
+                                        pitHistory?['hearing_history'] ??
+                                        const [])
+                                    .isNotEmpty)
+                                  DefenseHistoryMenu(
+                                    label: 'View hearing history',
+                                    onPressed: () => showDefenseHistoryDialog(
+                                      context,
+                                      title:
+                                          '$selectedStage \u00b7 Hearing history',
+                                      child: ConceptHistory(
+                                        workflow: {
+                                          'history':
+                                              (pitHistory?['concept_workflow']
+                                                  as Map?)?['history'] ??
+                                              pitHistory?['hearing_history'] ??
+                                              [],
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          case 1:
+                            return StudentDeliverablesTab(
+                              isCapstone: isCapstone,
+                              studentData: widget.studentData,
+                              isEmbedded: true,
+                              hideHeader: true,
+                              onViewDefense: () {
+                                _subTabController.animateTo(0);
+                                setState(() => _activeSubIndex = 0);
+                              },
+                            );
+                          case 2:
+                            final stageInfo = stagesList.firstWhere(
+                              (s) =>
+                                  s['stage_label']
                                       ?.toString()
-                                : null),
-                        members: evaluationMembers,
-                        peerCriteria: stagePeerCriteria,
-                        myPeerSubmissions: effectiveSubmissions,
-                        studentId:
-                            widget.studentData?['student']?['id']?.toString() ??
-                            '',
-                        teamId: team?['id']?.toString() ?? '',
-                        peerWeight:
-                            (widget.studentData?['weights']?['peer'] as num?)
-                                ?.toInt() ??
-                            20,
-                        onPeerSubmitted: _refreshAll,
-                        onRefresh: _refreshAll,
-                        isEmbedded: true,
-                        hideHistory: stageHideHistory,
-                        stage: selectedStage,
-                      );
-                    default:
-                      return const SizedBox.shrink();
-                  }
-                },
+                                      .trim()
+                                      .toLowerCase() ==
+                                  selectedStage.trim().toLowerCase(),
+                              orElse: () => <String, dynamic>{},
+                            );
+                            final stageSubs =
+                                (stageInfo['my_peer_submissions'] as List?)
+                                    ?.cast<Map<String, dynamic>>() ??
+                                [];
+                            final fallbackSubs =
+                                ((homeTeamMatches
+                                            ? (widget
+                                                  .studentData?['myPeerSubmissions'])
+                                            : null)
+                                        as List?)
+                                    ?.cast<Map<String, dynamic>>() ??
+                                [];
+                            final rawSubmissions = stageSubs.isNotEmpty
+                                ? stageSubs
+                                : fallbackSubs;
+                            final stageMySubmissions = rawSubmissions.where((
+                              sub,
+                            ) {
+                              final subStage = sub['stage']?.toString();
+                              if (subStage == null || subStage.isEmpty) {
+                                return isSelectedStageActive;
+                              }
+                              return subStage.trim().toLowerCase() ==
+                                  selectedStage.trim().toLowerCase();
+                            }).toList();
+                            final effectiveSubmissions =
+                                (stageMySubmissions.isEmpty &&
+                                    isSelectedStageActive)
+                                ? rawSubmissions
+                                : stageMySubmissions;
+
+                            final stagePeerCriteria =
+                                (stageInfo['peer_criteria'] as List? ??
+                                        (isSelectedStageActive
+                                            ? (widget.studentData?['peerCriteria']
+                                                      as List? ??
+                                                  [])
+                                            : []))
+                                    .cast<Map<String, dynamic>>();
+                            final stagePeerEvalAllowed =
+                                stageInfo.containsKey('peer_eval_allowed')
+                                ? stageInfo['peer_eval_allowed'] == true
+                                : (isSelectedStageActive && peerEvalAllowed);
+                            final stageHideHistory =
+                                !isSelectedStageActive &&
+                                stageMySubmissions.isEmpty &&
+                                stageInfo['peer_eval_allowed'] != true &&
+                                stageInfo['grade']?['status'] !=
+                                    'awaiting_peers';
+
+                            return PeerEvalTab(
+                              isCapstone: isCapstone,
+                              peerEvalAllowed: stagePeerEvalAllowed,
+                              peerEvalUnavailableReason:
+                                  stageInfo['peer_eval_unavailable_reason']
+                                      ?.toString() ??
+                                  (isSelectedStageActive
+                                      ? (widget.studentData?['peerEvalUnavailableReason'])
+                                            ?.toString()
+                                      : null),
+                              members: evaluationMembers,
+                              peerCriteria: stagePeerCriteria,
+                              myPeerSubmissions: effectiveSubmissions,
+                              studentId:
+                                  widget.studentData?['student']?['id']
+                                      ?.toString() ??
+                                  '',
+                              teamId: team?['id']?.toString() ?? '',
+                              peerWeight:
+                                  (widget.studentData?['weights']?['peer']
+                                          as num?)
+                                      ?.toInt() ??
+                                  20,
+                              onPeerSubmitted: _refreshAll,
+                              onRefresh: _refreshAll,
+                              isEmbedded: true,
+                              hideHistory: stageHideHistory,
+                              stage: selectedStage,
+                            );
+                          default:
+                            return const SizedBox.shrink();
+                        }
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -2194,6 +2332,4 @@ class _StudentEventsTabState extends ConsumerState<StudentEventsTab>
       ),
     );
   }
-
-
 }

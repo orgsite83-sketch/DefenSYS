@@ -118,8 +118,10 @@ Future<void> _open(
   _Client client, {
   _Admin? admin,
   _Board? board,
-  String badge = 'Awaiting chairman',
+  // An admin whose chair signature is due gets a direct sign action.
+  String badge = 'Sign as chair',
   bool dark = false,
+  bool tap = true,
 }) async {
   SharedPreferences.setMockInitialValues({});
   tester.view.physicalSize = const Size(1400, 1000);
@@ -137,6 +139,7 @@ Future<void> _open(
       authenticatedHttpClientProvider.overrideWithValue(client),
     ],
   );
+  if (!tap) return;
   await tester.ensureVisible(find.text(badge));
   await tester.tap(find.text(badge));
   await tester.pump(const Duration(milliseconds: 350));
@@ -337,7 +340,11 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(find.byType(MinutesPdfDialog), findsNothing);
-      expect(find.text('Awaiting chairman'), findsOneWidget);
+      expect(find.text('Sign as chair'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('board-chair-signature-banner')),
+        findsOneWidget,
+      );
       expect(find.byType(MinutesFormScreen), findsNothing);
       expect(board.refreshes, 1);
       verifyNever(() => client.post(any(), headers: any(named: 'headers')));
@@ -454,7 +461,12 @@ void main() {
   );
 
   testWidgets('faculty board readers cannot sign as chairman', (tester) async {
-    await _open(tester, client, admin: _Admin(user: const {'role': 'faculty'}));
+    await _open(
+      tester,
+      client,
+      admin: _Admin(user: const {'role': 'faculty'}),
+      badge: 'Awaiting chairman',
+    );
     await _waitForPdf(tester);
     expect(_signButton, findsNothing);
     expect(find.text('Upload signature'), findsNothing);
@@ -462,5 +474,43 @@ void main() {
     verifyNever(() => client.post(any(), headers: any(named: 'headers')));
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('chair signature work is visible at page and session level', (
+    tester,
+  ) async {
+    await _open(tester, client, tap: false);
+    expect(
+      find.text('1 set of minutes is waiting for your signature as chair'),
+      findsOneWidget,
+    );
+    expect(find.text('Minutes 0/1 finalized'), findsOneWidget);
+    expect(find.text('1 to sign'), findsOneWidget);
+    await tester.tap(
+      find.byKey(const ValueKey('board-chair-signature-review')),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(MinutesPdfDialog), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 600));
+  });
+
+  testWidgets('board readers who cannot sign see status without prompts', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      client,
+      admin: _Admin(user: const {'role': 'faculty'}),
+      tap: false,
+    );
+    expect(
+      find.byKey(const ValueKey('board-chair-signature-banner')),
+      findsNothing,
+    );
+    expect(find.text('1 to sign'), findsNothing);
+    expect(find.text('Sign as chair'), findsNothing);
+    expect(find.text('Awaiting chairman'), findsOneWidget);
+    expect(find.text('Minutes 0/1 finalized'), findsOneWidget);
   });
 }

@@ -56,7 +56,6 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
   bool _overflow = false;
   GradeRow? _lastData;
   String? _lastActor;
-  final Set<int> _releaseSelection = {};
   bool _releaseBusy = false;
   String? _releaseNotice;
   bool get _canDisseminate =>
@@ -79,10 +78,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
       );
       if (!mounted) return;
       if (changed == true) {
-        setState(() {
-          _releaseSelection.clear();
-          _releaseNotice = 'Outcome dissemination updated.';
-        });
+        setState(() => _releaseNotice = 'Outcome dissemination updated.');
         ref.invalidate(gradeMasterlistDataProvider);
         widget.onRefresh?.call();
       }
@@ -164,12 +160,6 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
   void _set(Map<String, String> changes, {bool resetPage = true}) {
     _debounce?.cancel();
     setState(() {
-      if (changes.keys.any(
-        (key) =>
-            !['page', 'page_size', 'ordering', 'detail_level'].contains(key),
-      )) {
-        _releaseSelection.clear();
-      }
       _params = {..._params, 'search': _search.text, ...changes};
       if (resetPage) _params['page'] = '1';
     });
@@ -413,62 +403,6 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
       cellBuilder: (_, row, _) => builder(row),
     );
     final columns = <DefensysTableColumn<GradeRow>>[
-      if (!_students && _canDisseminate)
-        DefensysTableColumn<GradeRow>(
-          title: '',
-          minWidth: 54,
-          flex: 54 / 120,
-          headerBuilder: (_) {
-            final eligible = rows
-                .map(first)
-                .where(
-                  (cell) =>
-                      gradeMap(cell['dissemination'])['can_release'] == true,
-                )
-                .map((cell) => gradeNumber(cell['grade_id'])!.toInt())
-                .toSet();
-            return Semantics(
-              label: 'Select ready teams on this page',
-              child: ShadCheckbox(
-                value:
-                    eligible.isNotEmpty &&
-                    eligible.every(_releaseSelection.contains),
-                enabled: eligible.isNotEmpty && !_releaseBusy,
-                onChanged: (checked) => setState(() {
-                  if (checked) {
-                    _releaseSelection.addAll(eligible);
-                  } else {
-                    _releaseSelection.removeAll(eligible);
-                  }
-                }),
-              ),
-            );
-          },
-          cellBuilder: (_, row, index) {
-            final cell = first(row),
-                metadata = gradeMap(first(row)['dissemination']);
-            final id = gradeNumber(cell['grade_id'])?.toInt();
-            return Semantics(
-              label: 'Select ${row['name']} for dissemination',
-              child: ShadCheckbox(
-                value: id != null && _releaseSelection.contains(id),
-                enabled:
-                    id != null &&
-                    metadata['can_release'] == true &&
-                    !_releaseBusy,
-                onChanged: (checked) => setState(() {
-                  if (id != null) {
-                    if (checked) {
-                      _releaseSelection.add(id);
-                    } else {
-                      _releaseSelection.remove(id);
-                    }
-                  }
-                }),
-              ),
-            );
-          },
-        ),
       column(
         _students ? 'Student / ID' : 'Team / Project',
         'name',
@@ -808,21 +742,12 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
           enabled:
               ready &&
               !_releaseBusy &&
-              (_releaseSelection.isNotEmpty ||
-                  (gradeNumber(
-                            gradeMap(_lastData?['dissemination'])['ready'],
-                          ) ??
-                          0) >
-                      0),
-          onPressed: () => _disseminate(
-            gradeIds: _releaseSelection.isEmpty
-                ? null
-                : _releaseSelection.toList(),
-          ),
+              (gradeNumber(gradeMap(_lastData?['dissemination'])['ready']) ??
+                      0) >
+                  0,
+          onPressed: () => _disseminate(),
           child: Text(
-            _releaseSelection.isNotEmpty
-                ? 'Disseminate selected (${_releaseSelection.length})'
-                : 'Disseminate outcomes (${gradeMap(_lastData?['dissemination'])['ready'] ?? 0})',
+            'Disseminate outcomes (${gradeMap(_lastData?['dissemination'])['ready'] ?? 0})',
           ),
         ),
       ReportExportMenu(
@@ -1091,9 +1016,7 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
                     ),
                     if (data['dissemination'] != null)
                       Text(
-                        _students
-                            ? 'Outcomes release once per team to all members. Numeric grades stay private.'
-                            : '${_releaseSelection.length} teams selected · ${gradeMap(data['dissemination'])['ready']} ready for release',
+                        'Outcomes release once per team to all members. Numeric grades stay private.',
                         style: TextStyle(
                           fontSize: 12,
                           fontFamily: DefensysTokens.fontFamilyInter,
@@ -1155,7 +1078,6 @@ class _GradeMasterlistState extends ConsumerState<GradeMasterlist> {
         '${actor?['id']}|${actor?['role']}|${actor?['is_pit_lead']}|${actor?['pit_lead_year']}';
     if (_lastActor != actorKey) {
       _lastData = null;
-      _releaseSelection.clear();
       _lastActor = actorKey;
     }
     if (result.asData != null) _lastData = result.asData!.value;

@@ -4,6 +4,7 @@ import 'package:defensys/services/capstone_deliverables_provider.dart';
 import 'package:defensys/services/defense/team_defense_provider.dart';
 import 'package:defensys/theme/app_theme.dart';
 import 'package:defensys/theme/defensys_tokens.dart';
+import 'package:defensys/widgets/repository/stage_next_step.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,8 +13,7 @@ import '../helpers/pump_app.dart';
 
 const _stageLabel = 'System Concept Pitching';
 const _postLabel = 'Approved Concept Paper';
-const _lockedMessage =
-    'Post-Defense submissions are locked. They will open once your defense for $_stageLabel is complete.';
+const _lockedMessage = 'Opens after your $_stageLabel.';
 
 Map<String, dynamic> _stage({
   String? unlockFlag,
@@ -169,28 +169,23 @@ void main() {
           (tabSurface.decoration as BoxDecoration).color,
           DefensysTokens.surfaceHigherOf(context),
         );
-        final lockCard = tester.widget<Card>(
-          find.ancestor(
-            of: find.text(_lockedMessage),
-            matching: find.byType(Card),
-          ),
+        final lockCard = tester.widget<Container>(
+          find.byKey(const ValueKey('post-defense-locked')),
         );
-        expect(lockCard.color, DefensysTokens.surfaceHigherOf(context));
+        expect(
+          (lockCard.decoration as BoxDecoration).color,
+          DefensysTokens.surfaceHigherOf(context),
+        );
         expect(
           tester.widget<Text>(find.text(_lockedMessage)).style?.color,
           DefensysTokens.textSecondaryOf(context),
         );
-        expect(
-          tester
-              .widget<LinearProgressIndicator>(
-                find.byType(LinearProgressIndicator),
-              )
-              .backgroundColor,
-          DefensysTokens.surfaceHigherOf(context),
-        );
+        // Accepted files and endorsement lead to the schedule step.
+        expect(find.byType(StageNextStepCard), findsOneWidget);
+        expect(find.text('Endorsed for $_stageLabel'), findsOneWidget);
         if (dark) {
           expect(
-            tester.widget<Text>(find.text('Clear for Scheduling')).style?.color,
+            tester.widget<Text>(find.text('Accepted').first).style?.color,
             const Color(0xFF6EE7B7),
           );
         }
@@ -270,7 +265,7 @@ void main() {
           );
 
           expect(find.text('Concept Paper'), findsOneWidget);
-          expect(find.text('Post-Defense Submissions'), findsOneWidget);
+          expect(find.text('After defense'), findsOneWidget);
           expect(find.text(_lockedMessage), findsOneWidget);
           expect(find.text(_postLabel), findsNothing);
           expect(find.text('Action Required'), findsNothing);
@@ -347,11 +342,16 @@ void main() {
       isCapstone: true,
     );
 
+    final lock = find.byKey(const ValueKey('post-defense-locked'));
     expect(
-      find.text('Post-Defense Submissions Locked (For Re-defense)'),
+      find.descendant(of: lock, matching: find.text('Locked until re-defense')),
       findsOneWidget,
     );
-    expect(find.textContaining('Attempt #2'), findsOneWidget);
+    expect(
+      find.descendant(of: lock, matching: find.textContaining('Attempt #2')),
+      findsOneWidget,
+    );
+    expect(find.text('Re-defense · Attempt #2'), findsOneWidget);
     expect(find.text(_postLabel), findsNothing);
     expect(find.text('Action Required'), findsNothing);
     expect(tester.takeException(), isNull);

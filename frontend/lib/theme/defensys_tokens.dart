@@ -87,10 +87,24 @@ class DefensysTokens {
   static const successText = Color(0xFF047857);
   static const successBorder = Color(0xFFA7F3D0);
 
+  static Color successTextOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF6EE7B7) : successText;
+  static Color successBgOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF0F2A22) : successBg;
+  static Color successFillOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF059669) : successText;
+
   static const warning = Color(0xFFF59E0B);
   static const warningBg = Color(0xFFFFFBEB);
   static const warningText = Color(0xFFB45309);
   static const warningBorder = Color(0xFFFDE68A);
+
+  static Color warningBgOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF2E2214) : warningBg;
+  static Color warningBorderOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFF78350F) : warningBorder;
+  static Color warningTextOf(BuildContext context) =>
+      isDark(context) ? const Color(0xFFFDE68A) : warningText;
 
   static const danger = Color(0xFFEF4444);
   static const dangerBg = Color(0xFFFEF2F2);

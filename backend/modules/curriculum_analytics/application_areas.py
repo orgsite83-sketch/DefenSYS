@@ -224,11 +224,13 @@ def application_area(documents, primary_id=None, *, source_reason=None):
         passages = purpose_passages(text)
         has_passages |= bool(passages)
         candidates = []
+        ranked = sorted(passages, key=lambda p: -p['tier'])
+        folded = [passage['text'].casefold() for passage in ranked]
         for label, families in AREA_SIGNALS.items():
             # Two cue families must occur within the same section/page; a
             # mention in beneficiaries cannot combine with unrelated context.
-            for passage in sorted(passages, key=lambda p: -p['tier']):
-                hits = [next((term for term in terms if matches(passage['text'], term)), None)
+            for passage, passage_folded in zip(ranked, folded):
+                hits = [next((term for term in terms if matches(passage['text'], term, passage_folded)), None)
                         for terms in families]
                 if not all(hits) or len(set(hits)) != len(families):
                     continue

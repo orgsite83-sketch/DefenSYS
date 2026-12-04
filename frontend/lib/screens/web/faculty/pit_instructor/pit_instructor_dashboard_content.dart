@@ -7,6 +7,7 @@ import '../../../../theme/defensys_tokens.dart';
 import '../../admin/widgets/defensys_admin_shell.dart';
 import '../../shared/team_deliverables/deliverables_view_types.dart';
 import '../dashboard_widgets.dart';
+import '../faculty_workspace_tasks.dart';
 
 class PitInstructorDashboardContent extends ConsumerStatefulWidget {
   final Map<String, dynamic>? data;
@@ -170,30 +171,12 @@ class _PitInstructorDashboardContentState
   @override
   Widget build(BuildContext context) {
     final activeTerm = widget.data?['active_semester']?.toString();
-    final teams = (widget.data?['pit_teams'] as List? ?? [])
-        .whereType<Map>()
-        .map((team) => Map<String, dynamic>.from(team))
-        .where((team) {
-          final matchesYear =
-              widget.yearLevel == null ||
-              widget.yearLevel!.isEmpty ||
-              team['yearLevel']?.toString().toLowerCase() ==
-                  widget.yearLevel!.toLowerCase();
-          final matchesSection =
-              widget.section == null ||
-              widget.section!.isEmpty ||
-              team['section']?.toString().toLowerCase() ==
-                  widget.section!.toLowerCase();
-          final term = '${team['semester']}, A.Y. ${team['schoolYear']}';
-          return matchesYear &&
-              matchesSection &&
-              (activeTerm == null ||
-                  activeTerm == 'Not configured' ||
-                  team['semester'] == null ||
-                  team['schoolYear'] == null ||
-                  term == activeTerm);
-        })
-        .toList();
+    final teams = FacultyWorkspaceTasks.activeTermTeams(
+      widget.data?['pit_teams'] as List?,
+      activeTerm,
+      yearLevel: widget.yearLevel,
+      section: widget.section,
+    );
     final teamIds = teams
         .map((team) => _id(team['id']))
         .whereType<int>()
@@ -257,10 +240,7 @@ class _PitInstructorDashboardContentState
             () => widget.onOpenDeliverables(id),
           ),
         );
-      } else if (stage['required_complete'] == true &&
-          stage['deliverables_configured'] == true &&
-          stage['endorsed'] != true &&
-          endorsementRequired) {
+      } else if (FacultyWorkspaceTasks.pitInstructorAwaitsEndorsement(stage)) {
         actions.add(
           _action(
             team['name']?.toString() ?? 'Team',

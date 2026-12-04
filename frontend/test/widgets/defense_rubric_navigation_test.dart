@@ -270,15 +270,22 @@ void main() {
         for (var visit = 0; visit < 2; visit++) {
           await tester.tap(find.text('Add stage'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('1. Stage Details'));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
           await tester.pumpAndSettle();
           await tester.enterText(
             find.byType(TextField).first,
             'Concept draft $visit',
           );
-          await tester.enterText(find.byType(TextField).at(1), 'draft-$visit');
+          await tester.tap(find.byKey(const ValueKey('stage-code-edit')));
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byKey(const ValueKey('stage-code-input')),
+            'draft-$visit',
+          );
+          await tester.tap(find.byKey(const ValueKey('stage-code-done')));
+          await tester.pumpAndSettle();
           await chooseStageMinutes(tester, true);
-          await tester.tap(find.text('2. Grading & Rubrics'));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
           await tester.pumpAndSettle();
           await tester.enterText(find.byKey(const ValueKey('panel-weight')), '65',);
           await tester.ensureVisible(find.text(shortcut));
@@ -299,7 +306,7 @@ void main() {
           await tester.tap(find.text('Resume draft'));
           await tester.pumpAndSettle();
           expect(find.text('65'), findsOneWidget);
-          await tester.tap(find.text('1. Stage Details'));
+          await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
           await tester.pumpAndSettle();
           expect(find.text('Concept draft $visit'), findsWidgets);
           expect(find.text('draft-$visit'), findsOneWidget);
@@ -328,7 +335,7 @@ void main() {
           find.byType(TextField).first,
           'Edited concept draft',
         );
-        await tester.tap(find.text('2. Grading & Rubrics'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
         await tester.pumpAndSettle();
         final editorState = tester.state(find.byType(DefenseStageEditorScreen));
         await tester.ensureVisible(find.text(shortcut));
@@ -344,7 +351,7 @@ void main() {
           same(editorState),
         );
         expect(find.byType(RubricEngineScreen), findsNothing);
-        await tester.tap(find.text('1. Stage Details'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
         await tester.pumpAndSettle();
         expect(
           tester
@@ -378,11 +385,11 @@ void main() {
       final stages = container.read(defenseStagesProvider.notifier) as _Stages;
       await tester.enterText(find.byType(TextField).first, 'Updated stage details $step');
       if (step == 1) {
-        await tester.tap(find.text('2. Grading & Rubrics'));
+        await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
         await tester.pumpAndSettle();
       }
       final save = find.text('Save changes');
-      final next = find.text(step == 0 ? 'Next: Grading & Rubrics' : 'Next: Deliverables');
+      final next = find.byKey(const ValueKey('stage-setup-next'));
       expect(save.hitTestable(), findsOneWidget);
       expect(next.hitTestable(), findsOneWidget);
       expect(tester.getCenter(save).dx, greaterThan(tester.getCenter(next).dx));
@@ -446,7 +453,7 @@ void main() {
         await tester.tap(find.text('Add stage'));
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('2. Grading & Rubrics'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
       await tester.pumpAndSettle();
       for (final (index, role) in ['panel', 'adviser', 'peer'].indexed) {
         final id = 10 + index * 10;
@@ -464,7 +471,7 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(DefenseStageEditorScreen)),);
     final stages = container.read(defenseStagesProvider.notifier) as _Stages;
     await tester.enterText(find.byType(TextField).first, 'Keep my stage edits',);
-    await tester.tap(find.text('2. Grading & Rubrics'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
     await tester.pumpAndSettle();
     final oldPanel = find.byKey(const ValueKey('panel-rubric-10'));
     await tester.ensureVisible(oldPanel);
@@ -488,11 +495,11 @@ void main() {
       expect(tester.widget<ShadSelect<int>>(picker).initialValue, id);
       expect(find.text(newAssignments['${role}_rubric_name'] as String), findsOneWidget,);
     }
-    await tester.tap(find.text('1. Stage Details'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'Keep my stage edits',);
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -521,11 +528,11 @@ void main() {
     for (final role in ['panel', 'adviser', 'peer']) {
       expect(find.byKey(ValueKey('$role-rubric-${assignedRubrics['${role}_rubric_id']}'),), findsOneWidget,);
     }
-    await tester.tap(find.text('1. Stage Details'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'Saved setup edits',);
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -536,7 +543,7 @@ void main() {
   testWidgets('explicitly clearing a stage rubric survives draft restoration', (tester,) async {
     await pumpWorkspace(tester, initialLocation: AdminRoutes.defenseStageEdit(7),
       gradingConfig: assignedRubrics,);
-    await tester.tap(find.text('2. Grading & Rubrics'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
     await tester.pumpAndSettle();
     final picker = find.byKey(const ValueKey('panel-rubric-10'));
     await tester.ensureVisible(picker);
@@ -544,8 +551,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Select later').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Save draft'));
-    await tester.tap(find.text('Save draft'));
+    await tester.ensureVisible(find.text('Save progress'));
+    await tester.tap(find.text('Save progress'));
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
@@ -554,7 +561,7 @@ void main() {
     expect(find.byKey(const ValueKey('panel-rubric-0')), findsOneWidget);
     final stages = ProviderScope.containerOf(tester.element(find.byType(DefenseStageEditorScreen)),)
         .read(defenseStagesProvider.notifier) as _Stages;
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -579,7 +586,7 @@ void main() {
       isTrue,
     );
     await tester.enterText(find.byType(TextField).first, 'Reloadable concept');
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.tap(find.descendant(of: find.byKey(const ValueKey('pre-defense-deliverables-section')), matching: find.text('Add deliverable'),
       ),);
@@ -588,7 +595,7 @@ void main() {
       find.byType(TextFormField).first,
       'Concept manuscript',
     );
-    await tester.tap(find.text('Save draft'));
+    await tester.tap(find.text('Save progress'));
     await tester.pumpAndSettle();
     expect(find.byType(Dialog), findsNothing);
     dismissFeedbackToasts();
@@ -599,7 +606,7 @@ void main() {
     await tester.tap(find.text('Resume draft'));
     await tester.pumpAndSettle();
     expect(find.text('Concept manuscript'), findsOneWidget);
-    await tester.tap(find.text('1. Stage Details'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-0')));
     await tester.pumpAndSettle();
     expect(find.text('Reloadable concept'), findsWidgets);
     expect(
@@ -620,10 +627,10 @@ void main() {
       ).read(defenseStagesProvider.notifier) as _Stages;
       await tester.enterText(find.byType(TextField).first, 'Updated Concept Proposal',);
       if (tab > 0) {
-        await tester.tap(find.text(tab == 1 ? '2. Grading & Rubrics' : '3. Deliverables'),);
+        await tester.tap(find.byKey(ValueKey('stage-setup-step-$tab')),);
         await tester.pumpAndSettle();
       }
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
       await tester.tap(find.text('Save changes'));
@@ -646,18 +653,18 @@ void main() {
     await tester.tap(find.text('Add stage'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Concept');
-    expect(find.text('Stage requirements'), findsOneWidget);
+    expect(find.text('Requirements'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Concept selection')).dy,
-      lessThan(tester.getTopLeft(find.text('Session documentation')).dy),
+      lessThan(tester.getTopLeft(find.text('Signed minutes')).dy),
     );
-    await tester.tap(find.text('Next: Grading & Rubrics'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-next')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('minimum-qualifying-score')), '75',);
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     expect(stagePublishEnabled(tester), isFalse);
-    await tester.tap(find.text('Save draft'));
+    await tester.tap(find.text('Save progress'));
     await tester.pumpAndSettle();
     expect(stages.adds, 0);
     expect(
@@ -678,8 +685,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Reloadable edit');
       await chooseStageMinutes(tester, false);
-      await tester.ensureVisible(find.text('Save draft'));
-      await tester.tap(find.text('Save draft'));
+      await tester.ensureVisible(find.text('Save progress'));
+      await tester.tap(find.text('Save progress'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -693,7 +700,7 @@ void main() {
         'Reloadable edit',
       );
       expect(find.text('Stage setup draft saved'), findsOneWidget);
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
       await tester.tap(find.text('Save changes'));
@@ -721,7 +728,7 @@ void main() {
       router.go(AdminRoutes.defenseStageEdit(7));
       await tester.pumpAndSettle();
       await chooseStageMinutes(tester, false);
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byKey(const ValueKey('pre-defense-deliverables-section')), matching: find.text('Add deliverable'),
         ),);
@@ -740,8 +747,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Required').last);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Save draft'));
-      await tester.tap(find.text('Save draft'));
+      await tester.ensureVisible(find.text('Save progress'));
+      await tester.tap(find.text('Save progress'));
       await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -757,7 +764,7 @@ void main() {
                 tester.element(find.byType(DefenseStageEditorScreen)),
               ).read(defenseStagesProvider.notifier)
               as _Stages;
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
       await tester.tap(find.text('Save changes'));
@@ -796,7 +803,7 @@ void main() {
       await tester.tap(find.text('Concept selection'));
       await tester.pumpAndSettle();
       await chooseStageMinutes(tester, false);
-      await tester.tap(find.text('2. Grading & Rubrics'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-1')));
       await tester.pumpAndSettle();
       final panelPicker = find.byKey(const ValueKey('panel-rubric-0'));
       await tester.enterText(find.byKey(const ValueKey('minimum-qualifying-score')), '75',);
@@ -805,7 +812,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pending panel rubric').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('3. Deliverables'));
+      await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
       await tester.pumpAndSettle();
       await chooseStagePublication(tester, true);
       await tester.tap(find.text('Publish stage'));
@@ -840,7 +847,7 @@ void main() {
       await tester.tap(find.text('Add stage'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).first, 'Discardable draft');
-      await tester.tap(find.text('Save draft'));
+      await tester.tap(find.text('Save progress'));
       await tester.pumpAndSettle();
       dismissFeedbackToasts();
       await tester.pumpAndSettle();
@@ -876,7 +883,7 @@ void main() {
       ],
     },);
     expect(find.text('Stage Settings Protected'), findsOneWidget);
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     expect(find.text('Apply Naming Pattern to All Post-Defense Deliverables'), findsNothing,);
     await tester.ensureVisible(find.text('Submitted manuscript'));
@@ -897,8 +904,8 @@ void main() {
         widget.controller?.text == 'Unused presentation',);
     expect(tester.widget<TextField>(find.descendant(of: unusedName, matching: find.byType(TextField)),).readOnly, isFalse,);
     await tester.enterText(unusedName, 'Updated presentation');
-    await tester.ensureVisible(find.text('3. Deliverables'));
-    await tester.tap(find.text('3. Deliverables'));
+    await tester.ensureVisible(find.byKey(const ValueKey('stage-setup-step-2')));
+    await tester.tap(find.byKey(const ValueKey('stage-setup-step-2')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
@@ -935,7 +942,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Stage Configuration Locked'), findsOneWidget);
     expect(find.text('Blocked override'), findsNothing);
-    expect(find.text('Save draft'), findsNothing);
+    expect(find.text('Save progress'), findsNothing);
     expect(
       tester.widget<TextField>(find.byType(TextField).first).controller!.text,
       'Concept Proposal',
@@ -970,7 +977,7 @@ void main() {
                     TextButton(onPressed: () {}, child: const Text('Cancel')),
                     OutlinedButton(
                       onPressed: () {},
-                      child: const Text('Save draft'),
+                      child: const Text('Save progress'),
                     ),
                     const Spacer(),
                     FilledButton(
@@ -986,7 +993,7 @@ void main() {
       ),
     );
     expect(find.text('Resume draft'), findsOneWidget);
-    expect(find.text('Save draft'), findsOneWidget);
+    expect(find.text('Save progress'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

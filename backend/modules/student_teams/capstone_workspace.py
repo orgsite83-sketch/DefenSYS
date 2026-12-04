@@ -110,6 +110,12 @@ def _batch_phases(user, view, workspace, requested_batch):
             'selected': selected, 'contexts': contexts, 'groups': groups, 'stage_options': stage_options}
 
 
+def _failed_in_term(context):
+    """True when this term's participation was closed as officially Failed."""
+    row = getattr(context, '_recorded_term', None)
+    return bool(row and row.closed_at and row.outcome == 'failed')
+
+
 def _select_phase(params, view, batch):
     visible, active, batches, choices = batch['visible'], batch['active'], batch['batches'], batch['choices']
     selected, contexts, groups, stage_options = batch['selected'], batch['contexts'], batch['groups'], batch['stage_options']
@@ -134,7 +140,11 @@ def _select_phase(params, view, batch):
                 selected_stage = next((o for o in reversed(stage_options) if o['stage_label'] == requested_label), None)
             if selected_stage is None and candidates:
                 from repository.deliverables.services import current_stage_for_team
-                labels = {current_stage_for_team(t) for t in contexts[selected_term].values()}
+                teams = list(contexts[selected_term].values())
+                # A team failed at Mark Complete never clears that stage, so it
+                # must not pull the rest of the batch back to the closed stage.
+                progressing = [t for t in teams if not _failed_in_term(t)] or teams
+                labels = {current_stage_for_team(t) for t in progressing}
                 selected_stage = next((o for o in candidates if o['stage_label'] in labels), candidates[0])
             if selected_stage is None and not raw_term and stage_options:
                 selected_stage = stage_options[-1]
